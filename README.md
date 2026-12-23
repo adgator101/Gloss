@@ -55,13 +55,15 @@ See the full [Privacy Policy](PRIVACY.md).
 npm ci
 npm run typecheck
 npm run lint
-npm run build
+npm run build          # Chromium (Chrome, Edge, Opera, Brave) -> dist/
+npm run build:firefox  # Firefox MV3 -> dist-firefox/
 ```
 
-To create a Chrome Web Store upload zip:
+To package upload zips:
 
 ```bash
 cd dist && zip -r ../release/gloss-v0.0.1-beta.zip .
+cd dist-firefox && zip -r ../release/gloss-firefox-v0.0.1-beta.zip .
 ```
 
 ## Notes

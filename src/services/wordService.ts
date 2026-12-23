@@ -350,6 +350,32 @@ export function formatEntryForCopy(entry: DictionaryEntry): string {
   return parts.join('\n');
 }
 
+export function playAudioInContext(url: string): Promise<{ success: boolean; error?: string }> {
+  return new Promise((resolve) => {
+    const audio = new Audio(url);
+    let settled = false;
+    const timeoutId = setTimeout(() => finish({ success: true }), 15_000);
+
+    const finish = (result: { success: boolean; error?: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      audio.onended = null;
+      audio.onerror = null;
+      resolve(result);
+    };
+
+    audio.onended = () => finish({ success: true });
+    audio.onerror = () => finish({ success: false, error: 'Could not play pronunciation audio.' });
+    audio.play().catch((err: unknown) => {
+      finish({
+        success: false,
+        error: err instanceof Error ? err.message : 'Playback failed.',
+      });
+    });
+  });
+}
+
 export const wordService = {
   fetchWordExplanation,
   getSearchHistory,

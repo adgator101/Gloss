@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { SelectionCoords } from '../FloatingToolTip';
+import { playAudioInContext } from '../services/wordService';
 import type { ThemeTokens } from '../styles/theme';
 import type {
   DictionaryEntry,
@@ -144,11 +145,21 @@ const TooltipUI = ({
       chrome.runtime.sendMessage(
         { action: 'play_audio', url } satisfies ExtensionMessage,
         (response?: PlayAudioResponse) => {
-          setPlayingAudioUrl(null);
           if (chrome.runtime.lastError) {
+            setPlayingAudioUrl(null);
             setAudioError('Could not play pronunciation audio.');
             return;
           }
+          if (!response?.success && response?.error === 'offscreen_unavailable') {
+            playAudioInContext(url).then((fallback) => {
+              setPlayingAudioUrl(null);
+              if (!fallback.success) {
+                setAudioError(fallback.error ?? 'Could not play pronunciation audio.');
+              }
+            });
+            return;
+          }
+          setPlayingAudioUrl(null);
           if (!response?.success && response?.error !== 'interrupted') {
             setAudioError(response?.error ?? 'Could not play pronunciation audio.');
           }

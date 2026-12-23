@@ -17,7 +17,12 @@ import {
 } from 'lucide-react';
 import { GlossLogo } from './components/GlossLogo';
 import { WordDefinitionCard } from './components/WordDefinitionCard';
-import { formatSavedWordsCsv, normalizeSettings, wordService } from './services/wordService';
+import {
+  formatSavedWordsCsv,
+  normalizeSettings,
+  playAudioInContext,
+  wordService,
+} from './services/wordService';
 import { getThemeTokens } from './styles/theme';
 import { DEFAULT_SETTINGS } from './types/wordType';
 import type {
@@ -258,11 +263,21 @@ const ToolBarUI = () => {
     chrome.runtime.sendMessage(
       { action: 'play_audio', url } satisfies ExtensionMessage,
       (response?: PlayAudioResponse) => {
-        setPlayingAudioUrl(null);
         if (chrome.runtime.lastError) {
+          setPlayingAudioUrl(null);
           setAudioError('Could not play pronunciation audio.');
           return;
         }
+        if (!response?.success && response?.error === 'offscreen_unavailable') {
+          playAudioInContext(url).then((fallback) => {
+            setPlayingAudioUrl(null);
+            if (!fallback.success) {
+              setAudioError(fallback.error ?? 'Could not play pronunciation audio.');
+            }
+          });
+          return;
+        }
+        setPlayingAudioUrl(null);
         if (!response?.success && response?.error !== 'interrupted') {
           setAudioError(response?.error ?? 'Could not play pronunciation audio.');
         }

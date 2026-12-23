@@ -102,7 +102,10 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (request?.action === 'open_shortcuts') {
-      chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }).catch(() => {});
+      const isFirefox =
+        typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent);
+      const url = isFirefox ? 'about:addons' : 'chrome://extensions/shortcuts';
+      chrome.tabs.create({ url }).catch(() => {});
       return false;
     }
 
@@ -128,6 +131,11 @@ chrome.runtime.onMessage.addListener(
     if (request?.action === 'play_audio') {
       if (typeof request.url !== 'string' || !isSafeHttpUrl(request.url)) {
         sendResponse({ success: false, error: 'Invalid audio URL.' });
+        return false;
+      }
+
+      if (!chrome.offscreen) {
+        sendResponse({ success: false, error: 'offscreen_unavailable' });
         return false;
       }
 
