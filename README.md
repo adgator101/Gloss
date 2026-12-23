@@ -52,5 +52,5 @@ Load locally: open `chrome://extensions`, enable **Developer mode**, click **Loa
 
 ```bash
 npm run build
-cd dist && zip -r ../release/gloss-v2.0.0.zip .
+cd dist && zip -r ../release/gloss-v0.0.1-beta.zip .
 ```

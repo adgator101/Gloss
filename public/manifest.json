@@ -3,7 +3,8 @@
   "name": "Gloss",
   "short_name": "Gloss",
   "description": "Instant definitions, phonetics, examples, synonyms, audio, and a personal wordbook for webpages and movie subtitles.",
-  "version": "2.0.0",
+  "version": "0.0.1",
+  "version_name": "0.0.1-beta",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "icons/icon-16.png",
