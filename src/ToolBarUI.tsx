@@ -646,7 +646,7 @@ const ToolBarUI = () => {
                     3 effortless ways to use Gloss
                   </h2>
                   <p style={{ margin: '4px 0 0 0', fontSize: 12, color: tokens.textMuted }}>
-                    Works on articles, docs, Gemini Artifacts &amp; movie subtitles.
+                    Works on articles, docs, embedded apps &amp; movie subtitles.
                   </p>
                 </div>
 

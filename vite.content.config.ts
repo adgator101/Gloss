@@ -4,7 +4,7 @@ import babel from '@rolldown/plugin-babel';
 
 // Builds src/content.tsx into a single self-contained IIFE (dist/content.js).
 // Zero dynamic imports, zero web_accessible_resources required — works inside
-// sandboxed srcdoc/blob iframes (Gemini Artifacts, embedded movie players) and strict CSP sites.
+// sandboxed srcdoc/blob iframes and strict-CSP pages.
 export default defineConfig({
   plugins: [
     react(),

@@ -4,7 +4,7 @@
  * - Supports YouTube, Netflix, Prime, Disney+, Hulu, Apple TV+, Video.js, Plyr,
  *   JW Player, Vidstack, Artplayer, DPlayer, Flowplayer, Clappr, MediaElement,
  *   Shaka, Bitmovin, open Shadow DOMs, native HTML5 <track> cues, and a conservative
- *   overlay fallback for custom video players (like Vidarium).
+ *   overlay fallback for custom video players.
  */
 
 const SUBTITLE_SELECTORS = [

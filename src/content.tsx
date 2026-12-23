@@ -15,7 +15,7 @@ function getFullscreenParent(): Element {
 
 function shouldMountInFrame(): boolean {
   if (window === window.top) return true;
-  // Skip tiny tracking/ad iframes while still mounting inside Gemini Artifacts and movie players.
+  // Skip tiny tracking/ad iframes while still mounting inside embedded players and frames.
   return window.innerWidth >= 140 && window.innerHeight >= 80;
 }
 
