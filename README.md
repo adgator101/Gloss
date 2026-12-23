@@ -1,19 +1,19 @@
 # Gloss
 
-> Instant definitions, phonetics, examples, synonyms, and pronunciation audio for highlighted webpage words and movie subtitles.
+> Instant definitions, phonetics, examples, synonyms, audio, and a personal wordbook for webpages and movie subtitles.
 
-Formerly `word-explainer`. Built as a lightweight Chrome extension (Manifest V3).
+Built as a lightweight, self-contained Chrome extension (Manifest V3).
 
 ## Features
 
-- **Instant in-page tooltip**: Highlight a word or short phrase (up to 4 words) and press `Ctrl+Shift+E` (`Command+Shift+E` on macOS), or right-click and choose **Explain "..." with Gloss**.
-- **Works inside iframes & Gemini Artifacts**: Multi-frame trigger coordination (`match_about_blank` + `match_origin_as_fallback`) ensures only the frame with your highlighted text responds—no bogus "Highlight a word first" popup in the parent page.
-- **Movie Subtitle Mode**: Click any word in DOM subtitles (YouTube, Netflix, Prime Video, Disney+, Hulu, Apple TV+, Video.js, Plyr, JW Player, Vidstack, Artplayer, DPlayer, and generic/custom overlays via geometric hit-testing), open Shadow DOM players, or native HTML5 `<track>` WebVTT captions—even in fullscreen. Optional **Auto-pause** pauses the video while you read and resumes when you close the tooltip.
-- **Quick popup lookup**: Click the toolbar icon (or press `Ctrl+Shift+Y` / `Command+Shift+Y`) to search words directly and toggle Subtitle Mode / Auto-pause.
-- **Rich definitions**: Shows up to 3 meanings with usage examples, synonyms, phonetic transcription, and source link.
-- **Pronunciation audio**: Plays audio through an MV3 offscreen document so strict host-page Content Security Policies never block playback.
-- **Search history**: Saves your 10 most recent lookups locally with one-click re-search, single-item removal, and clear-all.
-- **Style isolation**: Mounts inside an open Shadow DOM so it never breaks webpage styles or gets broken by them, and automatically reparents into fullscreen video players.
+- **1-click floating selection button**: Highlight any word or short phrase (up to 4 words) and click the tiny Gloss icon—works on articles, docs, Gemini Artifacts, and sandboxed iframes with zero keyboard shortcut conflicts.
+- **Double-click & shortcut lookup**: Hold `Alt` and double-click any word (configurable: `Off` / `Alt + Dbl` / `Always`), press `Ctrl+Shift+E` (`Command+Shift+E` on macOS), or right-click → **Explain "..." with Gloss**.
+- **Interactive dictionary card**: Multiple definitions per part of speech, expandable **More definitions**, usage examples, **clickable synonym & antonym navigation with Back button**, phonetic transcription, animated pronunciation audio, **Copy**, and **Bookmark to Wordbook**.
+- **Smart inflection fallback**: Automatically retries base stems for common forms (`cats` → `cat`, `running` → `run`, `explained` → `explain`, possessives) and offers one-click **Wiktionary** & **Google** links plus inline search if not found.
+- **Movie Subtitle Mode**: Performance-first, cached word hit-testing for DOM captions (YouTube, Netflix, Prime Video, Disney+, Hulu, Apple TV+, Video.js, Plyr, JW Player, Vidstack, Artplayer, DPlayer, open Shadow DOM players, and custom centered overlays) plus native HTML5 `<track>` WebVTT captions—even in fullscreen. Optional **Auto-pause** pauses while reading and resumes on close.
+- **Wordbook (Saved tab)**: Save words across webpages and movies, filter them, click to review, and **export to CSV** (ready for Anki or flashcards).
+- **Light / Dark / Auto themes**: Matches your system theme automatically or lets you switch manually from the popup header or Settings tab.
+- **Self-contained content script**: Bundled as a single IIFE (`content.js`) with **no dynamic `import()`** and **no `web_accessible_resources`**, executing cleanly inside strict-CSP sites and sandboxed `srcdoc`/`blob:` iframes (like Gemini Artifacts and embedded video players).
 
 ## Keyboard Shortcuts
 
@@ -22,25 +22,20 @@ Formerly `word-explainer`. Built as a lightweight Chrome extension (Manifest V3)
 | Explain the selected word | `Ctrl+Shift+E` (`Command+Shift+E` on macOS) |
 | Open Gloss popup | `Ctrl+Shift+Y` (`Command+Shift+Y` on macOS) |
 
-> Note: Chrome caches `suggested_key` bindings on initial install. If you reload an existing unpacked extension after a shortcut change, update it manually at `chrome://extensions/shortcuts` or remove and re-add the extension.
+Customize anytime via **Settings → Customize** in the popup (opens `chrome://extensions/shortcuts`).
 
 ## Permissions
 
-- **`storage`**: Stores your recent search history, last explanation, and subtitle preferences locally on your device.
-- **`offscreen`**: Creates an offscreen document solely to play pronunciation audio without being blocked by webpage CSP rules.
-- **`contextMenus`**: Adds a right-click **Explain "..." with Gloss** fallback menu item for selected text.
-- **Content script (`<all_urls>`, `all_frames`, `match_about_blank`, `match_origin_as_fallback`)**: Shows the floating definition tooltip and optional subtitle word lookup on pages, sandboxed iframes (such as Gemini Artifacts), and embedded video players.
+- **`storage`**: Stores your search history, saved wordbook, latest explanation, and preferences locally on your device.
+- **`offscreen`**: Creates an offscreen document solely to play pronunciation audio without host-page CSP restrictions.
+- **`contextMenus`**: Adds a right-click **Explain "..." with Gloss** menu item for selected text.
+- **Content script (`<all_urls>`, `all_frames`, `match_about_blank`, `match_origin_as_fallback`)**: Renders the isolated Shadow DOM tooltip, quick-lookup button, and optional subtitle lookup.
 
 ## Privacy Policy Summary
 
 - **Data collected**: None. Gloss has no accounts, analytics, tracking, or developer servers.
-- **External requests**: Only the specific word or short phrase you choose to look up is sent to the [Free Dictionary API](https://dictionaryapi.dev/) (`https://api.dictionaryapi.dev/api/v2/entries/en/...`) to retrieve its definition and audio URL.
-- **Local storage**: Recent searches, the latest definition, and subtitle preferences are stored strictly in your browser via `chrome.storage.local` and can be cleared anytime from the popup.
-
-## Subtitle Compatibility Notes
-
-- **Supported**: DOM-rendered captions (YouTube, Netflix, Prime Video, Disney+, Hulu, Apple TV+, Video.js, Plyr, JW Player, Vidstack, Artplayer, DPlayer, custom text overlays including open Shadow DOMs) and native HTML5 `<video>` `<track>` WebVTT captions, including fullscreen mode and embedded player iframes.
-- **Not supported yet**: Subtitles rendered onto a `<canvas>` (e.g., libass/SubtitlesOctopus) or burned directly into video pixels (those require OCR / frame capture).
+- **External requests**: Only the word or short phrase you look up is sent to the [Free Dictionary API](https://dictionaryapi.dev/) (`https://api.dictionaryapi.dev/api/v2/entries/en/...`).
+- **Local storage**: Recent searches, saved words, and settings stay strictly in `chrome.storage.local` and can be cleared anytime in Settings.
 
 ## Development
 
@@ -51,15 +46,11 @@ npm run lint
 npm run build
 ```
 
-To load locally in Chrome:
-
-1. Open `chrome://extensions`.
-2. Enable **Developer mode**.
-3. Click **Load unpacked** and select the `dist/` directory.
+Load locally: open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**, and select `dist/`.
 
 ## Packaging for Chrome Web Store
 
 ```bash
 npm run build
-cd dist && zip -r ../release/gloss-v1.2.0.zip .
+cd dist && zip -r ../release/gloss-v2.0.0.zip .
 ```

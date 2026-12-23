@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { GlossLogo } from './components/GlossLogo';
 import TooltipUI from './components/TooltipUI';
 import {
   findAllVideos,
@@ -8,13 +9,21 @@ import {
   tokenizeCueLine,
 } from './services/subtitleService';
 import type { NativeCueState } from './services/subtitleService';
-import { isLookupCandidate, sanitizeWord, wordService } from './services/wordService';
+import {
+  isLookupCandidate,
+  normalizeSettings,
+  sanitizeWord,
+  wordService,
+} from './services/wordService';
+import { getThemeTokens } from './styles/theme';
 import { DEFAULT_SETTINGS } from './types/wordType';
 import type {
+  DictionaryEntry,
   DictionaryResponse,
   ExtensionMessage,
   ExtensionSettings,
   FetchWordResponse,
+  SavedWord,
 } from './types/wordType';
 
 export interface SelectionCoords {
@@ -29,11 +38,24 @@ interface PageAnchor {
   pageBottom: number;
 }
 
+interface SelectionPillState {
+  text: string;
+  anchor: PageAnchor;
+  left: number;
+  top: number;
+}
+
 interface HoveredWordRect {
   left: number;
   top: number;
   width: number;
   height: number;
+}
+
+interface HistorySnapshot {
+  word: string;
+  data: DictionaryResponse | null;
+  error: string | null;
 }
 
 function rectToPageAnchor(rect: DOMRect): PageAnchor {
@@ -44,21 +66,21 @@ function rectToPageAnchor(rect: DOMRect): PageAnchor {
   };
 }
 
-function getSelectionAnchor(): { text: string; anchor: PageAnchor | null } {
+function getSelectionAnchor(): { text: string; anchor: PageAnchor | null; rect: DOMRect | null } {
   const selection = window.getSelection();
   const rawText = selection?.toString() ?? '';
   const text = rawText.trim();
 
   if (!selection || selection.rangeCount === 0) {
-    return { text, anchor: null };
+    return { text, anchor: null, rect: null };
   }
 
   const rect = selection.getRangeAt(0).getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) {
-    return { text, anchor: null };
+    return { text, anchor: null, rect: null };
   }
 
-  return { text, anchor: rectToPageAnchor(rect) };
+  return { text, anchor: rectToPageAnchor(rect), rect };
 }
 
 function anchorToViewport(anchor: PageAnchor | null): SelectionCoords | null {
@@ -70,19 +92,34 @@ function anchorToViewport(anchor: PageAnchor | null): SelectionCoords | null {
   };
 }
 
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return (target as HTMLElement).isContentEditable;
+}
+
 function FloatingToolTip() {
   const [isPopupVisible, setIsPopupVisible] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [wordData, setWordData] = useState<DictionaryResponse | null>(null);
+  const [queriedWord, setQueriedWord] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectionCoords, setSelectionCoords] = useState<SelectionCoords | null>(null);
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
+  const [savedWords, setSavedWords] = useState<SavedWord[]>([]);
+  const [selectionPill, setSelectionPill] = useState<SelectionPillState | null>(null);
   const [hoveredWordRect, setHoveredWordRect] = useState<HoveredWordRect | null>(null);
   const [nativeCue, setNativeCue] = useState<NativeCueState | null>(null);
+  const [navStack, setNavStack] = useState<HistorySnapshot[]>([]);
+  const [prefersDark, setPrefersDark] = useState(() =>
+    Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches),
+  );
 
   const isPopupVisibleRef = useRef(isPopupVisible);
   const settingsRef = useRef(settings);
-  const currentQueryRef = useRef<string>('');
+  const currentQueryRef = useRef('');
+  const currentSnapshotRef = useRef<HistorySnapshot | null>(null);
   const latestRequestIdRef = useRef(0);
   const pageAnchorRef = useRef<PageAnchor | null>(null);
   const pausedVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -96,44 +133,50 @@ function FloatingToolTip() {
     settingsRef.current = settings;
   }, [settings]);
 
-  // Load initial settings and react live when toggled in the popup.
+  // Listen to OS dark mode changes when theme === 'auto'.
+  useEffect(() => {
+    const media = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!media) return;
+    const handler = (e: MediaQueryListEvent) => setPrefersDark(e.matches);
+    media.addEventListener('change', handler);
+    return () => media.removeEventListener('change', handler);
+  }, []);
+
+  // Load settings & saved words and stay synced with the popup.
   useEffect(() => {
     if (!chrome.runtime?.id) return;
 
-    wordService
-      .getSettings()
-      .then(setSettings)
-      .catch(() => setSettings(DEFAULT_SETTINGS));
+    wordService.getSettings().then(setSettings).catch(() => {});
+    wordService.getSavedWords().then(setSavedWords).catch(() => {});
 
     const handleStorageChange = (
       changes: { [key: string]: chrome.storage.StorageChange },
       areaName: string,
     ) => {
-      if (areaName !== 'local' || !changes.settings) return;
-      const next = changes.settings.newValue as Partial<ExtensionSettings> | undefined;
-      setSettings({
-        subtitleModeEnabled:
-          typeof next?.subtitleModeEnabled === 'boolean'
-            ? next.subtitleModeEnabled
-            : DEFAULT_SETTINGS.subtitleModeEnabled,
-        autoPauseVideo:
-          typeof next?.autoPauseVideo === 'boolean'
-            ? next.autoPauseVideo
-            : DEFAULT_SETTINGS.autoPauseVideo,
-      });
+      if (areaName !== 'local') return;
+      if (changes.settings) {
+        setSettings(
+          normalizeSettings(changes.settings.newValue as Partial<ExtensionSettings> | undefined),
+        );
+      }
+      if (changes.savedWords && Array.isArray(changes.savedWords.newValue)) {
+        setSavedWords(changes.savedWords.newValue as SavedWord[]);
+      }
     };
 
-    chrome.storage.onChanged.addListener(handleStorageChange);
-    return () => chrome.storage.onChanged.removeListener(handleStorageChange);
+    chrome.storage.onChanged?.addListener(handleStorageChange);
+    return () => chrome.storage.onChanged?.removeListener(handleStorageChange);
   }, []);
+
+  const tokens = getThemeTokens(
+    settings.theme === 'auto' ? (prefersDark ? 'dark' : 'light') : settings.theme,
+  );
 
   const resumePausedVideo = useCallback(() => {
     const video = pausedVideoRef.current;
     pausedVideoRef.current = null;
     if (video && video.isConnected && video.paused) {
-      video.play().catch(() => {
-        // Autoplay policies may block programmatic resume in rare cases.
-      });
+      video.play().catch(() => {});
     }
   }, []);
 
@@ -142,6 +185,8 @@ function FloatingToolTip() {
     setIsPopupVisible(false);
     setIsLoading(false);
     setErrorMessage(null);
+    setNavStack([]);
+    currentSnapshotRef.current = null;
     resumePausedVideo();
   }, [resumePausedVideo]);
 
@@ -153,89 +198,139 @@ function FloatingToolTip() {
     }
   }, []);
 
-  const lookupWord = useCallback((rawText: string, anchor: PageAnchor | null) => {
-    const cleaned = sanitizeWord(rawText);
-    if (!cleaned) {
-      setWordData(null);
-      setErrorMessage('Highlight a word on the page first, then use the shortcut or right-click menu.');
-      setSelectionCoords(anchorToViewport(anchor));
-      setIsLoading(false);
+  const lookupWord = useCallback(
+    (rawText: string, anchor: PageAnchor | null, options?: { pushHistory?: boolean }) => {
+      const cleaned = sanitizeWord(rawText);
+      setSelectionPill(null);
+
+      if (options?.pushHistory && currentSnapshotRef.current) {
+        setNavStack((prev) => [...prev.slice(-8), currentSnapshotRef.current!]);
+      } else if (!options?.pushHistory) {
+        setNavStack([]);
+      }
+
+      if (!cleaned) {
+        setWordData(null);
+        setQueriedWord('');
+        setErrorMessage('Highlight a word on any page and click the Gloss button, or use the shortcut.');
+        setSelectionCoords(anchorToViewport(anchor));
+        setIsLoading(false);
+        setIsPopupVisible(true);
+        return;
+      }
+
+      if (!isLookupCandidate(rawText)) {
+        setWordData(null);
+        setQueriedWord(cleaned);
+        setErrorMessage('Select a single word or a short phrase (up to 4 words).');
+        setSelectionCoords(anchorToViewport(anchor));
+        setIsLoading(false);
+        setIsPopupVisible(true);
+        return;
+      }
+
+      if (!chrome.runtime?.id) {
+        setWordData(null);
+        setQueriedWord(cleaned);
+        setErrorMessage('Gloss was updated. Please refresh this tab and try again.');
+        setSelectionCoords(anchorToViewport(anchor));
+        setIsLoading(false);
+        setIsPopupVisible(true);
+        return;
+      }
+
+      const requestId = latestRequestIdRef.current + 1;
+      latestRequestIdRef.current = requestId;
+      currentQueryRef.current = cleaned.toLowerCase();
+      setQueriedWord(cleaned);
+      if (anchor) {
+        pageAnchorRef.current = anchor;
+        setSelectionCoords(anchorToViewport(anchor));
+      } else if (!isPopupVisibleRef.current) {
+        pageAnchorRef.current = null;
+        setSelectionCoords(null);
+      }
+
+      setErrorMessage(null);
+      setIsLoading(true);
       setIsPopupVisible(true);
-      return;
-    }
 
-    if (!isLookupCandidate(rawText)) {
-      setWordData(null);
-      setErrorMessage('Please highlight a single word or a short phrase (up to 4 words).');
-      setSelectionCoords(anchorToViewport(anchor));
-      setIsLoading(false);
-      setIsPopupVisible(true);
-      return;
-    }
+      try {
+        chrome.runtime.sendMessage(
+          { action: 'fetch_word', text: cleaned, requestId } satisfies ExtensionMessage,
+          (response?: FetchWordResponse) => {
+            if (requestId !== latestRequestIdRef.current) return;
 
-    if (!chrome.runtime?.id) {
-      setWordData(null);
-      setErrorMessage('Extension was updated. Please refresh this tab and try again.');
-      setSelectionCoords(anchorToViewport(anchor));
-      setIsLoading(false);
-      setIsPopupVisible(true);
-      return;
-    }
+            if (chrome.runtime.lastError) {
+              const msg = 'Could not reach Gloss. Please refresh this tab.';
+              setWordData(null);
+              setErrorMessage(msg);
+              currentSnapshotRef.current = { word: cleaned, data: null, error: msg };
+              setIsLoading(false);
+              return;
+            }
 
-    const requestId = latestRequestIdRef.current + 1;
-    latestRequestIdRef.current = requestId;
-    currentQueryRef.current = cleaned.toLowerCase();
-    pageAnchorRef.current = anchor;
+            if (!response || !response.ok || !response.data) {
+              const msg = response?.error ?? 'Unable to look up this word right now.';
+              setWordData(null);
+              setErrorMessage(msg);
+              currentSnapshotRef.current = { word: cleaned, data: null, error: msg };
+              setIsLoading(false);
+              return;
+            }
 
-    setSelectionCoords(anchorToViewport(anchor));
-    setErrorMessage(null);
-    setIsLoading(true);
-    setIsPopupVisible(true);
-
-    try {
-      chrome.runtime.sendMessage(
-        { action: 'fetch_word', text: cleaned, requestId } satisfies ExtensionMessage,
-        (response?: FetchWordResponse) => {
-          if (requestId !== latestRequestIdRef.current) return;
-
-          if (chrome.runtime.lastError) {
-            setWordData(null);
-            setErrorMessage('Could not reach Gloss. Please refresh this page.');
+            setWordData(response.data);
+            setErrorMessage(null);
+            currentSnapshotRef.current = { word: cleaned, data: response.data, error: null };
             setIsLoading(false);
-            return;
-          }
+          },
+        );
+      } catch {
+        if (requestId !== latestRequestIdRef.current) return;
+        const msg = 'Gloss was updated. Please refresh this tab and try again.';
+        setWordData(null);
+        setErrorMessage(msg);
+        currentSnapshotRef.current = { word: cleaned, data: null, error: msg };
+        setIsLoading(false);
+      }
+    },
+    [],
+  );
 
-          if (!response || !response.ok || !response.data) {
-            setWordData(null);
-            setErrorMessage(response?.error ?? 'Unable to look up this word right now.');
-            setIsLoading(false);
-            return;
-          }
-
-          setWordData(response.data);
-          setErrorMessage(null);
-          setIsLoading(false);
-        },
-      );
-    } catch {
-      if (requestId !== latestRequestIdRef.current) return;
-      setWordData(null);
-      setErrorMessage('Extension was updated. Please refresh this tab and try again.');
+  const handleGoBack = useCallback(() => {
+    setNavStack((prev) => {
+      if (prev.length === 0) return prev;
+      const previous = prev[prev.length - 1];
+      setQueriedWord(previous.word);
+      currentQueryRef.current = previous.word.toLowerCase();
+      setWordData(previous.data);
+      setErrorMessage(previous.error);
+      currentSnapshotRef.current = previous;
       setIsLoading(false);
-    }
+      return prev.slice(0, -1);
+    });
+  }, []);
+
+  const handleToggleSave = useCallback((entry: DictionaryEntry) => {
+    wordService
+      .toggleSavedWord(entry)
+      .then(({ list }) => setSavedWords(list))
+      .catch(() => {});
   }, []);
 
   // Poll/observe active native HTML5 <track> cues when Subtitle Mode is enabled.
   useEffect(() => {
-    if (!settings.subtitleModeEnabled) {
-      return;
-    }
+    if (!settings.subtitleModeEnabled) return;
 
     let disposed = false;
     const boundTracks = new Set<TextTrack>();
 
     const updateCue = () => {
       if (disposed) return;
+      if (findAllVideos().length === 0) {
+        setNativeCue(null);
+        return;
+      }
       setNativeCue(getActiveNativeCue());
     };
 
@@ -259,7 +354,7 @@ function FloatingToolTip() {
     const intervalId = window.setInterval(() => {
       bindVideoTracks();
       updateCue();
-    }, 600);
+    }, 800);
 
     return () => {
       disposed = true;
@@ -277,13 +372,8 @@ function FloatingToolTip() {
         const { text: selectedText, anchor } = getSelectionAnchor();
         const text = selectedText || request.text || '';
 
-        // If this came from a multi-frame hotkey broadcast and this frame has no
-        // selection, stay silent so another frame (like a Gemini Artifact or embedded
-        // player iframe) can claim the shortcut without a bogus top-frame error.
         if (typeof request.triggerId === 'number') {
-          if (!text.trim()) {
-            return;
-          }
+          if (!text.trim()) return;
           if (chrome.runtime?.id) {
             chrome.runtime
               .sendMessage({
@@ -300,32 +390,69 @@ function FloatingToolTip() {
       }
     };
 
-    chrome.runtime.onMessage.addListener(messageListener);
+    chrome.runtime?.onMessage?.addListener(messageListener);
 
     const isEventInsideExtension = (e: Event) =>
       e.composedPath().some(
         (node) =>
           node instanceof Element &&
-          (node.id === 'word-explainer-tooltip' || node.id === 'word-explainer-native-cue'),
+          (node.id === 'gloss-tooltip' ||
+            node.id === 'gloss-selection-pill' ||
+            node.id === 'gloss-native-cue'),
       );
 
-    // Track pointer-down outside tooltip so single click outside dismisses cleanly.
     let pointerDownOutside = false;
 
     const handlePointerDown = (e: PointerEvent) => {
-      pointerDownOutside = isPopupVisibleRef.current && !isEventInsideExtension(e);
+      if (isEventInsideExtension(e)) {
+        pointerDownOutside = false;
+        return;
+      }
+      pointerDownOutside = isPopupVisibleRef.current;
+      setSelectionPill(null);
     };
 
     const handleMouseUp = (e: MouseEvent) => {
-      if (!isPopupVisibleRef.current) return;
       if (isEventInsideExtension(e)) return;
+      if (isEditableElement(e.target)) return;
+
+      const { text, anchor, rect } = getSelectionAnchor();
+      if (!text || !anchor || !rect) {
+        setSelectionPill(null);
+        return;
+      }
+
+      if (!isLookupCandidate(text)) {
+        setSelectionPill(null);
+        return;
+      }
+
+      // If tooltip is already open and user highlighted a new word, update it directly.
+      if (isPopupVisibleRef.current) {
+        const cleaned = sanitizeWord(text);
+        if (cleaned.toLowerCase() !== currentQueryRef.current) {
+          suppressNextClickCloseRef.current = true;
+          lookupWord(text, anchor);
+        }
+        return;
+      }
+
+      // Otherwise show the tiny floating Gloss quick-lookup pill right near the selection.
+      if (settingsRef.current.showSelectionButton) {
+        const pillLeft = Math.max(8, Math.min(window.innerWidth - 40, rect.right + 6));
+        const pillTop = Math.max(8, Math.min(window.innerHeight - 40, rect.top - 32));
+        setSelectionPill({ text, anchor, left: pillLeft, top: pillTop });
+      }
+    };
+
+    const handleDoubleClick = (e: MouseEvent) => {
+      const mode = settingsRef.current.doubleClickMode;
+      if (mode === 'off') return;
+      if (mode === 'alt' && !e.altKey) return;
+      if (isEventInsideExtension(e) || isEditableElement(e.target)) return;
 
       const { text, anchor } = getSelectionAnchor();
-      if (!text) return;
-
-      const cleaned = sanitizeWord(text);
-      if (!isLookupCandidate(text)) return;
-      if (cleaned.toLowerCase() === currentQueryRef.current) return;
+      if (!text || !isLookupCandidate(text)) return;
 
       suppressNextClickCloseRef.current = true;
       lookupWord(text, anchor);
@@ -337,6 +464,10 @@ function FloatingToolTip() {
 
     const handleMouseMove = (e: MouseEvent) => {
       if (!settingsRef.current.subtitleModeEnabled) {
+        setHoveredWordRect((prev) => (prev ? null : prev));
+        return;
+      }
+      if (findAllVideos().length === 0) {
         setHoveredWordRect((prev) => (prev ? null : prev));
         return;
       }
@@ -368,8 +499,7 @@ function FloatingToolTip() {
     const handleClickCapture = (e: MouseEvent) => {
       if (isEventInsideExtension(e)) return;
 
-      // 1) Subtitle Mode: clicking directly on a DOM subtitle word pauses & explains it.
-      if (settingsRef.current.subtitleModeEnabled) {
+      if (settingsRef.current.subtitleModeEnabled && findAllVideos().length > 0) {
         const hit = findSubtitleWordAtPoint(e.clientX, e.clientY);
         if (hit && isLookupCandidate(hit.word)) {
           e.preventDefault();
@@ -383,7 +513,6 @@ function FloatingToolTip() {
         }
       }
 
-      // 2) Single-click outside dismissal (fixes the two-click bug when text is highlighted).
       if (suppressNextClickCloseRef.current) {
         suppressNextClickCloseRef.current = false;
         return;
@@ -396,13 +525,17 @@ function FloatingToolTip() {
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isPopupVisibleRef.current && e.key === 'Escape') {
-        closePopup();
+      if (e.key === 'Escape') {
+        setSelectionPill(null);
+        if (isPopupVisibleRef.current) {
+          closePopup();
+        }
       }
     };
 
     let scrollRafId: number | null = null;
     const syncPosition = () => {
+      setSelectionPill(null);
       if (!isPopupVisibleRef.current || !pageAnchorRef.current) return;
       if (scrollRafId !== null) return;
       scrollRafId = window.requestAnimationFrame(() => {
@@ -413,6 +546,7 @@ function FloatingToolTip() {
 
     document.addEventListener('pointerdown', handlePointerDown, true);
     document.addEventListener('mouseup', handleMouseUp);
+    document.addEventListener('dblclick', handleDoubleClick);
     document.addEventListener('mousemove', handleMouseMove, { passive: true });
     document.addEventListener('click', handleClickCapture, true);
     document.addEventListener('keydown', handleKeyDown, true);
@@ -420,22 +554,24 @@ function FloatingToolTip() {
     window.addEventListener('resize', syncPosition, { passive: true });
 
     return () => {
-      chrome.runtime.onMessage.removeListener(messageListener);
+      chrome.runtime?.onMessage?.removeListener(messageListener);
       document.removeEventListener('pointerdown', handlePointerDown, true);
       document.removeEventListener('mouseup', handleMouseUp);
+      document.removeEventListener('dblclick', handleDoubleClick);
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('click', handleClickCapture, true);
       document.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('scroll', syncPosition);
       window.removeEventListener('resize', syncPosition);
-      if (moveRafId !== null) {
-        window.cancelAnimationFrame(moveRafId);
-      }
-      if (scrollRafId !== null) {
-        window.cancelAnimationFrame(scrollRafId);
-      }
+      if (moveRafId !== null) window.cancelAnimationFrame(moveRafId);
+      if (scrollRafId !== null) window.cancelAnimationFrame(scrollRafId);
     };
   }, [closePopup, lookupWord, pauseVideoIfNeeded]);
+
+  const currentEntry = Array.isArray(wordData) && wordData.length > 0 ? wordData[0] : null;
+  const isCurrentSaved = currentEntry
+    ? savedWords.some((item) => item.word.toLowerCase() === currentEntry.word.toLowerCase())
+    : false;
 
   const handleNativeWordClick = (
     token: string,
@@ -460,10 +596,10 @@ function FloatingToolTip() {
         flexWrap: 'wrap',
         justifyContent: 'center',
         gap: 4,
-        padding: '6px 10px',
+        padding: '6px 12px',
         borderRadius: 10,
-        background: 'rgba(15, 23, 42, 0.82)',
-        backdropFilter: 'blur(4px)',
+        background: 'rgba(11, 17, 32, 0.84)',
+        backdropFilter: 'blur(6px)',
         pointerEvents: 'auto',
         zIndex: 2147483646,
         fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
@@ -472,6 +608,7 @@ function FloatingToolTip() {
 
   return (
     <>
+      {/* Subtitle hovered word indicator */}
       {settings.subtitleModeEnabled && hoveredWordRect && (
         <div
           aria-hidden="true"
@@ -482,17 +619,18 @@ function FloatingToolTip() {
             width: hoveredWordRect.width,
             height: hoveredWordRect.height,
             borderRadius: 6,
-            background: 'rgba(59, 130, 246, 0.24)',
-            border: '1px solid rgba(96, 165, 250, 0.75)',
-            boxShadow: '0 2px 8px rgba(37, 99, 235, 0.25)',
+            background: 'rgba(59, 130, 246, 0.25)',
+            border: '1px solid rgba(96, 165, 250, 0.85)',
+            boxShadow: '0 2px 10px rgba(37, 99, 235, 0.28)',
             pointerEvents: 'none',
             zIndex: 2147483645,
           }}
         />
       )}
 
+      {/* Native HTML5 <track> interactive subtitle overlay */}
       {settings.subtitleModeEnabled && nativeCue && nativeBarStyle && (
-        <div id="word-explainer-native-cue" style={nativeBarStyle}>
+        <div id="gloss-native-cue" style={nativeBarStyle}>
           {tokenizeCueLine(nativeCue.text).map((token, index) => (
             <button
               key={`${token}-${index}`}
@@ -510,7 +648,7 @@ function FloatingToolTip() {
                 cursor: 'pointer',
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.background = 'rgba(59, 130, 246, 0.55)';
+                e.currentTarget.style.background = 'rgba(59, 130, 246, 0.58)';
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.background = 'transparent';
@@ -522,12 +660,57 @@ function FloatingToolTip() {
         </div>
       )}
 
+      {/* Floating 1-click Gloss selection pill */}
+      {selectionPill && !isPopupVisible && (
+        <button
+          id="gloss-selection-pill"
+          type="button"
+          aria-label="Explain selected text with Gloss"
+          title="Explain with Gloss"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            lookupWord(selectionPill.text, selectionPill.anchor);
+          }}
+          style={{
+            position: 'fixed',
+            left: selectionPill.left,
+            top: selectionPill.top,
+            width: 30,
+            height: 30,
+            padding: 3,
+            borderRadius: 10,
+            border: `1px solid ${tokens.border}`,
+            background: tokens.surface,
+            boxShadow: '0 8px 20px rgba(15, 23, 42, 0.22)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            pointerEvents: 'auto',
+            zIndex: 2147483647,
+            animation: 'gloss-pill-in 0.14s cubic-bezier(0.16, 1, 0.3, 1)',
+          }}
+        >
+          <GlossLogo size={22} />
+        </button>
+      )}
+
+      {/* Definition Tooltip */}
       {isPopupVisible && (
         <TooltipUI
+          tokens={tokens}
           isLoading={isLoading}
           wordData={wordData}
+          queriedWord={queriedWord}
           errorMessage={errorMessage}
           selectionCoords={selectionCoords}
+          isSaved={isCurrentSaved}
+          canGoBack={navStack.length > 0}
+          onGoBack={handleGoBack}
+          onLookupWord={(nextWord) => lookupWord(nextWord, pageAnchorRef.current, { pushHistory: true })}
+          onToggleSave={handleToggleSave}
           onClose={closePopup}
         />
       )}

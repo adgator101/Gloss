@@ -77,12 +77,10 @@ chrome.commands.onCommand.addListener(async (command) => {
   triggerCounter += 1;
   const triggerId = triggerCounter;
 
-  // Broadcast to all frames (including Gemini Artifacts & embedded video players).
-  // If no frame claims a selected word within 150ms, show the hint ONLY in the top frame.
   const timer = setTimeout(() => {
     pendingTriggers.delete(triggerId);
     safeSendToTab(tabId, { action: 'show_empty_hint' }, 0);
-  }, 150);
+  }, 180);
   pendingTriggers.set(triggerId, timer);
 
   safeSendToTab(tabId, { action: 'trigger_explanation', triggerId });
@@ -100,6 +98,11 @@ chrome.runtime.onMessage.addListener(
         clearTimeout(timer);
         pendingTriggers.delete(request.triggerId);
       }
+      return false;
+    }
+
+    if (request?.action === 'open_shortcuts') {
+      chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }).catch(() => {});
       return false;
     }
 

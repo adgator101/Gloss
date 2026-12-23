@@ -1,20 +1,25 @@
 import { createRoot } from 'react-dom/client';
 import FloatingToolTip from './FloatingToolTip';
 
-const HOST_ID = 'word-explainer-host';
+const HOST_ID = 'gloss-extension-host';
 
 function getFullscreenParent(): Element {
   const doc = document as Document & { webkitFullscreenElement?: Element | null };
-  return doc.fullscreenElement || doc.webkitFullscreenElement || document.documentElement || document.body;
+  return (
+    doc.fullscreenElement ||
+    doc.webkitFullscreenElement ||
+    document.documentElement ||
+    document.body
+  );
 }
 
 function shouldMountInFrame(): boolean {
   if (window === window.top) return true;
-  // Skip tiny tracking/ad iframes while still mounting inside embedded video players.
-  return window.innerWidth >= 200 && window.innerHeight >= 120;
+  // Skip tiny tracking/ad iframes while still mounting inside Gemini Artifacts and movie players.
+  return window.innerWidth >= 140 && window.innerHeight >= 80;
 }
 
-function mountWordExplainer() {
+function mountGloss() {
   if (!shouldMountInFrame()) return;
   if (document.getElementById(HOST_ID)) return;
 
@@ -33,9 +38,17 @@ function mountWordExplainer() {
     *, *::before, *::after {
       box-sizing: border-box;
     }
-    @keyframes we-pulse {
+    @keyframes gloss-pulse {
       0%, 100% { opacity: 1; }
-      50% { opacity: 0.45; }
+      50% { opacity: 0.42; }
+    }
+    @keyframes gloss-pop {
+      0% { opacity: 0; transform: scale(0.95) translateY(4px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    @keyframes gloss-pill-in {
+      0% { opacity: 0; transform: scale(0.85); }
+      100% { opacity: 1; transform: scale(1); }
     }
   `;
   shadowRoot.appendChild(style);
@@ -44,9 +57,10 @@ function mountWordExplainer() {
   mountPoint.style.cssText = 'position: fixed; inset: 0; pointer-events: none;';
   shadowRoot.appendChild(mountPoint);
 
-  getFullscreenParent().appendChild(host);
+  const parent = getFullscreenParent();
+  if (!parent) return;
+  parent.appendChild(host);
 
-  // Keep the tooltip and subtitle overlay visible inside Fullscreen API video players.
   const reparentToFullscreen = () => {
     const targetParent = getFullscreenParent();
     if (targetParent && host.parentElement !== targetParent) {
@@ -60,4 +74,4 @@ function mountWordExplainer() {
   root.render(<FloatingToolTip />);
 }
 
-mountWordExplainer();
+mountGloss();

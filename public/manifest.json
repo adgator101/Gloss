@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Gloss",
   "short_name": "Gloss",
-  "description": "Instant definitions, phonetics, examples, synonyms, and audio for highlighted webpage words and movie subtitles.",
-  "version": "1.2.0",
+  "description": "Instant definitions, phonetics, examples, synonyms, audio, and a personal wordbook for webpages and movie subtitles.",
+  "version": "2.0.0",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "icons/icon-16.png",
@@ -22,7 +22,7 @@
     }
   },
   "background": {
-    "service_worker": "src/services/background.ts",
+    "service_worker": "background.js",
     "type": "module"
   },
   "permissions": ["storage", "offscreen", "contextMenus"],
@@ -45,7 +45,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["src/content.tsx"],
+      "js": ["content.js"],
       "run_at": "document_idle",
       "all_frames": true,
       "match_about_blank": true,
