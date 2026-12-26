@@ -244,3 +244,38 @@ test('rebuilding a saved sentence on Today preserves the original after writing'
   expect(JSON.stringify(data)).not.toContain(draft);
   await fits(page);
 });
+
+test('editing a chosen word keeps it in focus and shortcuts stay inside the exercise', async ({
+  page,
+}) => {
+  await openStudio(page);
+  await click(page, 'Add all five');
+  await navigate(page, 'Wordbook');
+  await click(page, 'Practice glean');
+  const focus = page.getByRole('region', { name: 'Word practice' });
+  await expect(focus.locator('.headword')).toHaveText('glean');
+  await click(page, 'Edit word');
+  const definition = 'To collect small amounts of information.';
+  await page.getByLabel('Definition').fill(definition);
+  await page.getByLabel('Notes').pressSequentially('123');
+  expect((await localLibrary(page))?.stats.totalReviews).toBe(0);
+  await click(page, 'Save changes');
+  await expect(focus.locator('.headword')).toHaveText('glean');
+  const answer = focus.getByRole('button', { name: definition });
+  await expect(answer).toBeVisible();
+  const key = await answer.getAttribute('aria-keyshortcuts');
+  expect(key).toMatch(/^[1-3]$/);
+  await page.keyboard.press(key!);
+  await expect(focus.getByRole('status')).toContainText('You found the meaning.');
+  await page.keyboard.press('Enter');
+  const input = focus.getByRole('textbox');
+  await expect(input).toBeFocused();
+  await input.fill('gleen');
+  await page.keyboard.press('Enter');
+  await expect(focus.getByRole('status')).toContainText('You typed “gleen”.');
+  await expect(focus.locator('.headword')).toHaveText('glean');
+  expect(JSON.stringify(await localLibrary(page))).not.toContain('gleen');
+  await page.keyboard.press('Enter');
+  await expect(focus).not.toContainText('gleen');
+  await expect(focus.getByRole('button', { name: 'from', exact: true })).toBeVisible();
+});

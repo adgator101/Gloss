@@ -627,7 +627,8 @@ export default function App() {
                     )
                   : mergeImport(savedWords, [item]).merged;
                 await save({ savedWords: next }, remove ? 'Word removed.' : 'Word saved.');
-                setSelectedWord(undefined);
+                if (page.id === 'today' && !panel.editor) setSelectedWord(wordKey(item));
+                if (remove && selectedWord === wordKey(item)) setSelectedWord(undefined);
                 open(null);
               })
             }

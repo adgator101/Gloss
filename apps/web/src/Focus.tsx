@@ -196,12 +196,14 @@ function Feedback({
   correct,
   later,
   achievement,
+  typed,
 }: {
   item: SavedWord;
   drill: Drill;
   correct: boolean;
   later: boolean;
   achievement: string;
+  typed?: string;
 }) {
   const line = drill.prompt.includes('_____')
     ? drill.prompt.replaceAll('_____', () => drill.answer)
@@ -230,6 +232,7 @@ function Feedback({
                 : 'You’ll try this one again.'}
             {correct && <span>+{XP_PER_CORRECT} XP</span>}
           </h3>
+          {typed && <p className="typed-attempt">You typed “{typed}”.</p>}
           <p>{drill.tip ?? item.definition}</p>
           {achievement && <p className="focus-milestone">{achievement}</p>}
         </div>
@@ -271,15 +274,6 @@ function Exercise({
         e.preventDefault();
         if (ready) submit(building ? picked.map((i) => drill.choices[i]).join(' ') : value);
       }}
-      onKeyDown={(e) => {
-        if (recall || building || disabled || e.altKey || e.ctrlKey || e.metaKey || e.repeat)
-          return;
-        const choice = drill.choices[Number(e.key) - 1];
-        if (choice) {
-          e.preventDefault();
-          submit(choice);
-        }
-      }}
     >
       {meaning ? (
         <Reading item={item} edit={edit} />
@@ -312,6 +306,7 @@ function Exercise({
               onChange={(e) => setValue(e.target.value)}
               disabled={disabled}
               placeholder="Your word or phrase"
+              maxLength={200}
               spellCheck={false}
               autoComplete="off"
               autoCapitalize="off"
@@ -449,6 +444,8 @@ function Writing({
 
 type StudyProps = FocusProps & { word: SavedWord; skills: WordProgress };
 
+type Stage = 'exercise' | 'write' | 'done' | { before: FocusProps['progress']; typed?: string };
+
 function FocusRound({
   word,
   words,
@@ -462,11 +459,10 @@ function FocusRound({
   progress,
 }: StudyProps) {
   const [round, setRound] = useState(() => startWordPractice(word, words, skills, now));
-  const [previousProgress, setPreviousProgress] = useState(progress);
   const [later] = useState(
     () => skills.readyForLater && drillSkill(round.questions[0].kind) === 'recall',
   );
-  const [stage, setStage] = useState<'exercise' | 'feedback' | 'write' | 'done'>('exercise');
+  const [stage, setStage] = useState<Stage>('exercise');
   const [line, setLine] = useState<string>();
   const [error, setError] = useState('');
   const saving = useRef(false);
@@ -483,13 +479,18 @@ function FocusRound({
     stage === 'exercise' ? (later && index === 0 ? 'later' : drillSkill(next.kind)) : undefined;
   const due = !!word.srs && word.srs.status !== 'new' && word.srs.dueAt <= now;
   useEffect(() => {
-    if (!index) return;
     const el = article.current;
-    const target = el?.querySelector<HTMLElement>(
-      'input,textarea,.focus-options button,.focus-actions .primary',
+    if (!el || document.querySelector('dialog[open]')) return;
+    if (!index) {
+      // Scope number shortcuts to the exercise without preselecting an answer.
+      if (document.activeElement === document.body) el.focus({ preventScroll: true });
+      return;
+    }
+    const target = el.querySelector<HTMLElement>(
+      'input,textarea,.focus-options button,.tile-bank button,.focus-actions .primary',
     );
-    (target ?? el)?.focus({ preventScroll: true });
-    el?.scrollIntoView({ block: 'nearest' });
+    (target ?? el).focus({ preventScroll: true });
+    el.scrollIntoView({ block: 'nearest' });
   }, [index, stage]);
 
   async function submit(value: string) {
@@ -499,9 +500,14 @@ function FocusRound({
     try {
       const current = index ? round : { ...round, session: { ...session, startedAt: Date.now() } };
       const updated = await onAnswer(current, value, word);
-      setPreviousProgress(progress);
       setRound(updated);
-      setStage('feedback');
+      setStage({
+        before: progress,
+        typed:
+          !updated.session.attempts[index].correct && drillSkill(next.kind) === 'recall'
+            ? value.trim()
+            : undefined,
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save your answer.');
     } finally {
@@ -511,7 +517,29 @@ function FocusRound({
 
   return (
     <section className={'word-focus' + (usage ? ' using-word' : '')} aria-label="Word practice">
-      <article tabIndex={-1} ref={article}>
+      <article
+        tabIndex={-1}
+        ref={article}
+        onKeyDown={(e) => {
+          if (
+            stage !== 'exercise' ||
+            !next.choices.length ||
+            next.kind === 'builder' ||
+            busy ||
+            e.altKey ||
+            e.ctrlKey ||
+            e.metaKey ||
+            e.repeat ||
+            e.nativeEvent.isComposing
+          )
+            return;
+          const choice = next.choices[Number(e.key) - 1];
+          if (choice) {
+            e.preventDefault();
+            void submit(choice);
+          }
+        }}
+      >
         {stage === 'exercise' ? (
           <Exercise
             key={index}
@@ -522,14 +550,15 @@ function FocusRound({
             disabled={busy}
             review={due}
           />
-        ) : stage === 'feedback' ? (
+        ) : typeof stage === 'object' ? (
           <>
             <Feedback
               item={word}
               drill={previous}
               correct={session.attempts[index - 1].correct}
               later={!!later && index === 1 && skills.later === 'first'}
-              achievement={milestone(previousProgress, progress)}
+              achievement={milestone(stage.before, progress)}
+              typed={stage.typed}
             />
             <div className="focus-actions">
               {next ? (

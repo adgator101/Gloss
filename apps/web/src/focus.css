@@ -313,6 +313,10 @@
 .focus-response p {
   font-size: 17px;
 }
+.focus-response .typed-attempt {
+  color: var(--rust);
+  margin-bottom: 4px;
+}
 .focus-response .focus-milestone {
   margin-top: 8px;
   font-size: 15px;
