@@ -557,10 +557,9 @@
   background: transparent;
 }
 .word-row .columns {
-  grid-template-columns: minmax(125px, 1.15fr) minmax(150px, 1.6fr) minmax(
-      80px,
-      0.75fr
-    ) 90px minmax(290px, 1.85fr);
+  grid-template-columns:
+    minmax(125px, 1.15fr) minmax(150px, 1.6fr) minmax(80px, 0.75fr)
+    90px minmax(290px, 1.85fr);
   padding-inline: 10px;
   gap: 14px;
 }
@@ -1002,5 +1001,47 @@
   }
   .page-today .page-heading > div:first-child {
     align-self: center;
+  }
+}
+
+.edit-active {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  min-height: 34px;
+  margin-block: -6px;
+  margin-left: 5px;
+  font-size: 14px;
+  font-weight: 580;
+  color: var(--muted);
+}
+.edit-active svg {
+  width: 15px;
+  height: 15px;
+}
+.edit-active:hover {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.starter-help {
+  margin-top: 9px;
+  font-size: 14px;
+}
+.starter-actions .link-btn {
+  gap: 8px;
+}
+.starter-actions .link-btn svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 460px) {
+  .starter-actions {
+    gap: 5px 13px;
+  }
+  .starter-help {
+    margin-top: 1px;
+    font-size: 13px;
   }
 }

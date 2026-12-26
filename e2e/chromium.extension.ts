@@ -51,7 +51,8 @@ test(
           settings: { dailyReviewGoal: 5 },
         }),
       );
-      await expect(studio.getByText('crescent', { exact: true })).toBeVisible();
+      await expect(studio.getByRole('heading', { name: 'crescent', exact: true })).toBeVisible();
+      await expect(studio.locator('.word-focus mark')).toHaveText('crescent');
       await expect(studio.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
         'aria-valuemax',
         '5',
@@ -260,11 +261,13 @@ test(
         await reader.getByRole('button', { name: 'Save to Wordbook' }).click();
         await expect(reader.getByRole('button', { name: 'Remove from Wordbook' })).toBeVisible();
         await reader.getByRole('button', { name: 'Close', exact: true }).click();
-        await expect(studio.getByText(word, { exact: true })).toBeVisible();
+        await expect(studio.getByRole('heading', { name: word, exact: true })).toBeVisible();
       }
       await saveSelection('crescent');
       await studio.bringToFront();
-      await studio.getByText('crescent', { exact: true }).click();
+      await expect(studio.locator('.word-focus blockquote')).toContainText('A crescent moon rose.');
+      await expect(studio.locator('.word-focus .word-origin')).toContainText('Evening notes');
+      await studio.getByRole('button', { name: 'Edit word', exact: true }).click();
       await expect(studio.getByLabel('Context sentence')).toHaveValue('A crescent moon rose.');
       await expect(studio.getByRole('link', { name: 'Evening notes' })).toHaveAttribute(
         'href',
@@ -277,6 +280,8 @@ test(
       await capture.click();
       await expect(capture).toHaveAttribute('aria-checked', 'false');
       await saveSelection('sliver');
+      await expect(studio.locator('.word-focus .word-origin')).not.toContainText('Evening notes');
+      await expect(studio.locator('.word-focus blockquote')).toHaveCount(0);
       const storage = await worker.evaluate(() =>
         chrome.storage.local.get(['savedWords', 'glossLearningStats', 'glossHistoryEntries']),
       );

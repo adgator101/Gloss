@@ -36,6 +36,8 @@ interface FocusProps {
   progress: ReturnType<typeof learningProgress>;
   activity: ReturnType<typeof useWordProgress>;
   startDaily: () => void;
+  edit: (item: SavedWord) => void;
+  saveStarter: () => void;
   onAnswer: (round: PracticeRound, answer: string, item: SavedWord) => Promise<PracticeRound>;
   onPick: (item: SavedWord) => void;
 }
@@ -126,7 +128,7 @@ function Headword({ item }: { item: SavedWord }) {
   );
 }
 
-function Reading({ item, starter = false }: { item: SavedWord; starter?: boolean }) {
+function Reading({ item, edit }: { item: SavedWord; edit?: () => void }) {
   const line = item.contextSentence || item.example;
   const label = item.contextSentence
     ? item.sourceTitle || 'From your reading'
@@ -137,7 +139,12 @@ function Reading({ item, starter = false }: { item: SavedWord; starter?: boolean
     <>
       <div className="word-origin">
         <BookOpen />
-        <span>{starter ? 'Starter word' : label}</span>
+        <span>{edit ? label : 'Starter word'}</span>
+        {edit && (
+          <button type="button" className="edit-active" onClick={edit}>
+            <PencilLine /> Edit word
+          </button>
+        )}
       </div>
       <Headword item={item} />
       {line && <Sentence word={item.word} text={line} />}
@@ -223,12 +230,14 @@ function Exercise({
   drill,
   disabled,
   submit,
+  edit,
   review,
 }: {
   item: SavedWord;
   drill: Drill;
   disabled: boolean;
   review: boolean;
+  edit: () => void;
   submit: (answer: string) => void;
 }) {
   const [value, setValue] = useState('');
@@ -254,7 +263,7 @@ function Exercise({
       }}
     >
       {meaning ? (
-        <Reading item={item} />
+        <Reading item={item} edit={edit} />
       ) : recall ? (
         <Recall drill={drill} review={review} />
       ) : (
@@ -423,7 +432,7 @@ function Writing({
 
 type StudyProps = FocusProps & { word: SavedWord; skills: WordProgress };
 
-function FocusRound({ word, words, skills, busy, onPick, onAnswer, now }: StudyProps) {
+function FocusRound({ word, words, skills, busy, onPick, onAnswer, now, edit }: StudyProps) {
   const [round, setRound] = useState(() => startWordPractice(word, words, skills, now));
   const [later] = useState(
     () => skills.readyForLater && drillSkill(round.questions[0].kind) === 'recall',
@@ -479,6 +488,7 @@ function FocusRound({ word, words, skills, busy, onPick, onAnswer, now }: StudyP
             item={word}
             drill={next}
             submit={submit}
+            edit={() => edit(word)}
             disabled={busy}
             review={due}
           />
@@ -576,19 +586,22 @@ export function TodayFocus(props: FocusProps) {
     return (
       <section className="word-focus new-collection" aria-label="First word">
         <article>
-          <Reading item={samples[0]} starter />
+          <Reading item={samples[0]} />
           <p className="focus-clue">{samples[0].definition}</p>
-          <div className="focus-actions">
+          <div className="focus-actions starter-actions">
+            <button className="btn primary" disabled={busy} onClick={props.saveStarter}>
+              Save and practice {samples[0].word} <ArrowRight />
+            </button>
             <button
-              className="btn primary"
+              className="link-btn"
               disabled={busy}
               onClick={startDaily}
               aria-description="Adds the five starter words to your wordbook."
             >
               <Play /> Start daily session
             </button>
-            <span>Adds five starter words</span>
           </div>
+          <p className="starter-help">A daily session adds five starter words.</p>
         </article>
         <WordSteps current="meaning" skills={{}} />
       </section>
@@ -610,7 +623,9 @@ export function TodayFocus(props: FocusProps) {
           <p>
             8 mixed exercises ·{' '}
             {progress.remaining
-              ? progress.remaining + ' reviews to reach your goal'
+              ? progress.remaining +
+                (progress.remaining === 1 ? ' review' : ' reviews') +
+                ' to reach your goal'
               : 'Daily goal reached'}
           </p>
         </div>

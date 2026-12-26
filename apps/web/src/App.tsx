@@ -183,6 +183,7 @@ export default function App() {
 
   async function answerWord(round: PracticeRound, answer: string, item: SavedWord) {
     setSelectedWord(wordKey(item));
+    setNotice('');
     setBusy(true);
     try {
       const result = await recordPractice(round, answer, item);
@@ -404,6 +405,12 @@ export default function App() {
               activity={activity}
               progress={progress}
               onAnswer={answerWord}
+              edit={edit}
+              saveStarter={() =>
+                void run(() =>
+                  save({ savedWords: mergeImport(savedWords, [starterCollection()[0]]).merged }),
+                )
+              }
               onPick={studyWord}
               startDaily={() => start('daily')}
             />

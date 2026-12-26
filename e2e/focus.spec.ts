@@ -130,3 +130,23 @@ test('a word edited in another tab cannot be graded against the old meaning', as
     'Clear in thought and expression.',
   );
 });
+
+test('the first visit can save just the featured word and edit its source', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await openStudio(page);
+  const first = page.getByRole('region', { name: 'First word' });
+  await expect(first.getByRole('button', { name: 'Save and practice lucid' })).toBeInViewport();
+  await expect(first.getByRole('button', { name: 'Start daily session' })).toBeInViewport();
+  expect(await localLibrary(page)).toBeUndefined();
+  await click(page, 'Save and practice lucid');
+  await expect(page.locator('.focus-options')).toBeVisible();
+  expect((await localLibrary(page))?.savedWords.map((item) => item.word)).toEqual(['lucid']);
+  await click(page, 'Edit word');
+  await page.getByLabel('Context sentence').fill('A lucid letter made the difference.');
+  await click(page, 'Save changes');
+  await expect(page.locator('.word-focus blockquote')).toContainText(
+    'A lucid letter made the difference.',
+  );
+  await expect(page.locator('.word-focus mark')).toHaveText('lucid');
+  await fits(page);
+});
