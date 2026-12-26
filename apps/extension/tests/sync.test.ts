@@ -395,6 +395,24 @@ describe('mergeSettings, mergeHistory, mergeStats, mergeSyncPayloads', () => {
   });
 });
 
+it('declines sign-in before opening Google if session storage is unavailable', async (t) => {
+  const { signInWithGoogle, getValidAccessToken } = await import('../src/services/authService.ts');
+  const launchWebAuthFlow = t.mock.fn();
+  Object.assign(globalThis, {
+    chrome: {
+      runtime: { id: 'test' },
+      identity: { launchWebAuthFlow },
+      storage: { local: { get: async () => ({}) } },
+    },
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, 'chrome'));
+  const result = await signInWithGoogle({ clientId: 'test.apps.googleusercontent.com' });
+  assert.equal(result.ok, false);
+  assert.match(result.error ?? '', /session storage/);
+  assert.equal(await getValidAccessToken({ interactive: true }), null);
+  assert.equal(launchWebAuthFlow.mock.callCount(), 0);
+});
+
 it('keeps Google credentials in extension session storage and clears them on logout', async (t) => {
   const { signInWithGoogle, signOutGoogle, getValidAccessToken, getAuthState } =
     await import('../src/services/authService.ts');
