@@ -6,7 +6,7 @@ import type { SavedWord } from './wordType.ts';
 export const wordSkills = ['meaning', 'recall', 'usage', 'later'] as const;
 export type WordSkill = (typeof wordSkills)[number];
 export type SkillResult = 'first' | 'retry' | 'miss';
-export type WordProgress = Partial<Record<WordSkill, SkillResult>>;
+export type WordProgress = Partial<Record<WordSkill, SkillResult>> & { readyForLater?: true };
 
 export function drillSkill(kind: DrillKind): Exclude<WordSkill, 'later'> {
   if (kind === 'meaning' || kind === 'word') return 'meaning';
@@ -16,7 +16,7 @@ export function drillSkill(kind: DrillKind): Exclude<WordSkill, 'later'> {
 
 // Use the events we can actually observe. Flashcard ratings, lookups and
 // aggregate XP cannot tell us what a learner typed or when they saw a prompt.
-export function wordProgress(words: SavedWord[], sessions: PracticeSession[]) {
+export function wordProgress(words: SavedWord[], sessions: PracticeSession[], now: number) {
   const saved = new Map(
     words.filter((w) => !w.deletedAt).map((w) => [practiceKey(w.word), w.savedAt]),
   );
@@ -44,6 +44,10 @@ export function wordProgress(words: SavedWord[], sessions: PracticeSession[]) {
       seen.set(key, day);
       results.set(key, state);
     }
+  }
+  const today = studyDay(now);
+  for (const [key, state] of results) {
+    if (learned.has(key) && seen.get(key)! < today) state.readyForLater = true;
   }
   return results;
 }

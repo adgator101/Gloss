@@ -48,16 +48,16 @@ test('skill evidence is per word and exercise, including incomplete sessions and
     ['typing', true, true],
   );
   const second = session(before + 5, ['form', false], ['context', true]);
-  const result = wordProgress([word, other], [first]);
+  const result = wordProgress([word, other], [first], before);
   assert.deepEqual(result.get('lucid'), { meaning: 'first', recall: 'retry', usage: 'first' });
   assert.equal(result.has('quiet'), false);
-  assert.deepEqual(wordProgress([word], [second, first]).get('lucid'), {
+  assert.deepEqual(wordProgress([word], [second, first], before + 5).get('lucid'), {
     meaning: 'first',
     recall: 'first',
     usage: 'miss',
   });
-  assert.equal(wordProgress([{ ...word, deletedAt: after }], [first]).size, 0);
-  assert.equal(wordProgress([{ ...word, savedAt: after }], [first]).size, 0);
+  assert.equal(wordProgress([{ ...word, deletedAt: after }], [first], after).size, 0);
+  assert.equal(wordProgress([{ ...word, savedAt: after }], [first], after).size, 0);
 });
 
 test('later recall requires a previous success and a first encounter typed on another local day', () => {
@@ -65,7 +65,19 @@ test('later recall requires a previous success and a first encounter typed on an
   const typing = session(after, ['typing', true]);
   const exposed = session(after - 1, ['phrase', true]);
   const later = (...history: PracticeSession[]) =>
-    wordProgress([word], history).get('lucid')?.later;
+    wordProgress([word], history, after).get('lucid')?.later;
+  const previous = wordProgress([word], [learn], after).get('lucid')!;
+  assert.equal(previous.readyForLater, true);
+  assert.equal(
+    wordProgress([word], [learn, exposed], after).get('lucid')!.readyForLater,
+    undefined,
+  );
+  assert.equal(startWordPractice(word, [word], previous, after).questions[0].kind, 'typing');
+  const alternate = { ...word, example: 'The talk was lucid.' };
+  assert.equal(
+    startWordPractice(alternate, [alternate], previous, after).questions[0].prompt,
+    'The talk was _____.',
+  );
   assert.equal(later(typing, learn), 'first');
   assert.equal(later(typing, exposed, learn), undefined);
   assert.equal(later(typing, session(before, ['meaning', false])), undefined);
@@ -111,7 +123,7 @@ test('one word can be learned, recalled and used without storing the answers or 
   assert.equal(saved[1], other);
   assert.ok(practiceSchema.safeParse([round.session]).success);
   assert.doesNotMatch(JSON.stringify(round.session), /explanation|account|prompt|answer/);
-  assert.deepEqual(wordProgress(saved, [round.session]).get('lucid'), {
+  assert.deepEqual(wordProgress(saved, [round.session], before).get('lucid'), {
     meaning: 'first',
     recall: 'first',
     usage: 'first',

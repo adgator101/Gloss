@@ -274,15 +274,23 @@ export function startWordPractice(
   const make = (kind: DrillKind) => makeDrill(kind, target, pool, rng);
   const meaning = make('meaning')!;
   meaning.choices = pickDistinctOptions(meaning.answer, meaning.choices, 3, rng);
-  const recall = make('context') ?? make('typing')!;
+  // Vary a later cue, preferring a second sentence if the learner has one.
+  const alternative =
+    target.example && target.contextSentence && target.example !== target.contextSentence
+      ? makeDrill('context', { ...target, contextSentence: undefined }, pool, rng)
+      : undefined;
+  const recall =
+    (progress.readyForLater && progress.recall === 'first' ? alternative : make('context')) ??
+    make('typing')!;
   const usage = Object.hasOwn(pairs, practiceKey(target.word))
     ? make('phrase')
     : (make('form') ?? make('builder'));
   const due = target.srs && target.srs.status !== 'new' && target.srs.dueAt <= now;
   const questions: Drill[] = [];
-  if (due) questions.push(recall);
+  const recallFirst = due || progress.readyForLater;
+  if (recallFirst) questions.push(recall);
   if (progress.meaning !== 'first') questions.push(meaning);
-  if (!due && (progress.recall !== 'first' || !usage || progress.usage === 'first'))
+  if (!recallFirst && (progress.recall !== 'first' || !usage || progress.usage === 'first'))
     questions.push(recall);
   if (usage && progress.usage !== 'first') questions.push(usage);
   return {
