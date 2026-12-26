@@ -33,6 +33,8 @@ import './practice.css';
 
 type Start = (mode: PracticeSession['mode'], pool?: SavedWord[]) => void;
 
+const modeTitle = { daily: 'Daily session', typing: 'Typing recall', builder: 'Sentence builder' };
+
 const titles = {
   meaning: { label: 'Meaning', title: 'What does this word mean?', Icon: BookOpen },
   word: { label: 'Recognition', title: 'Which word fits this definition?', Icon: Focus },
@@ -113,7 +115,7 @@ export function PracticeHistory({
                   <li key={session.id}>
                     <div>
                       <strong>
-                        {session.mode === 'typing' ? 'Typing recall' : 'Daily session'}
+                        {modeTitle[session.mode]}
                         {!session.completedAt ? ' · Partial' : ''}
                       </strong>
                       <small>
@@ -341,7 +343,7 @@ export function Practice({ initial, words, onClose, onUpdate, start, startError 
   const builder = drill?.kind === 'builder';
   const input = builder ? picked.map((i) => drill.choices[i]).join(' ') : selected;
   const ready = builder ? picked.length === drill.choices.length : !!input.trim();
-  const title = session.mode === 'typing' ? 'Typing recall' : 'Daily session';
+  const title = modeTitle[session.mode];
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();

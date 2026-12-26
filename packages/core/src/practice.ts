@@ -236,6 +236,10 @@ function makeDrill(
   return { ...base, ...pair, source, choices: pickDistinctOptions(pair.answer, others, 4, rng) };
 }
 
+export function canBuildSentence(word: SavedWord) {
+  return !word.deletedAt && !!sentenceFor(word, 'builder');
+}
+
 export function startPractice(
   words: SavedWord[],
   mode: PracticeSession['mode'] = 'daily',
@@ -262,8 +266,16 @@ export function startPractice(
   ];
   const targets = pool.slice(0, 8);
   const questions: Drill[] = [];
-  if (mode === 'typing') {
-    for (const w of targets) questions.push(makeDrill('typing', w, active, rng)!);
+  if (mode === 'typing' || mode === 'builder') {
+    // A suitable sentence might occur after the first eight due words.
+    for (const word of pool) {
+      const drill = makeDrill(mode, word, active, rng);
+      if (drill) questions.push(drill);
+      if (questions.length === 8) break;
+    }
+    if (!questions.length) {
+      throw new Error('Add a 3–18 word sentence containing the saved word to start building.');
+    }
   } else {
     // Assign the constrained slots first. A word with the only reading
     // sentence should not be consumed by a definition question.
