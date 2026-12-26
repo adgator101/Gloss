@@ -55,7 +55,7 @@ type Panel =
   | { history: PracticeSession[] }
   | { backup: BackupAction }
   | 'goal'
-  | 'sentence'
+  | { sentence: SavedWord[]; draft?: string }
   | 'export'
   | null;
 const wordKey = (item: SavedWord) => item.word.trim().toLowerCase();
@@ -406,6 +406,7 @@ export default function App() {
               progress={progress}
               onAnswer={answerWord}
               edit={edit}
+              addSentence={(item, draft) => open({ sentence: [item], draft })}
               saveStarter={() =>
                 void run(() =>
                   save({ savedWords: mergeImport(savedWords, [starterCollection()[0]]).merged }),
@@ -417,7 +418,7 @@ export default function App() {
             <Today
               {...dashboard}
               target={target}
-              addSentence={() => open('sentence')}
+              addSentence={() => open({ sentence: words })}
               review={review}
               edit={edit}
               addSamples={addSamples}
@@ -503,10 +504,11 @@ export default function App() {
             </button>
           </form>
         </Modal>
-      ) : panel === 'sentence' ? (
+      ) : panel && typeof panel === 'object' && 'sentence' in panel ? (
         <SentenceSetup
           {...modal}
-          words={words}
+          words={panel.sentence}
+          draft={panel.draft}
           onSave={(item) =>
             void run(async () => {
               const sessions = await decryptPractice(practiceVault);

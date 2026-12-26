@@ -75,9 +75,10 @@ interface SaveProps {
 
 export function SentenceSetup({
   words,
+  draft,
   onSave,
   ...props
-}: SaveProps & { words: SavedWord[]; onSave: (word: SavedWord) => void }) {
+}: SaveProps & { words: SavedWord[]; draft?: string; onSave: (word: SavedWord) => void }) {
   const [index, setIndex] = useState(0);
   const [invalid, setInvalid] = useState(false);
   const item = words[index];
@@ -86,7 +87,7 @@ export function SentenceSetup({
     event.preventDefault();
     const contextSentence = input.current!.value.trim();
     const next = { ...item, contextSentence, updatedAt: Date.now() };
-    if (!canBuildSentence(next)) {
+    if (!canBuildSentence({ ...next, example: undefined })) {
       setInvalid(true);
       input.current?.focus();
       return;
@@ -129,7 +130,7 @@ export function SentenceSetup({
             ref={input}
             rows={3}
             maxLength={Math.max(500, item.contextSentence?.length ?? 0)}
-            defaultValue={item.contextSentence}
+            defaultValue={draft ?? item.contextSentence}
             aria-invalid={invalid}
             aria-describedby="sentence-hint"
             onChange={() => setInvalid(false)}
@@ -137,6 +138,7 @@ export function SentenceSetup({
         </label>
         <p id="sentence-hint" role={invalid ? 'alert' : undefined}>
           Use “{item.word}” in a sentence of 3–18 words, up to 500 characters.
+          {draft && ' Saving keeps this sentence with your word in the wordbook.'}
           {item.contextSentence && ' Saving replaces the previous context for this word.'}
         </p>
         {props.error && <p role="alert">{props.error}</p>}

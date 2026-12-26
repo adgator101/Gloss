@@ -37,6 +37,7 @@ interface FocusProps {
   activity: ReturnType<typeof useWordProgress>;
   startDaily: () => void;
   edit: (item: SavedWord) => void;
+  addSentence: (item: SavedWord, draft?: string) => void;
   saveStarter: () => void;
   onAnswer: (round: PracticeRound, answer: string, item: SavedWord) => Promise<PracticeRound>;
   onPick: (item: SavedWord) => void;
@@ -131,7 +132,7 @@ function Headword({ item }: { item: SavedWord }) {
 function Reading({ item, edit }: { item: SavedWord; edit?: () => void }) {
   const line = item.contextSentence || item.example;
   const label = item.contextSentence
-    ? item.sourceTitle || 'From your reading'
+    ? item.sourceTitle || 'Saved sentence'
     : item.example
       ? 'Example'
       : 'From your wordbook';
@@ -273,7 +274,7 @@ function Exercise({
             {drill.retry
               ? 'Try again'
               : drill.source === 'reading'
-                ? 'From your reading'
+                ? 'Saved sentence'
                 : 'In context'}
           </div>
           <Headword item={item} />
@@ -334,7 +335,7 @@ function Exercise({
         <div className="focus-actions">
           {(recall || building) && (
             <button disabled={!ready || disabled} className="btn primary" type="submit">
-              Check word <ArrowRight />
+              {building ? 'Check sentence' : 'Check word'} <ArrowRight />
             </button>
           )}
           <button type="button" className="link-btn" disabled={disabled} onClick={() => submit('')}>
@@ -424,7 +425,7 @@ function Writing({
         </form>
       )}
       <p className="writing-privacy">
-        Self-check only. Your sentence stays on this screen and isn’t saved or graded.
+        Self-check only. Your draft isn’t graded or saved automatically.
       </p>
     </>
   );
@@ -432,7 +433,17 @@ function Writing({
 
 type StudyProps = FocusProps & { word: SavedWord; skills: WordProgress };
 
-function FocusRound({ word, words, skills, busy, onPick, onAnswer, now, edit }: StudyProps) {
+function FocusRound({
+  word,
+  words,
+  skills,
+  busy,
+  onPick,
+  onAnswer,
+  now,
+  edit,
+  addSentence,
+}: StudyProps) {
   const [round, setRound] = useState(() => startWordPractice(word, words, skills, now));
   const [later] = useState(
     () => skills.readyForLater && drillSkill(round.questions[0].kind) === 'recall',
@@ -537,7 +548,7 @@ function FocusRound({ word, words, skills, busy, onPick, onAnswer, now, edit }: 
               <div className="sentence-check">
                 {(word.contextSentence || word.example) && (
                   <>
-                    <h3>{word.contextSentence ? 'From your reading' : 'Example'}</h3>
+                    <h3>{word.contextSentence ? 'Saved sentence' : 'Example'}</h3>
                     <Sentence text={(word.contextSentence || word.example)!} word={word.word} />
                   </>
                 )}
@@ -546,6 +557,15 @@ function FocusRound({ word, words, skills, busy, onPick, onAnswer, now, edit }: 
               </div>
             ) : (
               <p className="focus-prompt">{word.definition}</p>
+            )}
+            {!word.contextSentence && (line || !word.example) && (
+              <button
+                className="link-btn practice-sentence"
+                onClick={() => addSentence(word, line)}
+              >
+                <PencilLine />
+                {line ? 'Practice my sentence' : 'Add a practice sentence'}
+              </button>
             )}
             {word.srs && (
               <p className="focus-schedule">

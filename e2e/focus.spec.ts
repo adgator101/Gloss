@@ -48,6 +48,14 @@ test('a saved word progresses from a reading to independent recall on a later da
   expect(data?.practiceVault).not.toMatch(/lucid|meaning|attempts/);
   expect(data?.stats.correctReviews).toBe(3);
   expect(data?.savedWords.find((w) => w.word === 'lucid')?.srs?.repetitions).toBe(1);
+  await click(page, 'Practice my sentence');
+  await page.getByLabel('Context sentence').fill('A different word.');
+  await click(page, 'Save and practice');
+  await expect(page.getByRole('alert')).toContainText('Use “lucid”');
+  await click(page, 'Close');
+  expect(
+    (await localLibrary(page))?.savedWords.find((w) => w.word === 'lucid')?.contextSentence,
+  ).toBeUndefined();
   await navigate(page, 'Wordbook');
   const row = page.locator('.entry').filter({ hasText: 'lucid' });
   await expect(row.locator('[data-result=first]')).toHaveCount(3);
@@ -148,5 +156,82 @@ test('the first visit can save just the featured word and edit its source', asyn
     'A lucid letter made the difference.',
   );
   await expect(page.locator('.word-focus mark')).toHaveText('lucid');
+  await fits(page);
+});
+
+test('a private draft can be reviewed, cancelled and explicitly saved for sentence practice', async ({
+  page,
+}) => {
+  const sentence = 'We took a walk along the coast.';
+  await openStudio(page);
+  await click(page, 'Add word');
+  await page.getByLabel('Word or phrase').fill('coast');
+  await page.getByLabel('Definition').fill('The land near the sea.');
+  await click(page, 'Save word');
+  const focus = page.getByRole('region', { name: 'Word practice' });
+  await focus.getByRole('button', { name: 'The land near the sea.' }).click();
+  await click(page, 'Try from memory');
+  await focus.getByRole('textbox').fill('coast');
+  await click(page, 'Check word');
+  await click(page, 'Write your own');
+  await focus.getByRole('textbox').fill(sentence);
+  await click(page, 'Compare');
+  await click(page, 'Yes, finish');
+  expect(JSON.stringify(await localLibrary(page))).not.toContain(sentence);
+  await click(page, 'Practice my sentence');
+  await expect(page.getByLabel('Context sentence')).toHaveValue(sentence);
+  await click(page, 'Close');
+  expect(JSON.stringify(await localLibrary(page))).not.toContain(sentence);
+  await click(page, 'Practice my sentence');
+  await click(page, 'Save and practice');
+  const bank = page.getByRole('dialog').getByRole('group', { name: 'Word bank' });
+  await expect(bank).toBeVisible();
+  expect((await localLibrary(page))?.savedWords[0].contextSentence).toBe(sentence);
+  for (const tile of sentence.split(' ')) {
+    await bank.getByRole('button', { name: tile, exact: true }).click();
+  }
+  await click(page, 'Check answer');
+  await click(page, 'See results');
+  await click(page, 'Exit practice');
+  await navigate(page, 'Wordbook');
+  await expect(page.locator('.entry [data-result=first]')).toHaveCount(3);
+});
+
+test('rebuilding a saved sentence on Today preserves the original after writing', async ({
+  page,
+}) => {
+  const sentence = 'We took a walk along the coast.';
+  await page.setViewportSize({ width: 320, height: 740 });
+  await openStudio(page);
+  await click(page, 'Add word');
+  await page.getByLabel('Word or phrase').fill('coast');
+  await page.getByLabel('Definition').fill('The land near the sea.');
+  await page.getByLabel('Context sentence').fill(sentence);
+  await click(page, 'Save word');
+  const focus = page.getByRole('region', { name: 'Word practice' });
+  await focus.getByRole('button', { name: 'The land near the sea.' }).click();
+  await click(page, 'Try from memory');
+  await focus.getByRole('textbox').fill('coast');
+  await click(page, 'Check word');
+  await click(page, 'Use it in context');
+  const bank = focus.getByRole('group', { name: 'Word bank' });
+  await expect(bank).toBeVisible();
+  await fits(page);
+  for (const tile of sentence.split(' ')) {
+    await bank.getByRole('button', { name: tile, exact: true }).click();
+  }
+  expect(await accessibilityIssues(page)).toEqual([]);
+  await click(page, 'Check sentence');
+  await expect(focus.getByRole('status')).toContainText('+10 XP');
+  await click(page, 'Write your own');
+  const draft = 'I love the coast in summer.';
+  await focus.getByRole('textbox').fill(draft);
+  await click(page, 'Compare');
+  await click(page, 'Yes, finish');
+  await expect(focus).toContainText(draft);
+  await expect(focus.getByRole('button', { name: 'Practice my sentence' })).toHaveCount(0);
+  const data = await localLibrary(page);
+  expect(data?.savedWords[0].contextSentence).toBe(sentence);
+  expect(JSON.stringify(data)).not.toContain(draft);
   await fits(page);
 });

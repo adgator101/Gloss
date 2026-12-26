@@ -269,6 +269,9 @@
   color: var(--muted);
   font-weight: 530;
 }
+.practice-sentence {
+  margin-top: 12px;
+}
 .focus-schedule {
   margin-top: 20px;
 }
@@ -496,7 +499,7 @@
   background: none;
   color: var(--gold);
 }
-.using-word .builder button:not(.reset-tiles) {
+.using-word .builder button:not(.reset-tiles, .used) {
   color: #123a31;
 }
 .using-word .builder .sentence-line button:not(.reset-tiles) {
