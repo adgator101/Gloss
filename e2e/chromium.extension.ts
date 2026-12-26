@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import test from 'node:test';
 import type { SavedWord } from '@gloss/core';
 import { chromium, expect } from '@playwright/test';
+import { accessibilityIssues } from './accessibility.ts';
 
 test(
   'Chromium MV3 shares progress with Studio and keeps sign-in in session storage',
@@ -19,11 +20,14 @@ test(
       const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
       const origin = new URL(worker.url()).host;
       const popup = await context.newPage();
+      await popup.emulateMedia({ reducedMotion: 'reduce' });
       const errors: string[] = [];
       context.on('weberror', (event) => errors.push(event.error().message));
       await popup.setViewportSize({ width: 400, height: 600 });
       await popup.goto(`chrome-extension://${origin}/index.html`);
       await popup.getByTitle('Open Gloss Studio', { exact: true }).waitFor();
+      await expect(popup.getByRole('button', { name: 'Explore Studio' })).toBeVisible();
+      expect(await accessibilityIssues(popup)).toEqual([]);
       const opened = context.waitForEvent('page');
       await popup.getByTitle('Open Gloss Studio', { exact: true }).click();
       const studio = await opened;
@@ -72,6 +76,8 @@ test(
       await studio.getByRole('button', { name: 'Save goal' }).click();
       await popup.bringToFront();
       await popup.getByRole('tab', { name: /^Study/ }).click();
+      await expect(popup.getByText(/15 reviews today/)).toBeVisible();
+      expect(await accessibilityIssues(popup)).toEqual([]);
       const practicePage = context.waitForEvent('page');
       await popup.getByRole('button', { name: 'Typing recall', exact: true }).click();
       const typing = await practicePage;
@@ -142,9 +148,10 @@ test(
 
       await popup.getByRole('tab', { name: /^Flashcards/ }).click();
       await popup.getByRole('button', { name: 'Practice all (2)' }).click();
-      const flashcard = popup.getByRole('button', { name: /^Flashcard word/ });
+      const flashcard = popup.getByRole('button', { name: /Click or press Space/ });
       const first = await flashcard.innerText();
       await popup.getByRole('button', { name: 'Show answer' }).click();
+      expect(await accessibilityIssues(popup)).toEqual([]);
       await popup.getByRole('button', { name: 'Good On time · 3' }).click();
       await expect(flashcard).not.toHaveText(first);
       await popup.getByRole('button', { name: 'Show answer' }).click();
@@ -155,6 +162,11 @@ test(
         'aria-valuenow',
         '5',
       );
+
+      await popup.getByRole('button', { name: 'Toggle color theme' }).click();
+      await popup.getByRole('tab', { name: 'Stats', exact: true }).click();
+      await expect(popup.getByRole('banner')).toContainText('40 XP');
+      expect(await accessibilityIssues(popup)).toEqual([]);
 
       await worker.evaluate(() =>
         chrome.storage.session.set({

@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   GraduationCap,
   HelpCircle,
-  Keyboard,
   Layers,
   RotateCcw,
   Sparkles,
@@ -182,7 +181,7 @@ export const StudyPanel = ({
           borderRadius: 16,
           border: `1px dashed ${tokens.border}`,
           background: tokens.surface,
-          padding: '32px 20px',
+          padding: '20px',
           textAlign: 'center',
         }}
       >
@@ -192,7 +191,7 @@ export const StudyPanel = ({
           style={{ margin: '0 auto 10px auto', display: 'block' }}
         />
         <div style={{ fontSize: 14.5, fontWeight: 700, color: tokens.text }}>
-          Ready to build your vocabulary
+          Practice your own words
         </div>
         <p
           style={{
@@ -244,42 +243,6 @@ export const StudyPanel = ({
       className="gloss-panel-enter"
       style={{ display: 'flex', flexDirection: 'column', gap: 11 }}
     >
-      <div style={{ display: 'flex', gap: 8 }}>
-        {(['daily', 'typing'] as const).map((practiceMode) => {
-          const Icon = practiceMode === 'typing' ? Keyboard : GraduationCap;
-          return (
-            <button
-              type="button"
-              key={practiceMode}
-              className="gloss-interactive"
-              title="Open in Gloss Studio"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-                padding: '8px 4px',
-                flex: 1,
-                color: tokens.accentText,
-                background: tokens.accentSoft,
-                borderRadius: 9,
-                border: `1px solid ${tokens.accentBorder}`,
-                fontSize: 12,
-                fontWeight: 650,
-                cursor: 'pointer',
-              }}
-              onClick={() =>
-                void chrome.tabs.create({
-                  url: chrome.runtime.getURL('studio/index.html#' + practiceMode),
-                })
-              }
-            >
-              <Icon size={14} />
-              {practiceMode === 'daily' ? 'Daily session' : 'Typing recall'}
-            </button>
-          );
-        })}
-      </div>
       {/* Mode Toggle */}
       <div
         role="tablist"
@@ -465,36 +428,175 @@ export const StudyPanel = ({
               </div>
 
               {/* Card */}
-              <div
-                role="button"
-                tabIndex={0}
-                aria-label={
-                  isFlipped
-                    ? 'Flashcard answer. Press Space to flip back'
-                    : 'Flashcard word. Press Space to reveal definition'
-                }
-                onClick={toggleFlip}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    toggleFlip();
+              <div style={{ position: 'relative' }}>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-keyshortcuts="Space"
+                  aria-description={
+                    isFlipped
+                      ? 'Press Space to flip back.'
+                      : 'Press Space to reveal the definition.'
                   }
-                }}
-                style={{
-                  minHeight: 196,
-                  borderRadius: 16,
-                  border: `1px solid ${isFlipped ? tokens.accentBorder : tokens.border}`,
-                  background: tokens.surface,
-                  boxShadow: tokens.elevationMd,
-                  padding: '18px 16px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  userSelect: 'none',
-                  position: 'relative',
-                }}
-              >
+                  onClick={toggleFlip}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      toggleFlip();
+                    }
+                  }}
+                  style={{
+                    minHeight: 174,
+                    borderRadius: 16,
+                    border: `1px solid ${isFlipped ? tokens.accentBorder : tokens.border}`,
+                    background: tokens.surface,
+                    boxShadow: tokens.elevationMd,
+                    padding: '18px 16px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    position: 'relative',
+                  }}
+                >
+                  {!isFlipped ? (
+                    <div style={{ textAlign: 'center', padding: '14px 0' }}>
+                      <div
+                        style={{
+                          fontSize: 29,
+                          fontFamily: 'Georgia, serif',
+                          fontWeight: 500,
+                          letterSpacing: '-0.03em',
+                          color: tokens.text,
+                          wordBreak: 'break-word',
+                        }}
+                      >
+                        {currentCard.word}
+                      </div>
+                      {currentCard.phonetic && (
+                        <div
+                          style={{
+                            marginTop: 6,
+                            fontSize: 13,
+                            color: tokens.accentText,
+                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, monospace',
+                          }}
+                        >
+                          {currentCard.phonetic}
+                        </div>
+                      )}
+                      <div
+                        style={{
+                          marginTop: 18,
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: tokens.textSubtle,
+                        }}
+                      >
+                        Click or press Space to reveal
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          flexWrap: 'wrap',
+                          paddingRight: 27,
+                          overflowWrap: 'anywhere',
+                        }}
+                      >
+                        <span style={{ fontSize: 16, fontWeight: 800, color: tokens.text }}>
+                          {currentCard.word}
+                        </span>
+                        {currentCard.partOfSpeech && (
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              textTransform: 'uppercase',
+                              padding: '1px 6px',
+                              borderRadius: 5,
+                              background: tokens.accentSoft,
+                              color: tokens.accentText,
+                            }}
+                          >
+                            {currentCard.partOfSpeech}
+                          </span>
+                        )}
+                      </div>
+
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: 13.5,
+                          lineHeight: 1.5,
+                          color: tokens.textSecondary,
+                        }}
+                      >
+                        {currentCard.definition || 'No definition saved.'}
+                      </p>
+
+                      {currentCard.example && (
+                        <blockquote
+                          style={{
+                            margin: 0,
+                            paddingLeft: 9,
+                            borderLeft: `2px solid ${tokens.accentBorder}`,
+                            fontSize: 12,
+                            lineHeight: 1.45,
+                            color: tokens.textMuted,
+                            fontStyle: 'italic',
+                          }}
+                        >
+                          &ldquo;{currentCard.example}&rdquo;
+                        </blockquote>
+                      )}
+
+                      {currentCard.contextSentence && (
+                        <div
+                          style={{
+                            padding: '6px 8px',
+                            borderRadius: 7,
+                            background: tokens.surfaceAlt,
+                            fontSize: 11.5,
+                            color: tokens.textMuted,
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          <strong
+                            style={{
+                              color: tokens.textSubtle,
+                              fontSize: 9.5,
+                              textTransform: 'uppercase',
+                            }}
+                          >
+                            Context:{' '}
+                          </strong>
+                          {currentCard.contextSentence}
+                        </div>
+                      )}
+
+                      {currentCard.notes && (
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            color: tokens.textSecondary,
+                            borderTop: `1px solid ${tokens.borderSubtle}`,
+                            paddingTop: 6,
+                          }}
+                        >
+                          <strong style={{ color: tokens.textSubtle, fontSize: 10 }}>Note: </strong>
+                          {currentCard.notes}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <div
                   style={{
                     position: 'absolute',
@@ -509,10 +611,7 @@ export const StudyPanel = ({
                     <button
                       type="button"
                       aria-label={`Pronounce ${currentCard.word}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleSpeakCard(currentCard);
-                      }}
+                      onClick={() => handleSpeakCard(currentCard)}
                       style={{
                         width: 28,
                         height: 28,
@@ -530,136 +629,7 @@ export const StudyPanel = ({
                     </button>
                   )}
                 </div>
-
-                {!isFlipped ? (
-                  <div style={{ textAlign: 'center', padding: '14px 0' }}>
-                    <div
-                      style={{
-                        fontSize: 24,
-                        fontWeight: 800,
-                        letterSpacing: '-0.03em',
-                        color: tokens.text,
-                        wordBreak: 'break-word',
-                      }}
-                    >
-                      {currentCard.word}
-                    </div>
-                    {currentCard.phonetic && (
-                      <div
-                        style={{
-                          marginTop: 6,
-                          fontSize: 13,
-                          color: tokens.accentText,
-                          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, monospace',
-                        }}
-                      >
-                        {currentCard.phonetic}
-                      </div>
-                    )}
-                    <div
-                      style={{
-                        marginTop: 18,
-                        fontSize: 11,
-                        fontWeight: 600,
-                        color: tokens.textSubtle,
-                      }}
-                    >
-                      Click or press Space to reveal
-                    </div>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-                    <div
-                      style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
-                    >
-                      <span style={{ fontSize: 16, fontWeight: 800, color: tokens.text }}>
-                        {currentCard.word}
-                      </span>
-                      {currentCard.partOfSpeech && (
-                        <span
-                          style={{
-                            fontSize: 10,
-                            fontWeight: 700,
-                            textTransform: 'uppercase',
-                            padding: '1px 6px',
-                            borderRadius: 5,
-                            background: tokens.accentSoft,
-                            color: tokens.accentText,
-                          }}
-                        >
-                          {currentCard.partOfSpeech}
-                        </span>
-                      )}
-                    </div>
-
-                    <p
-                      style={{
-                        margin: 0,
-                        fontSize: 13.5,
-                        lineHeight: 1.5,
-                        color: tokens.textSecondary,
-                      }}
-                    >
-                      {currentCard.definition || 'No definition saved.'}
-                    </p>
-
-                    {currentCard.example && (
-                      <blockquote
-                        style={{
-                          margin: 0,
-                          paddingLeft: 9,
-                          borderLeft: `2px solid ${tokens.accentBorder}`,
-                          fontSize: 12,
-                          lineHeight: 1.45,
-                          color: tokens.textMuted,
-                          fontStyle: 'italic',
-                        }}
-                      >
-                        &ldquo;{currentCard.example}&rdquo;
-                      </blockquote>
-                    )}
-
-                    {currentCard.contextSentence && (
-                      <div
-                        style={{
-                          padding: '6px 8px',
-                          borderRadius: 7,
-                          background: tokens.surfaceAlt,
-                          fontSize: 11.5,
-                          color: tokens.textMuted,
-                          lineHeight: 1.4,
-                        }}
-                      >
-                        <strong
-                          style={{
-                            color: tokens.textSubtle,
-                            fontSize: 9.5,
-                            textTransform: 'uppercase',
-                          }}
-                        >
-                          Context:{' '}
-                        </strong>
-                        {currentCard.contextSentence}
-                      </div>
-                    )}
-
-                    {currentCard.notes && (
-                      <div
-                        style={{
-                          fontSize: 11.5,
-                          color: tokens.textSecondary,
-                          borderTop: `1px solid ${tokens.borderSubtle}`,
-                          paddingTop: 6,
-                        }}
-                      >
-                        <strong style={{ color: tokens.textSubtle, fontSize: 10 }}>Note: </strong>
-                        {currentCard.notes}
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
-
               {rateError && (
                 <div
                   role="alert"
@@ -704,7 +674,7 @@ export const StudyPanel = ({
                         }}
                       >
                         <span style={{ fontSize: 12, fontWeight: 700 }}>{label}</span>
-                        <span style={{ fontSize: 10, opacity: 0.88 }}>
+                        <span style={{ fontSize: 10, fontWeight: 600 }}>
                           {early ? 'On time' : formatInterval(preview.interval)} &middot; {shortcut}
                         </span>
                       </button>

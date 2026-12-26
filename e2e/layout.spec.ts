@@ -1,4 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
+import { accessibilityIssues } from './accessibility.ts';
 import type { Page } from '@playwright/test';
 import { button, click, expect, fits, navigate, openStudio, test } from './fixtures.ts';
 
@@ -28,16 +28,7 @@ test('Studio fits small phones, tablets and laptops with empty and populated lib
 });
 
 async function accessibility(page: Page) {
-  const result = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const issues = result.violations.flatMap((rule) =>
-    rule.nodes.map((node) => ({
-      id: rule.id,
-      target: node.target,
-      problem: node.failureSummary,
-    })),
-  );
+  const issues = await accessibilityIssues(page);
   expect.soft(issues).toEqual([]);
 }
 

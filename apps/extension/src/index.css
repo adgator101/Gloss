@@ -98,3 +98,105 @@ select:focus-visible,
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.55);
 }
+
+.gloss-rewards {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 6px;
+  transition: background 0.18s;
+  padding: 5px;
+  cursor: pointer;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.gloss-rewards:hover {
+  background: #8f81f21a;
+}
+.gloss-rewards svg + svg {
+  margin-left: 5px;
+}
+.gloss-lesson {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 15px;
+  padding: 15px 16px;
+  color: #fff;
+  background: linear-gradient(105deg, #292269 0%, #44309b 65%);
+  box-shadow: 0 3px 6px #21186416;
+}
+.gloss-lesson img {
+  position: absolute;
+  inset: 0 0 0 auto;
+  height: 100%;
+  width: auto;
+  max-width: none;
+  z-index: -2;
+}
+.gloss-lesson::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, #292269 0%, #34277ee8 39%, transparent 71%);
+}
+.gloss-lesson.compact {
+  padding: 11px 13px;
+}
+.gloss-lesson.compact::after {
+  background: linear-gradient(90deg, #292269, #34277ee8 43%, transparent 78%);
+}
+.gloss-lesson h2 {
+  font-weight: 800;
+  font-size: 20px;
+  line-height: 1.25;
+  letter-spacing: -0.035em;
+  margin: 0 0 4px;
+}
+.gloss-lesson p {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f2efff;
+}
+.gloss-lesson p span {
+  color: #ffde76;
+  margin: 0 3px;
+}
+.gloss-lesson-actions {
+  margin-top: 12px;
+  display: flex;
+  gap: 8px;
+}
+.gloss-lesson.compact .gloss-lesson-actions {
+  margin-top: 7px;
+}
+.gloss-lesson-actions button {
+  background: #ffdc65;
+  color: #302465;
+  border-radius: 9px;
+  box-shadow: inset 0 -2px #e99e2a;
+  padding: 7px 11px 9px;
+  font-weight: 750;
+  font-size: 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: transform 0.14s, background-color 0.14s;
+}
+.gloss-lesson-actions button + button {
+  background: #fcfaff;
+  box-shadow: inset 0 -2px #c2b4fb;
+}
+.gloss-lesson-actions button:hover {
+  transform: translateY(-2px);
+}
+.gloss-lesson-actions button:active {
+  transform: translateY(1px);
+}
+.gloss-lesson-actions button:focus-visible {
+  outline-color: white;
+}
