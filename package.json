@@ -23,6 +23,7 @@
     "test": "npm run test --workspaces --if-present",
     "test:e2e": "npm run build:web && playwright test",
     "test:extension": "node --test e2e/chromium.extension.ts",
+    "test:firefox": "node e2e/firefox/run.mjs",
     "test:postgres": "npm run test:postgres --workspace @gloss/api",
     "check:security": "node scripts/check-security.mjs"
   },

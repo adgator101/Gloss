@@ -32,4 +32,16 @@ export default defineConfig([
       globals: globals.node,
     },
   },
+  {
+    files: ['e2e/firefox/*.mjs'],
+    extends: [js.configs.recommended],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['e2e/firefox/*.js'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.webextensions },
+    },
+  },
 ]);
