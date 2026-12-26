@@ -15,8 +15,15 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - name: Check PostgreSQL row security with a private cluster
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql postgresql-contrib
+          npm run test:postgres
       - run: npm run build:firefox
       - run: npm run build:web
       - run: npm run build:landing
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
       - run: npm run check:security
       - run: npm audit --audit-level=high

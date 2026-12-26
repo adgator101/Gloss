@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "strict": true,
+    "types": ["node", "chrome"],
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["../playwright.config.ts", "./*.ts"]
+}
