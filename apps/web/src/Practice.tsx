@@ -318,7 +318,7 @@ function Prompt({ drill, answered }: { drill: Drill; answered: boolean }) {
   );
 }
 
-function Builder({
+export function Builder({
   tiles,
   picked,
   setPicked,

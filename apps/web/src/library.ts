@@ -146,21 +146,34 @@ export async function accessLibrary(next?: Library): Promise<Library> {
 
 // Re-read for each attempt. Captures in another tab must survive a long session.
 // The revision check in accessLibrary protects the write during encryption.
-export async function recordPractice(round: PracticeRound, answer: string) {
+export async function recordPractice(round: PracticeRound, answer: string, target?: SavedWord) {
   const current = await accessLibrary();
+  if (target) {
+    const latest = current.savedWords.find((w) => w.word === target.word && !w.deletedAt);
+    if (
+      !latest ||
+      latest.savedAt !== target.savedAt ||
+      latest.definition !== target.definition ||
+      latest.contextSentence !== target.contextSentence ||
+      latest.example !== target.example
+    ) {
+      throw new Error('This word changed. Reload to practice the latest version.');
+    }
+  }
   const log = await decryptPractice(current.practiceVault);
   const prior = log.find((s) => s.id === round.session.id);
   if ((prior?.attempts.length ?? 0) !== round.session.attempts.length)
     throw new Error('This session changed in another tab. Start a new session.');
   const result = gradePractice(round, current.savedWords, current.stats, answer);
-  const practiceVault = await encryptPractice(mergePractice(log, [result.round.session]));
+  const sessions = mergePractice(log, [result.round.session]);
+  const practiceVault = await encryptPractice(sessions);
   const library = await accessLibrary({
     ...current,
     savedWords: result.savedWords,
     stats: result.stats,
     practiceVault,
   });
-  return { library, round: result.round, correct: result.correct };
+  return { library, round: result.round, correct: result.correct, sessions, practiceVault };
 }
 
 export const samples = [
