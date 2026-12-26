@@ -275,6 +275,9 @@ export class MemoryApiStore implements ApiStore {
   }
 
   async consumeSpeechQuota(userId: string, day: string, seconds: number, limit: number) {
+    if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > limit) {
+      return { allowed: false, used: 0 };
+    }
     const key = `${userId}:${day}`;
     const current = this.quotas.get(key) ?? { aiChecks: 0, speechSeconds: 0 };
     if (current.speechSeconds + seconds > limit) return { allowed: false, used: current.speechSeconds };
@@ -713,6 +716,9 @@ export class PostgresApiStore implements ApiStore {
   }
 
   async consumeSpeechQuota(userId: string, day: string, seconds: number, limit: number) {
+    if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > limit) {
+      return { allowed: false, used: 0 };
+    }
     return this.withTenant(userId, async (client) => {
       const res = await client.query<{ speech_seconds: number }>(
         `INSERT INTO usage_quotas (user_id, day, ai_checks, speech_seconds)

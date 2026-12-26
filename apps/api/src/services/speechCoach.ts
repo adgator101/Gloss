@@ -1,23 +1,42 @@
 import * as z from 'zod/mini';
 import type { ApiConfig } from '../config.ts';
 
-export const MAX_AUDIO_BYTES = 2 * 1024 * 1024; // 2 MiB (~30s compressed speech)
-const ALLOWED_LOCALES = new Set(['en-US', 'en-GB', 'en-AU']);
-const ALLOWED_MIME_TYPES = new Set([
-  'audio/wav',
-  'audio/wave',
-  'audio/webm',
-  'audio/ogg',
-  'audio/mpeg',
-]);
+const BYTES_PER_SECOND = 16_000 * 2;
+const HEADER_BYTES = 44;
+export const MAX_AUDIO_BYTES = HEADER_BYTES + 30 * BYTES_PER_SECOND;
 
 export const speechAssessRequestSchema = z.strictObject({
   referenceText: z.string().check(z.minLength(1), z.maxLength(300)),
   locale: z.optional(z.enum(['en-US', 'en-GB', 'en-AU'])),
-  mimeType: z.enum(['audio/wav', 'audio/wave', 'audio/webm', 'audio/ogg', 'audio/mpeg']),
-  durationSeconds: z.int().check(z.minimum(1), z.maximum(30)),
-  audioBase64: z.string().check(z.minLength(16), z.maxLength(Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 8)),
+  mimeType: z.enum(['audio/wav', 'audio/wave']),
+  durationSeconds: z.optional(z.int().check(z.minimum(1), z.maximum(30))),
+  audioBase64: z.string().check(z.minLength(60), z.maxLength(4 * Math.ceil(MAX_AUDIO_BYTES / 3))),
 });
+
+// Accept a single canonical PCM stream. Reject metadata and extra chunks so the
+// bytes we bill and those the provider decodes describe the same duration.
+function measuredSeconds(audio: Buffer): number | null {
+  const size = audio.length - HEADER_BYTES;
+  if (
+    size <= 0 ||
+    size % 2 !== 0 ||
+    audio.length > MAX_AUDIO_BYTES ||
+    audio.toString('latin1', 0, 4) !== 'RIFF' ||
+    audio.readUInt32LE(4) !== audio.length - 8 ||
+    audio.toString('latin1', 8, 16) !== 'WAVEfmt ' ||
+    audio.readUInt32LE(16) !== 16 ||
+    audio.readUInt16LE(20) !== 1 ||
+    audio.readUInt16LE(22) !== 1 ||
+    audio.readUInt32LE(24) !== 16_000 ||
+    audio.readUInt32LE(28) !== BYTES_PER_SECOND ||
+    audio.readUInt16LE(32) !== 2 ||
+    audio.readUInt16LE(34) !== 16 ||
+    audio.toString('latin1', 36, 40) !== 'data' ||
+    audio.readUInt32LE(40) !== size
+  )
+    return null;
+  return Math.ceil(size / BYTES_PER_SECOND);
+}
 
 const azureResponseSchema = z.object({
   RecognitionStatus: z.string(),
@@ -79,24 +98,46 @@ export interface SpeechAssessmentResult {
   }>;
 }
 
-/**
- * Ephemeral pronunciation assessment via Azure AI Speech REST API.
- * Audio bytes live strictly in memory for this single request and are NEVER persisted.
- */
+type SpeechInput = z.infer<typeof speechAssessRequestSchema>;
+type SpeechConfig = NonNullable<ApiConfig['speech']>;
+
 export async function assessPronunciationEphemeral(
-  input: z.infer<typeof speechAssessRequestSchema>,
-  speech: NonNullable<ApiConfig['speech']>,
+  input: SpeechInput,
+  speech: SpeechConfig,
+  reserveSeconds: (seconds: number) => Promise<{ allowed: boolean; used: number }>,
   fetchFn: typeof fetch = fetch,
+) {
+  const audio = Buffer.from(input.audioBase64, 'base64');
+  try {
+    const seconds = measuredSeconds(audio);
+    if (
+      !seconds ||
+      !input.referenceText.trim() ||
+      audio.toString('base64') !== input.audioBase64 ||
+      (input.durationSeconds !== undefined && input.durationSeconds !== seconds)
+    )
+      return { status: 'invalid' } as const;
+    const quota = await reserveSeconds(seconds);
+    if (!quota.allowed) return { status: 'quota' } as const;
+    const assessment = await sendAudio(input, audio, speech, fetchFn);
+    return {
+      status: 'ok',
+      assessment,
+      remainingSecondsToday: speech.dailySecondsQuota - quota.used,
+    } as const;
+  } finally {
+    // Wipe our decoded request buffer on every exit, including transport errors.
+    audio.fill(0);
+  }
+}
+
+async function sendAudio(
+  input: SpeechInput,
+  audio: Buffer<ArrayBuffer>,
+  speech: SpeechConfig,
+  fetchFn: typeof fetch,
 ): Promise<SpeechAssessmentResult> {
   const locale = input.locale ?? 'en-US';
-  if (!ALLOWED_LOCALES.has(locale) || !ALLOWED_MIME_TYPES.has(input.mimeType)) {
-    throw new Error('Unsupported locale or audio format.');
-  }
-  const audioBuffer = Buffer.from(input.audioBase64, 'base64');
-  if (audioBuffer.length === 0 || audioBuffer.length > MAX_AUDIO_BYTES) {
-    throw new Error('Audio payload exceeds the 2 MiB limit.');
-  }
-
   const assessmentHeader = Buffer.from(
     JSON.stringify({
       ReferenceText: input.referenceText.trim(),
@@ -115,14 +156,11 @@ export async function assessPronunciationEphemeral(
     headers: {
       'Ocp-Apim-Subscription-Key': speech.key,
       'Pronunciation-Assessment': assessmentHeader,
-      'Content-Type': input.mimeType,
+      'Content-Type': 'audio/wav; codecs=audio/pcm; samplerate=16000',
       Accept: 'application/json',
     },
-    body: new Uint8Array(audioBuffer),
+    body: audio,
   });
-
-  // Zero out audio buffer promptly after sending.
-  audioBuffer.fill(0);
 
   if (!response.ok) {
     throw new Error(`Speech assessment provider error (${response.status}).`);

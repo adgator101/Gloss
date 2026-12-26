@@ -5,7 +5,25 @@ import { after, before, describe, it } from 'node:test';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { loadConfig } from '../src/config.ts';
 import { createApiHandler } from '../src/server.ts';
+import { assessPronunciationEphemeral } from '../src/services/speechCoach.ts';
 import type { ApiStore } from '../src/store.ts';
+
+function pcmWav(samples: number) {
+  const wav = Buffer.alloc(44 + samples * 2);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16_000, 24);
+  wav.writeUInt32LE(32_000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(samples * 2, 40);
+  return wav;
+}
 
 async function startFixture(
   store: ApiStore,
@@ -508,39 +526,42 @@ export function testApi(name: string, createStore: () => ApiStore) {
       assert.equal((await enrich(alice, '   ')).status, 400);
     });
 
-    it('scores pronunciation ephemerally, rejects bad MIME types, and enforces speech seconds quota', async () => {
-      const cookie = await fx.signIn('sub-speech', 'speech@example.com');
-      const badMime = await fetch(`${fx.base}/v1/speech/assess`, {
-        method: 'POST',
-        headers: {
-          Cookie: cookie,
-          Origin: 'https://studio.example.com',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          referenceText: 'lucid',
-          mimeType: 'text/plain',
-          durationSeconds: 2,
-          audioBase64: Buffer.from('0123456789abcdef').toString('base64'),
-        }),
-      });
-      assert.equal(badMime.status, 400);
-
-      const okRes = await fetch(`${fx.base}/v1/speech/assess`, {
-        method: 'POST',
-        headers: {
-          Cookie: cookie,
-          Origin: 'https://studio.example.com',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          referenceText: 'lucid',
-          locale: 'en-US',
-          mimeType: 'audio/webm',
-          durationSeconds: 6,
-          audioBase64: Buffer.from('fake-audio-bytes-0123456789').toString('base64'),
-        }),
-      });
+    it('measures PCM duration before accepting audio and reserving seconds', async () => {
+      const Cookie = await fx.signIn('sub-speech', 'speech@example.com');
+      const assess = (
+        audio: Buffer,
+        durationSeconds?: number,
+        mimeType = 'audio/wav',
+        extra = '',
+      ) =>
+        fetch(`${fx.base}/v1/speech/assess`, {
+          method: 'POST',
+          headers: {
+            Cookie,
+            Origin: 'https://studio.example.com',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            referenceText: 'lucid',
+            mimeType,
+            durationSeconds,
+            audioBase64: audio.toString('base64') + extra,
+          }),
+        });
+      const six = pcmWav(16_000 * 6);
+      assert.equal((await assess(six, 6, 'text/plain')).status, 400);
+      assert.equal((await assess(Buffer.alloc(100))).status, 400);
+      assert.equal((await assess(six, 1)).status, 400);
+      assert.equal((await assess(six, 6, 'audio/wav', '!')).status, 400);
+      const stereo = pcmWav(1000);
+      stereo.writeUInt16LE(2, 22);
+      assert.equal((await assess(stereo)).status, 400);
+      assert.equal((await assess(six.subarray(0, six.length - 2))).status, 400);
+      assert.equal((await assess(pcmWav(16_000 * 30 + 1))).status, 400);
+      assert.equal((await assess(pcmWav(16_000 * 40))).status, 413);
+      // Even the first request must fit the ten-second daily quota.
+      assert.equal((await assess(pcmWav(16_000 * 11))).status, 429);
+      const okRes = await assess(six);
       assert.equal(okRes.status, 200);
       const body = (await okRes.json()) as {
         assessment: {
@@ -552,23 +573,34 @@ export function testApi(name: string, createStore: () => ApiStore) {
       assert.equal(body.assessment.overallScore, 92);
       assert.equal(body.assessment.words[0].phonemes[0].phoneme, 'l');
       assert.equal(body.remainingSecondsToday, 4);
+      const sent = fx.getLastFetch().init;
+      assert.match(new Headers(sent?.headers).get('content-type') ?? '', /audio\/wav/);
+      assert.ok(Buffer.isBuffer(sent?.body) && sent.body.every((byte) => byte === 0));
+      assert.equal((await assess(pcmWav(16_000 * 4 + 1))).status, 429);
+      assert.equal((await assess(pcmWav(16_000 * 4), 4)).status, 200);
+    });
 
-      // Requesting 6 more seconds exceeds the 10s quota.
-      const overQuota = await fetch(`${fx.base}/v1/speech/assess`, {
-        method: 'POST',
-        headers: {
-          Cookie: cookie,
-          Origin: 'https://studio.example.com',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          referenceText: 'lucid',
-          mimeType: 'audio/webm',
-          durationSeconds: 6,
-          audioBase64: Buffer.from('fake-audio-bytes-0123456789').toString('base64'),
-        }),
-      });
-      assert.equal(overQuota.status, 429);
+    it('wipes the submitted PCM buffer when the provider fails', async () => {
+      let sent: Uint8Array | undefined;
+      await assert.rejects(
+        assessPronunciationEphemeral(
+          {
+            referenceText: 'lucid',
+            mimeType: 'audio/wav',
+            audioBase64: pcmWav(200).toString('base64'),
+          },
+          { key: 'fake', region: 'eastus', dailySecondsQuota: 10 },
+          async (seconds) => ({ allowed: true, used: seconds }),
+          async (_url, init) => {
+            assert.ok(Buffer.isBuffer(init?.body));
+            assert.equal(init.body.toString('ascii', 0, 4), 'RIFF');
+            sent = init.body;
+            throw new Error('Provider offline');
+          },
+        ),
+        /Provider offline/,
+      );
+      assert.ok(sent && sent.every((byte) => byte === 0));
     });
 
     it('returns 503 configured:false when optional AI and speech keys are absent', async () => {

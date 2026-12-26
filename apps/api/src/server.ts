@@ -119,15 +119,22 @@ async function readJsonBody(req: IncomingMessage, limit: number): Promise<unknow
   }
   const chunks: Buffer[] = [];
   let total = 0;
-  for await (const chunk of req) {
-    total += chunk.length;
-    if (total > limit) throw new HttpError(413, 'Request payload is too large.');
-    chunks.push(Buffer.from(chunk));
-  }
+  let body: Buffer | undefined;
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  } catch {
-    throw new HttpError(400, 'Malformed JSON body.');
+    for await (const chunk of req) {
+      chunks.push(chunk);
+      total += chunk.length;
+      if (total > limit) throw new HttpError(413, 'Request payload is too large.');
+    }
+    body = Buffer.concat(chunks);
+    try {
+      return JSON.parse(body.toString('utf8'));
+    } catch {
+      throw new HttpError(400, 'Malformed JSON body.');
+    }
+  } finally {
+    body?.fill(0);
+    for (const chunk of chunks) chunk.fill(0);
   }
 }
 
@@ -475,20 +482,22 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         const parsed = speechAssessRequestSchema.safeParse(
           await readJsonBody(req, SPEECH_BODY_LIMIT),
         );
-        if (!parsed.success) {
-          throw new HttpError(400, 'Invalid audio assessment request (check format and 2 MiB / 30s limits).');
-        }
-        const quota = await store.consumeSpeechQuota(
-          user.id,
-          todayKey(now()),
-          parsed.data.durationSeconds,
-          config.speech.dailySecondsQuota,
+        const invalid = 'Send up to 30 seconds of mono 16 kHz, 16-bit PCM WAV audio.';
+        if (!parsed.success) throw new HttpError(400, invalid);
+        const speech = config.speech;
+        const result = await assessPronunciationEphemeral(
+          parsed.data,
+          speech,
+          (seconds) => store.consumeSpeechQuota(
+            user.id, todayKey(now()), seconds, speech.dailySecondsQuota,
+          ),
+          fetchFn,
         );
-        if (!quota.allowed) throw new HttpError(429, 'Daily speech assessment quota reached.');
-        const assessment = await assessPronunciationEphemeral(parsed.data, config.speech, fetchFn);
+        if (result.status === 'invalid') throw new HttpError(400, invalid);
+        if (result.status === 'quota') throw new HttpError(429, 'Daily speech assessment quota reached.');
         return send(200, {
-          assessment,
-          remainingSecondsToday: config.speech.dailySecondsQuota - quota.used,
+          assessment: result.assessment,
+          remainingSecondsToday: result.remainingSecondsToday,
         });
       }
 
