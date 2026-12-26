@@ -29,6 +29,16 @@ function normalizeOrigin(raw: string | undefined): string | null {
   if (!raw?.trim()) return null;
   try {
     const url = new URL(raw.trim());
+    if (
+      !url.hostname ||
+      url.hostname.includes('*') ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      (url.pathname && url.pathname !== '/')
+    )
+      return null;
     if (url.protocol === 'https:') return url.origin;
     if (
       url.protocol === 'http:' &&
@@ -36,7 +46,7 @@ function normalizeOrigin(raw: string | undefined): string | null {
     ) {
       return url.origin;
     }
-    if (url.protocol === 'chrome-extension:' || url.protocol === 'moz-extension:') {
+    if (!url.port && (url.protocol === 'chrome-extension:' || url.protocol === 'moz-extension:')) {
       return `${url.protocol}//${url.host}`;
     }
     return null;
@@ -52,12 +62,27 @@ function parsePositiveInt(raw: string | undefined, fallback: number, max = 100_0
 }
 
 export function loadConfig(env: Record<string, string | undefined>): ApiConfig {
-  const apiOrigin = normalizeOrigin(env.GLOSS_API_ORIGIN) ?? 'http://localhost:8787';
-  const webOrigin = normalizeOrigin(env.GLOSS_WEB_ORIGIN) ?? 'http://localhost:5173';
+  const production = env.NODE_ENV === 'production';
+  function serviceOrigin(key: string, fallback: string) {
+    if (!production && !env[key]?.trim()) return fallback;
+    const origin = normalizeOrigin(env[key]);
+    if (origin?.startsWith('https://') || (!production && origin?.startsWith('http://'))) {
+      return origin;
+    }
+    throw new Error(`Set ${key} to an exact HTTPS origin. HTTP is limited to local development.`);
+  }
+  const apiOrigin = serviceOrigin('GLOSS_API_ORIGIN', 'http://localhost:8787');
+  const webOrigin = serviceOrigin('GLOSS_WEB_ORIGIN', 'http://localhost:5173');
   const allowedOrigins = new Set<string>([webOrigin]);
   for (const part of (env.GLOSS_EXTENSION_ORIGINS ?? '').split(',')) {
+    if (!part.trim()) continue;
     const normalized = normalizeOrigin(part);
-    if (normalized) allowedOrigins.add(normalized);
+    if (!normalized || !/^(chrome|moz)-extension:\/\//.test(normalized)) {
+      throw new Error(
+        'GLOSS_EXTENSION_ORIGINS accepts exact Chrome and Firefox extension origins only.',
+      );
+    }
+    allowedOrigins.add(normalized);
   }
 
   let sessionKey: Uint8Array | null = null;

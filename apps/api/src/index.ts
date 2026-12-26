@@ -14,9 +14,6 @@ const allowMemory =
 if (!connectionString && !allowMemory) {
   throw new Error('Set DATABASE_URL. Local development can opt in to GLOSS_ALLOW_MEMORY_STORE=1.');
 }
-if (process.env.NODE_ENV === 'production' && !config.apiOrigin.startsWith('https://')) {
-  throw new Error('Set an HTTPS GLOSS_API_ORIGIN for production.');
-}
 
 const pool = connectionString ? new Pool({ connectionString }) : null;
 const store = pool ? new PostgresApiStore(pool) : new MemoryApiStore();
