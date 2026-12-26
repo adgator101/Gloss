@@ -13,6 +13,8 @@ Use `expectedVersion: 0` to create a vault header or record. Omitting the versio
 
 For `POST /v1/ai/enrich`, sending a word alone uses a public dictionary definition and allows reuse of that result. Supplying a definition always uses a private, uncached request against the caller's quota. Reapplying the schema discards legacy enrichment cache entries. Gloss requests `store: false` from the model provider. Verify the provider's data retention terms before enabling this service.
 
+Cookie-authenticated writes and login initiation require an allow-listed `Origin`. Network rate limits use the direct peer address. Forwarding headers are ignored, so a deployment behind a proxy shares the proxy's quota and should also enforce per-client limits at the trusted edge.
+
 ## Quick Local Run (Memory Store)
 
 ```bash

@@ -7,7 +7,11 @@ import { loadConfig } from '../src/config.ts';
 import { createApiHandler } from '../src/server.ts';
 import type { ApiStore } from '../src/store.ts';
 
-async function startFixture(store: ApiStore, overrides: Record<string, string | undefined> = {}) {
+async function startFixture(
+  store: ApiStore,
+  overrides: Record<string, string | undefined> = {},
+  now = Date.now,
+) {
   const { privateKey, publicKey } = await generateKeyPair('RS256');
   const publicJwk = await exportJWK(publicKey);
   publicJwk.alg = 'RS256';
@@ -171,7 +175,7 @@ async function startFixture(store: ApiStore, overrides: Record<string, string | 
     ...overrides,
   });
 
-  const handler = createApiHandler(config, store, { fetchFn, verifyKey });
+  const handler = createApiHandler(config, store, { fetchFn, verifyKey, now });
   const server: Server = createServer((req, res) => void handler(req, res));
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -252,6 +256,27 @@ export function testApi(name: string, createStore: () => ApiStore) {
         headers: { Origin: 'https://evil.example.net' },
       });
       assert.equal(evil.status, 403);
+    });
+
+    it('denies cookie writes with a missing origin and rejects unexpected media types', async () => {
+      const Cookie = await fx.signIn('origin-user', 'origin@example.com');
+      const missing = await fetch(`${fx.base}/v1/auth/logout`, {
+        method: 'POST',
+        headers: { Cookie },
+      });
+      assert.equal(missing.status, 403);
+      const me = await fetch(`${fx.base}/v1/auth/me`, { headers: { Cookie } });
+      assert.equal(me.status, 200);
+      const wrongType = await fetch(`${fx.base}/v1/vault`, {
+        method: 'PUT',
+        headers: {
+          Cookie,
+          Origin: 'https://studio.example.com',
+          'Content-Type': 'application/json-extra',
+        },
+        body: '{}',
+      });
+      assert.equal(wrongType.status, 415);
     });
 
     it('creates DB-backed revocable session via OAuth PKCE and invalidates immediately on logout', async () => {
@@ -566,6 +591,23 @@ export function testApi(name: string, createStore: () => ApiStore) {
         assert.equal(((await sp.json()) as { configured: boolean }).configured, false);
       } finally {
         await bare.close();
+      }
+    });
+
+    it('limits auth requests by the peer address regardless of forwarding headers', async () => {
+      const time = Date.now() + 120_000;
+      const isolated = await startFixture(createStore(), {}, () => time);
+      try {
+        for (let i = 0; i <= 20; i++) {
+          const res = await fetch(`${isolated.base}/v1/auth/google/start`, {
+            method: 'POST',
+            headers: { Origin: 'https://studio.example.com', 'X-Forwarded-For': `192.0.2.${i}` },
+          });
+          assert.equal(res.status, i < 20 ? 200 : 429);
+          await res.body?.cancel();
+        }
+      } finally {
+        await isolated.close();
       }
     });
   });

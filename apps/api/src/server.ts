@@ -102,14 +102,13 @@ function todayKey(now: number): string {
 }
 
 function clientIp(req: IncomingMessage): string {
-  const fwd = req.headers['x-forwarded-for'];
-  const first = typeof fwd === 'string' ? fwd.split(',')[0]?.trim() : '';
-  return first || req.socket.remoteAddress || 'unknown';
+  // No trusted proxy chain is configured. Forwarding headers are client input.
+  return req.socket.remoteAddress ?? 'unknown';
 }
 
 async function readJsonBody(req: IncomingMessage, limit: number): Promise<unknown> {
   const contentType = req.headers['content-type'] ?? '';
-  if (!contentType.startsWith('application/json')) {
+  if (contentType.split(';')[0].trim().toLowerCase() !== 'application/json') {
     throw new HttpError(415, 'Content-Type must be application/json.');
   }
   const contentLength = req.headers['content-length'];
@@ -225,8 +224,9 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         return;
       }
 
-      // Block cross-origin state-changing requests from non-allow-listed origins.
-      if (method !== 'GET' && origin && !isAllowedOrigin) {
+      // Cookie-authenticated writes require a trusted origin, even if it was stripped.
+      // Non-browser clients can authenticate without cookies using an opaque bearer.
+      if (method !== 'GET' && !isAllowedOrigin && (origin !== undefined || req.headers.cookie)) {
         throw new HttpError(403, 'Origin not allowed.');
       }
 
@@ -246,7 +246,7 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
       // ─── Auth (OAuth 2.0 + PKCE + DB-backed revocable sessions) ───
       if (method === 'POST' && path === '/v1/auth/google/start') {
         if (!config.google) return send(503, { configured: false });
-        if (origin && !isAllowedOrigin) throw new HttpError(403, 'Origin not allowed.');
+        if (!isAllowedOrigin) throw new HttpError(403, 'Origin not allowed.');
         await enforceRateLimit(`auth:${clientIp(req)}`, 20, 60_000);
         const flow = {
           state: randomBytes(32).toString('base64url'),
