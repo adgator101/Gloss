@@ -101,7 +101,7 @@ async function readSettingsClientId(): Promise<string | undefined> {
 async function readStoredAuthState(): Promise<AuthState | null> {
   if (!canUseStorage()) return null;
   try {
-    const result = await getChrome()!.storage.local.get(AUTH_STATE_STORAGE_KEY);
+    const result = await getChrome()!.storage.session.get(AUTH_STATE_STORAGE_KEY);
     const raw = result[AUTH_STATE_STORAGE_KEY];
     if (!raw || typeof raw !== 'object') return null;
     const candidate = raw as AuthState;
@@ -131,7 +131,7 @@ async function readStoredAuthState(): Promise<AuthState | null> {
 async function readStoredToken(): Promise<StoredToken | null> {
   if (!canUseStorage()) return null;
   try {
-    const result = await getChrome()!.storage.local.get(AUTH_TOKEN_STORAGE_KEY);
+    const result = await getChrome()!.storage.session.get(AUTH_TOKEN_STORAGE_KEY);
     const raw = result[AUTH_TOKEN_STORAGE_KEY];
     if (!raw || typeof raw !== 'object') return null;
     const candidate = raw as Partial<StoredToken>;
@@ -170,12 +170,12 @@ async function persistAuthState(state: AuthState, token?: StoredToken): Promise<
   if (token) {
     payload[AUTH_TOKEN_STORAGE_KEY] = token;
   }
-  await getChrome()!.storage.local.set(payload);
+  await getChrome()!.storage.session.set(payload);
 }
 
 async function clearAuthStorage(): Promise<void> {
   if (!canUseStorage()) return;
-  await getChrome()!.storage.local.remove([AUTH_STATE_STORAGE_KEY, AUTH_TOKEN_STORAGE_KEY]);
+  await getChrome()!.storage.session.remove([AUTH_STATE_STORAGE_KEY, AUTH_TOKEN_STORAGE_KEY]);
 }
 
 export function getRedirectUrl(): string {

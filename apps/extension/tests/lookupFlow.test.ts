@@ -18,6 +18,7 @@ it('records one lookup per request, including after a popup restarts, without ca
       runtime: {
         id,
         onInstalled: event,
+        getURL: (path: string) => 'moz-extension://test/' + path,
         onMessage: {
           addListener(listener: typeof receive) {
             receive = listener;
@@ -53,7 +54,28 @@ it('records one lookup per request, including after a popup restarts, without ca
       },
     ]),
   );
-  await import('../src/services/background.ts');
+  const { canSend } = await import('../src/services/background.ts');
+  const studio = {
+    id,
+    tab: { id: 4 },
+    frameId: 0,
+    url: 'moz-extension://test/studio/index.html#sync',
+  } as chrome.runtime.MessageSender;
+  for (const action of ['auth_sign_in', 'auth_get_state', 'sync_now', 'sync_inspect']) {
+    assert.ok(canSend(action, studio));
+    for (const sender of [
+      { id },
+      { ...studio, id: 'foreign' },
+      { ...studio, url: 'https://site.example/' },
+      { ...studio, frameId: 1 },
+      { ...studio, url: studio.url!.split('#')[0] + '.other' },
+    ]) {
+      assert.ok(!canSend(action, sender));
+    }
+  }
+  assert.ok(!canSend('cache_clear', studio));
+  assert.ok(canSend('cache_clear', { id, url: 'moz-extension://test/index.html' }));
+  assert.ok(!canSend('sync_inspect', { id, url: 'moz-extension://test/index.html' }));
   const fetchWord = (requestId: number, preferredAccent: 'uk' | 'us' | 'au' | 'any') =>
     new Promise<FetchWordResponse>((resolve) =>
       receive(

@@ -487,6 +487,11 @@ const ToolBarUI = () => {
         changes: Record<string, chrome.storage.StorageChange>,
         area: string,
       ) => {
+        if (area === 'session' && changes.glossAuthState) {
+          setAuthState(
+            (changes.glossAuthState.newValue as AuthState | undefined) ?? DEFAULT_AUTH_STATE,
+          );
+        }
         if (area !== 'local') return;
         if (changes.savedWords) {
           void wordService
@@ -515,9 +520,6 @@ const ToolBarUI = () => {
         }
         if (changes.glossSyncState && changes.glossSyncState.newValue) {
           setSyncState(changes.glossSyncState.newValue as SyncState);
-        }
-        if (changes.glossAuthState && changes.glossAuthState.newValue) {
-          setAuthState(changes.glossAuthState.newValue as AuthState);
         }
         if (changes.glossDictCache) {
           void wordService

@@ -9,7 +9,13 @@ import {
   wordService,
 } from './wordService.ts';
 import { withVaultLock } from '@gloss/core';
-import { getAuthState, signInWithGoogle, signOutGoogle } from './authService.ts';
+import {
+  AUTH_STATE_STORAGE_KEY,
+  AUTH_TOKEN_STORAGE_KEY,
+  getAuthState,
+  signInWithGoogle,
+  signOutGoogle,
+} from './authService.ts';
 import { getSyncState, syncNow, inspectDrive, lockExtensionSync } from './syncService.ts';
 import type {
   AuthResponse,
@@ -221,40 +227,44 @@ chrome.tabs.onRemoved?.addListener((tabId) => {
   clearPendingTriggersForTab(tabId);
 });
 
-function isExtensionPage(sender: chrome.runtime.MessageSender): boolean {
-  if (sender.tab) return false;
-  const base = chrome.runtime.getURL('');
-  return typeof sender.url === 'string' ? sender.url.startsWith(base) : true;
+// Remove old persistent credentials on upgrade. Credentials now live only in
+// trusted extension session storage, so a browser restart requires sign-in.
+void chrome.storage.local
+  .remove?.([AUTH_STATE_STORAGE_KEY, AUTH_TOKEN_STORAGE_KEY])
+  .catch(() => {});
+
+const popupOnly = new Set([
+  'open_popup_tab',
+  'settings_updated',
+  'sync_push',
+  'sync_pull',
+  'cache_stats',
+  'cache_clear',
+  'get_stats',
+]);
+const accountActions = new Set([
+  'auth_get_state',
+  'auth_sign_in',
+  'auth_sign_out',
+  'sync_get_state',
+  'sync_now',
+]);
+
+export function canSend(action: string, sender: chrome.runtime.MessageSender): boolean {
+  if (sender?.id !== chrome.runtime.id) return false;
+  if (!popupOnly.has(action) && !accountActions.has(action) && action !== 'sync_inspect')
+    return true;
+  if (!sender.url || (sender.frameId !== undefined && sender.frameId !== 0)) return false;
+  const url = sender.url.split('#')[0];
+  if (url === chrome.runtime.getURL('studio/index.html'))
+    return action === 'sync_inspect' || accountActions.has(action);
+  return url === chrome.runtime.getURL('index.html') && action !== 'sync_inspect';
 }
 
 chrome.runtime.onMessage.addListener(
   (request: ExtensionMessage, sender, sendResponse: (response: BackgroundResponse) => void) => {
-    // Only accept messages from our own extension contexts.
-    if (sender?.id !== chrome.runtime.id) {
+    if (!request || typeof request.action !== 'string' || !canSend(request.action, sender))
       return false;
-    }
-
-    if (!request || typeof request.action !== 'string') {
-      return false;
-    }
-
-    const privileged = new Set([
-      'open_popup_tab',
-      'settings_updated',
-      'auth_get_state',
-      'auth_sign_in',
-      'auth_sign_out',
-      'sync_get_state',
-      'sync_now',
-      'sync_push',
-      'sync_pull',
-      'cache_stats',
-      'cache_clear',
-      'get_stats',
-    ]);
-    if (privileged.has(request.action) && !isExtensionPage(sender)) {
-      return false;
-    }
 
     if (request.action === 'claim_trigger') {
       const entry = pendingTriggers.get(request.triggerId);
@@ -472,7 +482,6 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (request.action === 'sync_inspect') {
-      if (sender.url?.split('#')[0] !== chrome.runtime.getURL('studio/index.html')) return false;
       withVaultLock(inspectDrive)
         .then(sendResponse)
         .catch(() =>

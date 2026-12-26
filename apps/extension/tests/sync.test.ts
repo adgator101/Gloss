@@ -76,9 +76,7 @@ describe('authService helpers', () => {
     assert.throws(() =>
       buildGoogleAuthUrl({ clientId: '', redirectUri: 'https://x/', state: 's' }),
     );
-    assert.throws(() =>
-      buildGoogleAuthUrl({ clientId: 'c', redirectUri: '  ', state: 's' }),
-    );
+    assert.throws(() => buildGoogleAuthUrl({ clientId: 'c', redirectUri: '  ', state: 's' }));
     assert.throws(() =>
       buildGoogleAuthUrl({ clientId: 'c', redirectUri: 'https://x/', state: '' }),
     );
@@ -141,7 +139,10 @@ describe('authService helpers', () => {
 
   it('rejects malformed redirect URLs and missing access_token', () => {
     assert.equal(parseOAuthRedirectFragment('not a url', 's1').ok, false);
-    assert.equal(parseOAuthRedirectFragment('https://abcdef.chromiumapp.org/#state=s1', 's1').ok, false);
+    assert.equal(
+      parseOAuthRedirectFragment('https://abcdef.chromiumapp.org/#state=s1', 's1').ok,
+      false,
+    );
   });
 });
 
@@ -392,4 +393,51 @@ describe('mergeSettings, mergeHistory, mergeStats, mergeSyncPayloads', () => {
     assert.equal(payload.stats?.totalLookups, 14);
     assert.equal(payload.history?.length, 2);
   });
+});
+
+it('keeps Google credentials in extension session storage and clears them on logout', async (t) => {
+  const { signInWithGoogle, signOutGoogle, getValidAccessToken, getAuthState } =
+    await import('../src/services/authService.ts');
+  const session: Record<string, unknown> = {};
+  const redirect = 'https://test.chromiumapp.org/';
+  Object.assign(globalThis, {
+    chrome: {
+      runtime: { id: 'test' },
+      identity: {
+        getRedirectURL: () => redirect,
+        launchWebAuthFlow: async ({ url }: { url: string }) =>
+          redirect +
+          '#access_token=test-session&expires_in=3600&state=' +
+          new URL(url).searchParams.get('state'),
+      },
+      storage: {
+        local: {
+          async get() {
+            return {};
+          },
+        },
+        session: {
+          async get() {
+            return session;
+          },
+          async set(values: typeof session) {
+            Object.assign(session, values);
+          },
+          async remove(keys: string[]) {
+            for (const key of keys) delete session[key];
+          },
+        },
+      },
+    },
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, 'chrome'));
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ sub: 'test-sub', email: 'test@example.com' }),
+  );
+  const result = await signInWithGoogle({ clientId: 'test.apps.googleusercontent.com' });
+  assert.equal(result.ok, true, result.error);
+  assert.ok(!JSON.stringify(await getAuthState()).includes('test-session'));
+  assert.equal(await getValidAccessToken(), 'test-session');
+  await signOutGoogle();
+  assert.deepEqual(session, {});
 });
