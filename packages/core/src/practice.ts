@@ -245,12 +245,54 @@ const pairs: Record<string, [prompt: string, answer: string, distractors: string
     ],
   };
 
-const fillers = [
-  { word: 'lantern', definition: 'A portable lamp with a protective case.' },
-  { word: 'wander', definition: 'To walk with no fixed destination.' },
-  { word: 'brittle', definition: 'Easily broken into pieces.' },
-  { word: 'harbor', definition: 'A sheltered place for ships.' },
-];
+type Option = Pick<SavedWord, 'word' | 'definition' | 'partOfSpeech'>;
+
+const fillers: Option[] = [
+  ['noun', 'lantern', 'A portable lamp with a protective case.'],
+  ['noun', 'harbor', 'A sheltered place for ships.'],
+  ['noun', 'glimpse', 'A brief look at something.'],
+  ['noun', 'burden', 'A heavy load or responsibility.'],
+  ['verb', 'wander', 'To walk with no fixed destination.'],
+  ['verb', 'mend', 'To repair something that is broken.'],
+  ['verb', 'borrow', 'To take something with permission and return it later.'],
+  ['verb', 'scatter', 'To spread things in different directions.'],
+  ['adjective', 'brittle', 'Easily broken into pieces.'],
+  ['adjective', 'eager', 'Keen to do or have something.'],
+  ['adjective', 'generous', 'Willing to give more than expected.'],
+  ['adjective', 'curious', 'Interested in learning more about something.'],
+  ['adverb', 'seldom', 'Only on rare occasions.'],
+  ['adverb', 'politely', 'In a way that shows respect.'],
+  ['adverb', 'gradually', 'By small steps over time.'],
+  ['adverb', 'deliberately', 'With a clear intention.'],
+].map(([partOfSpeech, word, definition]) => ({ partOfSpeech, word, definition }));
+
+// Avoid giving away a meaning by offering only one adjective among nouns
+// and verbs. Prefer familiar vocabulary within the same part of speech.
+function matchingOptions(
+  target: Option,
+  pool: Option[],
+  field: 'word' | 'definition',
+  limit: number,
+  rng: Random,
+) {
+  const part = practiceKey(target.partOfSpeech);
+  const matches = (item: Option) => part && practiceKey(item.partOfSpeech) === part;
+  const choices = [target[field]];
+  const words = new Set([practiceKey(target.word)]);
+  const definitions = new Set([practiceKey(target.definition)]);
+  for (const group of [pool.filter(matches), fillers.filter(matches), pool, fillers]) {
+    for (const candidate of shuffle(group, rng)) {
+      const word = practiceKey(candidate.word);
+      const definition = practiceKey(candidate.definition);
+      if (!word || !definition || words.has(word) || definitions.has(definition)) continue;
+      words.add(word);
+      definitions.add(definition);
+      choices.push(candidate[field]);
+      if (choices.length === limit) return shuffle(choices, rng);
+    }
+  }
+  return shuffle(choices, rng);
+}
 
 function scramble(sentence: string, rng: Random) {
   const tokens = sentence.split(' ');
@@ -307,6 +349,7 @@ function makeDrill(
   target: SavedWord,
   pool: SavedWord[],
   rng: Random,
+  optionCount = 4,
 ): Drill | undefined {
   const { word, definition, partOfSpeech } = target;
   const key = practiceKey(word);
@@ -316,16 +359,11 @@ function makeDrill(
   if (kind === 'typing') return { ...base, prompt: clue(), answer: word };
   if (kind === 'meaning' || kind === 'word') {
     const field = kind === 'meaning' ? 'definition' : 'word';
-    const answer = target[field];
-    const distractors = pool.filter(
-      (w) => practiceKey(w.word) !== key && practiceKey(w.definition) !== practiceKey(definition),
-    );
-    const candidates = (distractors.length ? distractors : fillers).map((item) => item[field]);
     return {
       ...base,
-      prompt: kind === 'meaning' ? word : definition,
-      answer,
-      choices: pickDistinctOptions(answer, candidates, 4, rng),
+      prompt: kind === 'meaning' ? word : clue(),
+      answer: target[field],
+      choices: matchingOptions(target, pool, field, optionCount, rng),
     };
   }
   if (kind === 'phrase' && Object.hasOwn(pairs, key)) {
@@ -373,9 +411,8 @@ export function startWordPractice(
   if (target.deletedAt || !target.word.trim() || !target.definition.trim())
     throw new Error('Save a word with a meaning before starting practice.');
   const pool = words.filter((w) => !w.deletedAt);
-  const make = (kind: DrillKind) => makeDrill(kind, target, pool, rng);
+  const make = (kind: DrillKind) => makeDrill(kind, target, pool, rng, 3);
   const meaning = make('meaning')!;
-  meaning.choices = pickDistinctOptions(meaning.answer, meaning.choices, 3, rng);
   // Vary a later cue, preferring a second sentence if the learner has one.
   const alternative =
     target.example && target.contextSentence && target.example !== target.contextSentence

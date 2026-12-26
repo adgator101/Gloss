@@ -6,6 +6,7 @@ import {
   focusWord,
   gradePractice,
   practiceSchema,
+  startPractice,
   startWordPractice,
   wordProgress,
   type DrillKind,
@@ -25,6 +26,42 @@ const word: SavedWord = {
   contextSentence: 'A LUCID line, a lucid explanation.',
 };
 const other = { ...word, word: 'quiet', definition: 'Making little sound.', savedAt: before - 500 };
+
+test('meaning choices prefer saved words of the same part of speech, including in small libraries', () => {
+  const keen = {
+    ...other,
+    word: 'keen',
+    partOfSpeech: ' Adjective ',
+    definition: 'Very interested.',
+  };
+  const choice = { ...word, word: 'choice', partOfSpeech: 'noun', definition: 'A decision.' };
+  const saved = [
+    word,
+    other,
+    choice,
+    keen,
+    { ...other, word: 'still' },
+    { ...word, word: 'gone', deletedAt: before, definition: 'Deleted.' },
+  ];
+  const expected = new Set([word.definition, other.definition, keen.definition]);
+  for (const value of [0, 0.25, 0.55, 0.99]) {
+    const [first] = startWordPractice(word, saved, {}, before, () => value).questions;
+    assert.equal(first.choices.length, 3);
+    assert.deepEqual(new Set(first.choices), expected);
+    const [single] = startWordPractice(word, [word, choice], {}, before, () => value).questions;
+    assert.equal(new Set(single.choices).size, 3);
+    assert.ok(!single.choices.includes(choice.definition));
+    const match = startPractice([word], 'daily', [], before, () => value).questions.find(
+      (q) => q.kind === 'word',
+    )!;
+    assert.doesNotMatch(match.prompt, /lucid/i);
+    assert.equal(match.choices.length, 4);
+    assert.ok(
+      match.choices.every((w) => ['lucid', 'eager', 'brittle', 'generous', 'curious'].includes(w)),
+    );
+  }
+});
+
 function session(startedAt: number, ...events: [DrillKind, boolean, boolean?][]): PracticeSession {
   return {
     id: String(startedAt),
