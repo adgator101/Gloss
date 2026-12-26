@@ -31,6 +31,7 @@ const wrappedKeySchema = z.strictObject({
   ciphertext: z.string().check(z.length(64)),
 });
 const vaultPutSchema = z.strictObject({
+  expectedVersion: z.optional(z.int().check(z.nonnegative())),
   schemaVersion: z.literal(1),
   cipher: z.literal('AES-256-GCM'),
   kdfParams: z.strictObject({
@@ -357,11 +358,12 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         }
         const parsed = vaultPutSchema.safeParse(await readJsonBody(req, JSON_BODY_LIMIT));
         if (!parsed.success) throw new HttpError(400, 'Invalid vault header.');
-        const saved = await store.putVault({
-          userId: user.id,
-          ...parsed.data,
-          updatedAt: now(),
-        });
+        const { expectedVersion = 0, ...header } = parsed.data;
+        const saved = await store.putVault(
+          { userId: user.id, ...header, updatedAt: now() },
+          expectedVersion,
+        );
+        if (!saved) throw new HttpError(409, 'Vault version conflict. Reload the current header.');
         return send(200, { vault: saved });
       }
 

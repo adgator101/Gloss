@@ -9,6 +9,8 @@ Hardened backend service for Gloss Studio & the Gloss browser extension:
 - **AI Sentence Coach & Phraseology Enrichment:** OpenAI-compatible strict JSON evaluator (`/v1/ai/evaluate-sentence`) and globally cached word enrichment (`/v1/ai/enrich`) bounded by per-user daily quotas.
 - **Ephemeral Phoneme-Level Speech Assessment:** Azure AI Speech pronunciation assessment proxy (`/v1/speech/assess`) with strict 2 MiB / 30s limits, MIME validation, zero server-side audio persistence, buffer zeroing, and daily seconds quotas.
 
+Use `expectedVersion: 0` to create a vault header or record. Omitting the version on a header also requests creation. Updates must include the version returned by the last successful read or write. On HTTP 409, fetch the current version and resolve the conflict before retrying.
+
 ## Quick Local Run (Memory Store)
 
 ```bash

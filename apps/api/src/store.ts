@@ -18,6 +18,7 @@ export interface SessionRow {
 }
 
 export interface VaultHeaderRow {
+  version: number;
   userId: string;
   schemaVersion: 1;
   cipher: 'AES-256-GCM';
@@ -77,7 +78,7 @@ export interface ApiStore {
   getActiveSessionByHash(tokenHash: Uint8Array, now?: number): Promise<{ session: SessionRow; user: UserRow } | null>;
   revokeSessionByHash(tokenHash: Uint8Array, now?: number): Promise<void>;
   getVault(userId: string): Promise<VaultHeaderRow | null>;
-  putVault(vault: VaultHeaderRow): Promise<VaultHeaderRow>;
+  putVault(vault: Omit<VaultHeaderRow, 'version'>, expectedVersion: number): Promise<VaultHeaderRow | null>;
   listRecords(userId: string, opts?: { sinceMs?: number; recordType?: RecordType }): Promise<VaultRecordRow[]>;
   putRecord(
     userId: string,
@@ -175,9 +176,12 @@ export class MemoryApiStore implements ApiStore {
     return this.vaults.get(userId) ?? null;
   }
 
-  async putVault(vault: VaultHeaderRow): Promise<VaultHeaderRow> {
-    this.vaults.set(vault.userId, { ...vault });
-    return { ...vault };
+  async putVault(vault: Omit<VaultHeaderRow, 'version'>, expectedVersion: number): Promise<VaultHeaderRow | null> {
+    const version = this.vaults.get(vault.userId)?.version ?? 0;
+    if (version !== expectedVersion) return null;
+    const saved = { ...vault, version: version + 1 };
+    this.vaults.set(vault.userId, saved);
+    return { ...saved };
   }
 
   async listRecords(
@@ -454,6 +458,7 @@ export class PostgresApiStore implements ApiStore {
     return this.withTenant(userId, async (client) => {
       const res = await client.query<{
         user_id: string;
+        version: string;
         schema_version: 1;
         cipher: 'AES-256-GCM';
         kdf_params: VaultHeaderRow['kdfParams'];
@@ -465,6 +470,7 @@ export class PostgresApiStore implements ApiStore {
       if (!r) return null;
       return {
         userId: r.user_id,
+        version: Number(r.version),
         schemaVersion: r.schema_version,
         cipher: r.cipher,
         kdfParams: r.kdf_params,
@@ -475,26 +481,25 @@ export class PostgresApiStore implements ApiStore {
     });
   }
 
-  async putVault(vault: VaultHeaderRow): Promise<VaultHeaderRow> {
+  async putVault(vault: Omit<VaultHeaderRow, 'version'>, expectedVersion: number): Promise<VaultHeaderRow | null> {
     return this.withTenant(vault.userId, async (client) => {
-      await client.query(
-        `INSERT INTO vaults (user_id, schema_version, cipher, kdf_params, passphrase_wrap, recovery_wrap, updated_at)
-         VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, NOW())
-         ON CONFLICT (user_id) DO UPDATE SET
-           kdf_params = EXCLUDED.kdf_params,
-           passphrase_wrap = EXCLUDED.passphrase_wrap,
-           recovery_wrap = EXCLUDED.recovery_wrap,
-           updated_at = NOW()`,
-        [
-          vault.userId,
-          vault.schemaVersion,
-          vault.cipher,
-          JSON.stringify(vault.kdfParams),
-          JSON.stringify(vault.passphraseWrap),
-          JSON.stringify(vault.recoveryWrap),
-        ],
+      const values = [
+        vault.userId, vault.schemaVersion, vault.cipher, JSON.stringify(vault.kdfParams),
+        JSON.stringify(vault.passphraseWrap), JSON.stringify(vault.recoveryWrap), vault.updatedAt,
+      ];
+      const created = expectedVersion === 0;
+      const result = await client.query<{ version: string }>(
+        created
+          ? `INSERT INTO vaults (user_id, schema_version, cipher, kdf_params, passphrase_wrap, recovery_wrap, updated_at)
+             VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, to_timestamp($7 / 1000.0))
+             ON CONFLICT (user_id) DO NOTHING RETURNING version`
+          : `UPDATE vaults SET schema_version = $2, cipher = $3, kdf_params = $4::jsonb,
+             passphrase_wrap = $5::jsonb, recovery_wrap = $6::jsonb,
+             updated_at = to_timestamp($7 / 1000.0), version = version + 1
+             WHERE user_id = $1 AND version = $8 RETURNING version`,
+        created ? values : [...values, expectedVersion],
       );
-      return vault;
+      return result.rows[0] ? { ...vault, version: Number(result.rows[0].version) } : null;
     });
   }
 

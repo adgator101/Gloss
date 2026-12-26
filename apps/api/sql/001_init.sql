@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS vaults (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- An existing header counts as the first version when upgrading a development DB.
+ALTER TABLE vaults ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1);
+
 -- Individual E2EE records eliminate Drive's 4 MB single-file bottleneck and TOCTOU races.
 CREATE TABLE IF NOT EXISTS vault_records (
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,

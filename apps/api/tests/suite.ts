@@ -281,22 +281,39 @@ export function testApi(name: string, createStore: () => ApiStore) {
       const alice = await fx.signIn('sub-alice', 'alice2@example.com');
       const bob = await fx.signIn('sub-bob', 'bob@example.com');
 
-      const putVault = await fetch(`${fx.base}/v1/vault`, {
-        method: 'PUT',
-        headers: {
-          Cookie: alice,
-          Origin: 'https://studio.example.com',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          schemaVersion: 1,
-          cipher: 'AES-256-GCM',
-          kdfParams: { name: 'PBKDF2-SHA256', iterations: 600_000, salt: 'a'.repeat(24) },
-          passphraseWrap: { iv: 'b'.repeat(16), ciphertext: 'c'.repeat(64) },
-          recoveryWrap: { iv: 'd'.repeat(16), ciphertext: 'e'.repeat(64) },
-        }),
-      });
-      assert.equal(putVault.status, 200);
+      function putVault(expectedVersion?: number, wrap = 'c') {
+        return fetch(`${fx.base}/v1/vault`, {
+          method: 'PUT',
+          headers: {
+            Cookie: alice,
+            Origin: 'https://studio.example.com',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            expectedVersion,
+            schemaVersion: 1,
+            cipher: 'AES-256-GCM',
+            kdfParams: { name: 'PBKDF2-SHA256', iterations: 600_000, salt: 'a'.repeat(24) },
+            passphraseWrap: { iv: 'b'.repeat(16), ciphertext: wrap.repeat(64) },
+            recoveryWrap: { iv: 'd'.repeat(16), ciphertext: 'e'.repeat(64) },
+          }),
+        });
+      }
+      assert.equal((await putVault(2)).status, 409);
+      const created = await putVault();
+      assert.equal(created.status, 200);
+      assert.equal(((await created.json()) as { vault: { version: number } }).vault.version, 1);
+      assert.equal((await putVault()).status, 409);
+      const writers = await Promise.all([putVault(1, 'a'), putVault(1, 'b')]);
+      assert.deepEqual(writers.map((r) => r.status).sort(), [200, 409]);
+      assert.equal((await putVault(1, 'z')).status, 409);
+      const read = (Cookie: string) => fetch(`${fx.base}/v1/vault`, { headers: { Cookie } });
+      const { vault } = (await (await read(alice)).json()) as {
+        vault: { version: number; passphraseWrap: { ciphertext: string } };
+      };
+      assert.equal(vault.version, 2);
+      assert.equal(vault.passphraseWrap.ciphertext, (writers[0].ok ? 'a' : 'b').repeat(64));
+      assert.deepEqual(await (await read(bob)).json(), { vault: null });
 
       const createRecord = await fetch(`${fx.base}/v1/records/word-1`, {
         method: 'PUT',
