@@ -13,9 +13,9 @@ The **Encrypted backup** option creates a separate `.gloss.enc.json` file with a
 
 ## Practice history
 
-The last 100 mixed and typing sessions include session IDs, timestamps, exercise types, target words, correctness and retry flags. The app computes weak-word counts from these records on demand. It discards typed responses and tile selections when you move on. The session engine runs locally and makes no dictionary, AI or speech requests.
+The last 100 daily, typing and sentence builder sessions include session IDs, timestamps, exercise types, target words, correctness and retry flags. The app computes weak-word counts from these records on demand. It discards typed responses and tile selections when you move on. The session engine runs locally and makes no dictionary, AI or speech requests.
 
-Each saved answer updates the local wordbook, review counters and encrypted practice history together. The history uses AES-256-GCM with a fresh 96-bit IV, authenticated version, device ID and record type. A non-extractable device key lives in IndexedDB. This works offline without signing in. The browser profile can use that key, including after you lock Drive. Local word records, their SM-2 state and aggregate review counters remain readable.
+Each saved answer updates the local wordbook, review counters and encrypted practice history together. The history uses AES-256-GCM with a fresh 96-bit IV, authenticated version, device ID and record type. A non-extractable device key lives in IndexedDB. This works offline without signing in. The browser profile can use that key, including after you lock Drive. Local word records, their SM-2 state and aggregate review counters remain readable. The counters include up to 14 active dates and daily review counts. XP is derived from correct reviews. Flashcard ratings and popup quizzes update aggregate counters and review dates without adding a detailed practice session.
 
 Encrypted backups and encrypted Drive sync carry the records inside their respective vaults. A new browser encrypts them under its own device key after import. Repeated imports merge by session ID, keeping the most complete progress. CSV, regular JSON, Anki exports and unencrypted legacy Drive sync omit the detailed history. Clearing browser data can destroy both local records and their key. Keep an encrypted backup and its recovery key separately.
 
@@ -38,21 +38,41 @@ The parser fixes the version, cipher and KDF parameters before deriving a key. D
 
 ## Extension message and schema hardening (development builds)
 
-- `apps/extension/src/services/background.ts` enforces `isExtensionPage(sender)` (`!sender.tab` plus extension-origin URL check) on privileged actions (`open_popup_tab`, `settings_updated`, `auth_*`, `sync_*`, `cache_*`, `get_stats`). `sync_inspect` additionally requires `studio/index.html`.
+- The background worker checks the extension ID, top-level frame and exact extension page path for privileged messages. An open tab is valid for the bundled Studio. The [Chrome message sender fields](https://developer.chrome.com/docs/extensions/reference/api/runtime#type-MessageSender) distinguish a bundled page from an ordinary web page. Only the popup can manage cache, settings, stats and one-way sync. Both pages can check account state, sign in, sign out and run two-way sync. Only Studio can inspect a remote vault.
+- Google tokens and account state use [extension session storage](https://developer.chrome.com/docs/extensions/reference/api/storage#storage_areas). The worker removes old local credentials on startup. Restarting the browser ends the sign-in session. A remembered Drive encryption key has a separate lifetime. Choose **Lock sync** or sign out to remove it.
+- Disable **Save context sentence** to omit surrounding text, source title and page URL from new captures, including right-click saves and lookup history. This leaves earlier records intact. A settings read failure suppresses new context. A lookup still sends the selected word to dictionary providers.
 - `packages/core/src/schema.ts` validates `sourceUrl` and `audioUrl` with `isSafeHttpUrl` at the schema boundary, caps string/array/SRS lengths (allowing long Unicode study notes), and requires `correctReviews <= totalReviews`.
 
 ## Phase 4 backend API (`apps/api`, unreleased)
 
-- **Database isolation:** `apps/api/sql/001_init.sql` enables and forces PostgreSQL Row-Level Security (`FORCE ROW LEVEL SECURITY`) on `users`, `sessions`, `vaults`, `vault_records`, and `usage_quotas`. `PostgresApiStore` executes `set_config('app.current_user_id', $1, true)` inside every user-scoped transaction.
-- **Sessions & CORS:** OAuth 2.0 PKCE (`S256`) + OIDC RS256 JWKS verification issues random opaque tokens stored only as SHA-256 hashes in `sessions` (revoked immediately on `/v1/auth/logout`). CORS permits only exact `GLOSS_WEB_ORIGIN` and configured `GLOSS_EXTENSION_ORIGINS`.
-- **E2EE vault & optimistic locking:** `/v1/vault` stores wrapped DEK/KEK headers only; `/v1/records/:recordId` stores AES-256-GCM ciphertext rows with `expectedVersion` checks returning `409 Conflict` on stale concurrent writes.
-- **AI & ephemeral speech:** `/v1/ai/evaluate-sentence` and `/v1/ai/enrich` require auth, enforce per-user daily quotas, treat user JSON as untrusted data, and validate model outputs strictly with Zod. `/v1/speech/assess` enforces a 2 MiB / 30s cap and allow-listed audio MIME types, zeroes the in-memory buffer after forwarding to Azure AI Speech, persists zero audio on the server, and enforces daily seconds quotas. Both return `503 { configured: false }` when credentials are absent.
-- **Local dev note:** `MemoryApiStore` refuses to start unless `GLOSS_ALLOW_MEMORY_STORE=1` is set; production requires installing `pg` and wiring `PostgresApiStore` in `apps/api/src/index.ts`.
+The [Phase 4 server](apps/api/README.md) is separate from the same-origin Drive endpoint used by standalone Studio. The web app and extension do not yet use the Phase 4 endpoints.
+
+- **Database isolation.** `DATABASE_URL` selects PostgreSQL. Run the migration as the schema owner, then use a restricted runtime role. Startup checks that [row security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html) is active for `users`, `sessions`, `vaults`, `vault_records` and `usage_quotas`. Login uses a verified Google subject. Session lookup uses a SHA-256 token hash. Tenant reads, updates and revocation use the resolved user ID. All scopes expire at transaction end. The in-memory store requires an explicit local development opt-in.
+- **Sessions and origins.** OAuth uses PKCE S256 and verified OIDC claims. Production requires explicit HTTPS API and web origins. Cookie writes and login initiation require an allowed Origin. Session tokens are opaque and revocable. IP limits use the direct socket peer. A reverse proxy shares that quota across clients. Enforce per-client limits at the trusted edge and review [forwarding header trust](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Forwarded-For) before changing this behavior.
+- **Versioned vaults.** Vault headers and encrypted records require the current `expectedVersion` on update. A missing version on a header means create only. A stale write returns HTTP 409. The server sees record identifiers, versions, sizes, timestamps, wrapped key metadata and account information.
+- **AI and speech.** Authenticated requests are rate limited and metered per user. Only enrichment from server-fetched dictionary definitions enters the shared cache. User-supplied definitions and sentences go to the configured model provider with `store: false`. Audio and reference text go to Azure when speech assessment is enabled. The API checks the WAV header and actual sample count, accepts up to 30 seconds of mono 16 kHz PCM16 (960,044 decoded bytes including the header), and charges whole seconds rounded up. The decoded buffer is cleared on success and failure. The service does not write audio to disk or the database. JavaScript strings, transport copies, infrastructure logs and provider retention remain separate concerns. Review [upload validation guidance](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html) and provider settings before deployment.
+
+## Security review and fixes
+
+Locations refer to the pre-fix development snapshot `4b1bf6c`. All entries below have local fixes and regression coverage.
+
+| Severity | Location (file:line) | Finding |
+| --- | --- | --- |
+| High | `apps/api/src/server.ts:427` | Private definitions could influence a shared enrichment result. Restricted cache use in `76acf4a`. |
+| High | `apps/api/src/store.ts:349` | Login, session resolution and revocation lacked the required row-security scopes. Fixed and tested with a restricted PostgreSQL role in `2e71860`. |
+| Medium | `apps/api/src/store.ts:448` | A stale client could overwrite newer vault key wraps. Added version checks in `ba3bb5d`. |
+| Medium | `apps/api/src/services/speechCoach.ts:18` | Speech processing trusted declared duration and format and could leave the decoded buffer uncleared. Fixed in `2d3b435`. |
+| Medium | `apps/api/src/server.ts:103` | Client-supplied forwarding headers influenced rate limits. Bound limits to the peer and tightened request origins in `d4b0e94`. |
+| Medium | `apps/extension/src/services/background.ts:225` | Privileged messaging rejected Studio tabs and trusted missing sender URLs. Added page-specific permissions in `87f250a`. |
+| Medium | `apps/extension/src/services/authService.ts:170` | Google credentials persisted in local storage. Moved credentials to session storage in `87f250a` and required it before sign-in in `7e15647`. |
+| Medium | `apps/extension/src/services/background.ts:177` | Quick saves and lookup history could retain page metadata with context capture off. Fixed in `18dc61f`. |
+| Medium | `apps/api/src/config.ts:56` | A production configuration could inherit a development web origin. Required explicit HTTPS origins in `020c1e2`. |
 
 ## Before release
 
 - [ ] Run `npm ci`, `npm run typecheck`, `npm run lint`, `npm test` and `npm audit --audit-level=high` from the repository root. CI uses the root lockfile.
 - [ ] Run `npm run build:firefox` (builds both browsers), `npm run build:web`, `npm run build:landing`, then `npm run check:security`. The check reads both extension manifests, Studio and landing header configs (`apps/web/vercel.json`, `apps/landing/vercel.json`), HTML script tags, lockfile hashes, and secret/env boundaries across client and server directories (`apps/api/src`, `apps/web/{api,server}`). Pattern checks cannot identify every credential. Review new environment and build inputs. Only the public extension Google client ID is allow-listed in client bundles.
+- [ ] Run the [browser and PostgreSQL tests](README.md#browser-and-database-tests). Use disposable profiles and test data. The automated tests simulate external providers.
 - [ ] Serve Studio and landing over HTTPS. Apply `apps/web/vercel.json` and `apps/landing/vercel.json` (or equivalent headers) on every route. Verify TLS 1.3, HSTS, CSP, MIME sniffing protection, referrer and permissions policies on deployed origins. Vite preview serves the same headers locally for Studio. Development HMR uses a separate configuration.
 - [ ] Smoke-test lookup, accents, saving, audio, review and backups in both installed extensions. Use a test wordbook. Confirm a wrong credential leaves records unchanged, then test recovery in a clean profile.
 - [ ] Update the public privacy disclosure and installation documentation when these development features ship. Run a live cross-client test with a disposable Google account, covering sign-in, legacy migration, automatic uploads, recovery, locking, session expiry and revocation before advertising encrypted sync.

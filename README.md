@@ -1,7 +1,7 @@
 <div align="center">
   <img src="apps/extension/public/favicon.svg" width="72" height="72" alt="Gloss icon" />
   <h1>Gloss</h1>
-  <p>Instant definitions, movie subtitle lookup, personal wordbook, spaced repetition, and the upcoming Gloss Studio web app for sentence formulation and speech practice.</p>
+  <p>Save words from articles and subtitles, then practice them in the sentences where you found them.</p>
 </div>
 
 ---
@@ -23,7 +23,11 @@
 
 ## Application stack
 
-This npm workspaces monorepo uses React 19, TypeScript 6, Vite 8, Tailwind CSS 4 and Lucide. The browser extension targets Manifest V3. Studio uses IndexedDB in a standalone browser tab and extension storage when opened from the popup. Shared TypeScript modules handle SM-2, practice, validation with Zod and encryption with Web Crypto. Standalone Google Drive sign-in uses an optional Node.js serverless route (`apps/web/api/drive.ts`) with JOSE. The Phase 4 backend foundation (`apps/api`) adds a PostgreSQL 15+ schema with `FORCE ROW LEVEL SECURITY`, DB-backed revocable PKCE sessions, optimistic-locked E2EE sync records, a cached dictionary/lexical proxy, an AI sentence coach, and ephemeral Azure Speech pronunciation assessment. Tests use the Node test runner.
+Gloss uses npm workspaces, React 19, TypeScript 6, Vite 8, Tailwind CSS 4 and Lucide. The Chrome and Firefox extensions use Manifest V3. Shared TypeScript modules handle SM-2 scheduling, practice, Zod validation and Web Crypto encryption.
+
+- **The released beta** is the browser extension. The Studio features below are available in development builds.
+- **Studio** uses IndexedDB as a standalone app and extension storage when opened from the popup. Optional standalone Google Drive sign-in uses a same-origin Node.js route with JOSE at [`/api/drive`](apps/web/api/drive.ts).
+- **The [Phase 4 API](apps/api/README.md)** is a separate Node.js service. It uses PostgreSQL 15+, row-level security, OAuth with PKCE, revocable sessions and versioned encrypted records. It also provides dictionary, sentence coaching and pronunciation endpoints. The clients do not yet call `/v1`. Phase 3 was skipped. Normal practice requires no microphone, sign-in or AI service.
 
 ## Try Gloss Studio locally
 
@@ -33,16 +37,29 @@ Use Node.js 24 or newer from the workspace root. Studio is a React and Vite SPA 
 
 Run `npm run build:extension` and load `apps/extension/dist` as an unpacked Chromium extension, or run `npm run build:firefox` and load the manifest in `apps/extension/dist-firefox` as a temporary Firefox add-on. Save a word from a webpage or subtitle. Click **Studio** in the popup to open the same wordbook in a tab. Edits and reviews appear in the extension. This path works offline and requires no account.
 
-Standalone Studio keeps a separate wordbook in this browser's IndexedDB. Use **Words → Export** in the extension and **Import wordbook** in Studio to transfer a released beta JSON file or a new encrypted backup. Keep each backup's recovery key separately.
+Standalone Studio keeps a separate wordbook in this browser's IndexedDB. Use **Words → Export** in the extension and **Wordbook → Import** in Studio to transfer a released beta JSON file or a new encrypted backup. Keep each backup's recovery key separately.
+
+### Today, Wordbook and Progress
+
+**Today** shows the next session, your daily goal, streak, level, recent words and a rotating word of the day. With an empty wordbook, starting practice adds five starter words. You can add or import your own words first. **Wordbook** supports search, tags, review filters and editing. **Progress** shows the current week, milestones and words to revisit.
+
+| Activity | Daily reviews | XP | Counts toward streak |
+| --- | ---: | ---: | --- |
+| Look up a word | 0 | 0 | Yes |
+| Answer correctly, including a retry, or rate a card Hard, Good or Easy | 1 | 10 | Yes |
+| Miss, choose “I don’t know” or rate a card Again | 1 | 0 | Yes |
+
+Each 100 XP earns a level, starting at level 1. XP comes from the existing correct-review count. The default goal is 10 reviews. Change it to 1–200 with the pencil beside **Daily goal**. A local calendar day with no activity breaks the streak. Re-importing a backup does not award extra XP. When merging independent offline copies, Gloss keeps the higher counter for each total, so overlapping work on separate devices can be undercounted.
 
 ### Practice with your wordbook
 
 Choose **Start daily session** in Studio or **Daily session** from the extension’s study tab. Each session starts with eight exercises, prioritizing due words and recent trouble spots. Exercises use saved definitions, reading context, examples and a small offline collection of word families and common pairings. When a sentence or a word family is unavailable, Studio substitutes another exercise.
 
 - Select an answer or press its number. For typing and fill-in-the-blank exercises, enter the saved word or phrase. Capitalization, extra spaces and straight or curly apostrophes are interchangeable.
-- In **Sentence builder**, choose tiles to reconstruct the original sentence. Select a placed tile to return it to the bank. **Start over** clears the line.
+- In **Sentence builder**, choose tiles to reconstruct the original sentence. If none of your words have a suitable sentence, choose a word, write a 3–18 word sentence that includes it and select **Save and practice**. Select a placed tile to return it to the bank. **Start over** clears the line.
 - **Check answer** saves the result. **I don’t know** counts as a miss. Each first miss gets one retry, with a maximum of 12 exercises per session. Further misses stay due for a short SM-2 review. Every answer updates the daily total. An immediate retry cannot advance a word by multiple review intervals.
-- **Typing recall** offers a focused round of up to eight distinct words plus retries. **Practice history** shows partial and completed sessions, first-attempt misses, and a way to practice just the missed words. You can still choose **Flashcards** for due cards.
+- **Typing recall** offers a focused round of up to eight distinct words plus retries. **History** shows partial and completed sessions, first-attempt misses and a way to practice just the missed words.
+- In **Flashcards**, press Space to reveal a card and 1–4 to rate it. Popup quizzes and flashcards update the same counters as bundled Studio. A correct early review leaves the next due date in place. A miss schedules a review in 10 minutes.
 - Studio keeps the last 100 sessions encrypted locally and includes them in encrypted backups and encrypted Drive sync. [Review the storage and recovery details](SECURITY.md#practice-history) before clearing browser data.
 
 ### Optional encrypted Drive sync
@@ -52,7 +69,7 @@ Choose **Start daily session** in Studio or **Daily session** from the extension
 3. Choose a unique passphrase of at least 12 characters, save the recovery key separately and choose **Enable encrypted sync**. If you already have a beta Drive file, the extension merges both copies before replacing the current file. Previous revisions may remain readable.
 4. Enable **Auto-sync** in extension settings if desired. On other devices, sign in with the same account and unlock the existing vault with either credential. **Lock sync** removes the local sync key and pauses transfers. Local words remain available. Use a separate browser profile for a different Google account.
 
-Standalone Studio can also start a new vault or unlock one. It sends encrypted wordbooks only. Migrate any existing readable Drive file from the extension first. Standalone sync runs while Studio is open, signed in and unlocked. Use **Sync now** to check for updates immediately. See [security and privacy boundaries](SECURITY.md) for limits and recovery.
+The development extension keeps Google credentials in session storage. Sign in again after a browser restart. Standalone Studio can also start a new vault or unlock one. It sends encrypted wordbooks only. Migrate any existing readable Drive file from the extension first. Standalone sync runs while Studio is open, signed in and unlocked. Use **Sync now** to check for updates immediately. See [security and privacy boundaries](SECURITY.md) for limits and recovery.
 
 ### Configure Google sign-in for standalone Studio
 
@@ -65,7 +82,7 @@ This is optional. Serving only `apps/web/dist` supports local work and file tran
 ## Development
 
 ```bash
-npm install
+npm ci
 
 # Run apps individually
 npm run dev:api          # Phase 4 API (set GLOSS_ALLOW_MEMORY_STORE=1 for local dev without Postgres)
@@ -75,7 +92,7 @@ npm run dev:web
 npm run start:api
 
 # Verify everything
-npm run typecheck        # core, api, extension, landing, web
+npm run typecheck        # core, api, extension, landing, web and E2E tests
 npm run lint
 npm test                 # api, extension, web, core
 
@@ -88,5 +105,20 @@ npm run build:web        # Static   -> apps/web/dist
 npm run check:security   # After Studio and both extension builds
 npm audit --audit-level=high
 ```
+
+### Browser and database tests
+
+Run these from the repository root. Use Node.js 24+ and build both extensions before their browser tests.
+
+```bash
+npx playwright install chromium
+npm run test:e2e         # Build Studio, serve on 127.0.0.1:4397 and run Playwright + axe
+npm run build:firefox    # Also builds the unpacked Chromium extension and bundled Studio
+npm run test:extension   # Load the Chromium build in a disposable browser profile
+npm run test:firefox     # Requires a recent Firefox executable named firefox on PATH
+npm run test:postgres    # Linux, non-root, PostgreSQL 15+ server tools and pg_config
+```
+
+The tests simulate provider responses. Chromium exercises page selection, popup controls, messaging, accessibility, account storage and shared progress. Firefox uses WebDriver BiDi and a temporary copy of the add-on to verify practice history, legacy Drive migration, automatic uploads and locking. The PostgreSQL suite creates a temporary socket-only cluster and runs the API under a restricted database role. It ignores `DATABASE_URL`. See the [release checklist](SECURITY.md#before-release) for live checks.
 
 See [CONTEXT.md](CONTEXT.md) for the complete product roadmap, API flow map, and security/encryption architecture.

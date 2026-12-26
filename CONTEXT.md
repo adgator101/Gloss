@@ -89,7 +89,7 @@ flowchart TD
 
 ### Extension audit from the shipped beta
 
-Items 1–3 are fixed in the development workspace. Typing practice, lexical enrichment and production API hosting remain in the later phases below.
+Items 1–4 are addressed in development. The extension opens typing practice in the bundled Studio. The Phase 4 service implements several of the lexical endpoints in item 5. Production hosting and client integration are pending.
 1. **Double history increment:** `background.ts` calls `saveSearchToHistory` on `fetch_word`, and `ToolBarUI.tsx` calls it a second time after receiving the response.
 2. **Unused option:** `preferredAccent` is defined on `FetchWordOptions` in `wordService.ts` but not forwarded by `background.ts` or used inside `fetchWordDetailed`.
 3. **Unused message type:** `context_lookup_word` is declared in `packages/core/src/wordType.ts` and handled in `background.ts`, with no caller.
@@ -129,7 +129,7 @@ Personal vocabulary data — **saved words, context sentences, source URLs/title
 ### 4.3 Transport, Headers, Validation & Backend Hardening
 - **Transport:** HTTPS/TLS 1.3 everywhere with HSTS (`max-age=31536000; includeSubDomains`).
 - **Security Headers:** Strict `Content-Security-Policy` (no unsafe inline scripts), `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: microphone=(self), camera=(), geolocation=()`.
-- **Database Isolation:** If/when adding Postgres (e.g., Supabase/Neon), enforce **Row-Level Security (RLS)** on every user-owned table so cross-tenant reads/writes are impossible even on application bugs.
+- **Database Isolation:** Enforce **Row-Level Security (RLS)** on every user-owned PostgreSQL table. Use separate migration and runtime roles and test tenant isolation with a restricted runtime role.
 - **Input/Output Safety:** Strict runtime schema validation (e.g., Zod) on all API payloads, imports, and sync envelopes. Zero `dangerouslySetInnerHTML`. Preserve CSV/TSV formula-injection neutralization (`packages/core/src/exportService.ts`). Strip/sanitize HTML from third-party dictionary sources.
 - **Abuse & Cost Protection:** Strict CORS allow-list (exact web origin + extension IDs), per-user rate limiting, strict audio upload byte/duration limits, and daily AI/speech quota caps.
 - **Supply Chain & Privacy:** Strict TypeScript, automated `npm audit` / lockfile integrity checks, **no third-party trackers/ads/analytics**, and strict adherence to Google API Services User Data Policy (Limited Use).
@@ -210,6 +210,7 @@ word-explainer/
 
 **Development status (unreleased)**
 
+- **Today** shows the next daily session, goal, streak, level, recent words and word of the day. **Wordbook** contains the searchable collection and file controls. **Progress** shows the week, milestones and missed words. The popup header and Study tab show the same progress. The illustrations and fonts ship locally.
 - The bundled Studio opens from the popup and shares captured words, edits and review statistics with the extension. Standalone Studio stores its own IndexedDB library. Both support search, tags, mastery filters, manual entry, context, notes, source links, file import and export.
 - Both clients support optional encrypted Drive sync with a local key, passphrase and recovery key. Migrate readable beta files in the extension. Standalone Studio uses a same-origin OAuth code + PKCE route and short-lived secure sessions. See [setup](README.md) and [security boundaries](SECURITY.md).
 - Automated tests exercise simulated Google responses. Live cross-client OAuth and Drive verification remains a release task. Remaining UI work includes decks, bulk actions, expanded lexical details, accent audio and passage import.
@@ -233,9 +234,11 @@ word-explainer/
 
 **Development status (unreleased)**
 
-- Studio has full-screen mixed sessions with 8–12 exercises, targeted typing rounds, a progress bar, automatic retries, a mastery summary and a history view. Both modes are accessible from the extension’s study tab.
+- Studio has full-screen mixed sessions with 8–12 exercises, focused typing and sentence builder rounds, keyboard flashcards, automatic retries, progress feedback and results. The popup offers daily and typing shortcuts. Sentence builder uses a 3–18 word context or example. When none is available, it offers to save a sentence for a chosen word.
+- **Progress rules.** One correct review earns 10 XP, including a successful retry, a correct popup quiz answer or a flashcard rated Hard, Good or Easy. Every 100 XP adds a level. All reviews count toward the daily goal (default 10, adjustable from 1 to 200). A lookup or review maintains the local calendar streak. Aggregate activity stores up to 14 active dates. Merges preserve the larger counters to avoid awarding XP again on restore.
+- With an empty library, starting a mode adds five starter words. Opening Studio alone does not write sample data.
 - The shared practice engine uses saved context, examples and a limited offline set of word families and collocations. It substitutes other drills when a suitable prompt is missing. SM-2 updates after each answer and avoids repeated interval increases within a session.
-- The most recent 100 sessions are encrypted locally and included in encrypted backups and encrypted Drive sync. [Practice history](SECURITY.md#practice-history) documents the key and storage boundaries.
+- The most recent 100 daily, typing and sentence builder sessions are encrypted locally and included in encrypted backups and encrypted Drive sync. [Practice history](SECURITY.md#practice-history) documents the key and storage boundaries.
 
 **Phase scope**
 - Build a focused, full-screen **Daily Session Engine** (5–10 minute bite-sized rounds of 8–12 mixed exercises, progress bar, weak-word re-queue, end-of-session mastery summary):
@@ -259,7 +262,8 @@ Skipped in favor of cloud-backed phoneme-level assessment in Phase 4 (`apps/api/
 ---
 
 ### Security Audit Fixes Applied (unreleased)
-- Extension `background.ts` now enforces `isExtensionPage(sender)` (`!sender.tab` + extension-origin URL check) on privileged actions (`open_popup_tab`, `settings_updated`, `auth_*`, `sync_*`, `cache_*`, `get_stats`). `sync_inspect` remains restricted to `studio/index.html`.
+- The extension validates the sender ID, exact page and top frame for privileged actions. Account and two-way sync actions work from the popup and bundled Studio. Only Studio can inspect the remote vault. The extension stores Google credentials in session storage and removes legacy persistent credentials on startup.
+- Context capture preferences apply at storage time to new bookmarks and history, including quick saves. See the [security review and fixes](SECURITY.md#security-review-and-fixes) for the findings, affected code and commits.
 - `packages/core/src/schema.ts` validates `sourceUrl`/`audioUrl` with `isSafeHttpUrl`, bounds string/array/SRS lengths (keeping long Unicode notes allowed), and enforces `correctReviews <= totalReviews`.
 - `apps/web/server/driveApi.ts` uses bounded LRU eviction for its in-memory rate limiter (no global 5,000-entry lockout), validates integer `content-length`, and returns `413` on oversized uploads.
 - Added strict CSP/HSTS/security headers in `apps/landing/vercel.json`, deleted stale `apps/landing/package-lock.json`, and expanded `scripts/check-security.mjs` to scan `apps/landing/{src,dist}`, `apps/web/{api,server}`, and `apps/api/src`.
@@ -269,12 +273,14 @@ Skipped in favor of cloud-backed phoneme-level assessment in Phase 4 (`apps/api/
 
 - **`apps/api` (`@gloss/api`)** added as a standalone Node/TypeScript service (zero client secret exposure):
   - **PostgreSQL 15+ schema with FORCE RLS** ([apps/api/sql/001_init.sql](apps/api/sql/001_init.sql)): `users`, `sessions`, `vaults`, `vault_records` (optimistic `version` locking, E2EE ciphertext rows), `dictionary_cache`, `usage_quotas`, and `rate_limits`.
-  - **`ApiStore` + `MemoryApiStore` + `PostgresApiStore`** (`apps/api/src/store.ts`) using per-transaction `set_config('app.current_user_id', $1, true)`.
+  - **PostgreSQL runtime.** `DATABASE_URL` connects through `pg`. Startup checks row security on all five user-owned tables. Transactions scope login to a verified Google subject, session resolution to a token hash, and account data to the resolved tenant. Memory storage is available for local development only.
   - **OAuth 2.0 PKCE + revocable DB sessions** (`/v1/auth/*`, SHA-256 hashed tokens, `__Host-` `HttpOnly` cookies or Bearer token for extension clients).
   - **E2EE vault header & delta sync API** (`/v1/vault`, `/v1/records`, `/v1/records/:recordId` returning `409 Conflict` on stale versions).
   - **Cached dictionary & lexical proxy** (`/v1/dictionary/:word`, `/v1/dictionary/:word/lexical` adding Datamuse `rel_syn`/`rel_ant`/`rel_rhy`/`ml=` and Wikimedia `User-Agent`).
-  - **AI sentence coach & phraseology enrichment** (`/v1/ai/evaluate-sentence`, `/v1/ai/enrich`) and **ephemeral Azure AI Speech pronunciation assessment** (`/v1/speech/assess`, 2 MiB / 30s cap, zero server audio persistence, daily quotas).
-- Remaining to go live: install `pg` when online and wire `PostgresApiStore` in `apps/api/src/index.ts`, deploy `apps/api`, connect `apps/web` & `apps/extension` UIs to `/v1/*`, and run live Google/OpenAI/Azure smoke tests.
+  - **AI sentence coach and phraseology enrichment** (`/v1/ai/evaluate-sentence`, `/v1/ai/enrich`) with private inputs excluded from the shared cache. **Azure AI Speech assessment** (`/v1/speech/assess`) accepts up to 30 seconds of canonical PCM16 mono 16 kHz WAV, verifies duration and charges daily quotas based on sample counts.
+- Production requires explicit HTTPS API and web origins. Login and cookie writes check the request origin. Direct peers share IP limits behind a reverse proxy.
+- [Local and CI checks](README.md#browser-and-database-tests) cover the API, a disposable PostgreSQL cluster with a restricted runtime account, standalone Studio, and the Chromium and Firefox extension builds. Provider responses are simulated.
+- Remaining release work includes deploying the service, connecting clients to `/v1/*`, adding informed opt-in and updated privacy disclosures, verifying provider retention settings and running live Google, model and speech checks. Standalone Studio still uses `/api/drive`. Extension lookups continue to go directly to dictionary services.
 
 **What we are planning to do:**
 - Deploy a thin, hardened serverless backend (e.g., Vercel Functions / Next.js API routes or Supabase Edge Functions):
