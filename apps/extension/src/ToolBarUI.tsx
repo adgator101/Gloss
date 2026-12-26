@@ -2342,7 +2342,7 @@ const ToolBarUI = () => {
                     Save context sentence
                   </div>
                   <div style={{ fontSize: 11, color: tokens.textMuted }}>
-                    Capture surrounding text when bookmarking
+                    Save page links and titles with lookups, plus sentences with bookmarks
                   </div>
                 </div>
                 <ToggleSwitch

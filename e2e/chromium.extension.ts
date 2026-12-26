@@ -4,17 +4,21 @@ import type { SavedWord } from '@gloss/core';
 import { chromium, expect } from '@playwright/test';
 import { accessibilityIssues } from './accessibility.ts';
 
+function extensionContext() {
+  const extension = resolve('apps/extension/dist');
+  return chromium.launchPersistentContext('', {
+    channel: 'chromium',
+    headless: true,
+    chromiumSandbox: !process.env.CI,
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+  });
+}
+
 test(
   'Chromium MV3 shares progress with Studio and keeps sign-in in session storage',
   { timeout: 45_000 },
   async () => {
-    const extension = resolve('apps/extension/dist');
-    const context = await chromium.launchPersistentContext('', {
-      channel: 'chromium',
-      headless: true,
-      chromiumSandbox: !process.env.CI,
-      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-    });
+    const context = await extensionContext();
     try {
       context.setDefaultTimeout(6_000);
       const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
@@ -191,6 +195,105 @@ test(
       await studio.getByRole('button', { name: 'Drive sync' }).click();
       await expect(studio.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
       expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+test(
+  'a selected word travels from a page to Studio, and private captures omit context',
+  { timeout: 30_000 },
+  async () => {
+    const context = await extensionContext();
+    try {
+      context.setDefaultTimeout(6_000);
+      const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+      const origin = 'chrome-extension://' + new URL(worker.url()).host;
+      // Use the production content script, messaging, normalizer and storage.
+      // Substitute only a local document and a deterministic dictionary response.
+      await context.route('https://reader.example/**', (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>Evening notes</title>
+      <p style="margin: 120px;font-size:24px">A <span>crescent</span> moon rose.</p>
+      <p style="margin: 120px;font-size:24px">It cast a <span>sliver</span> of light.</p>`,
+        }),
+      );
+      await worker.evaluate(() => {
+        globalThis.fetch = async (input) => {
+          const url = String(input);
+          if (
+            !/^https:\/\/api\.dictionaryapi\.dev\/api\/v2\/entries\/en\/(crescent|sliver)$/.test(
+              url,
+            )
+          ) {
+            throw new Error('Only the selected word should reach the dictionary');
+          }
+          const word = url.split('/').at(-1);
+          return Response.json([
+            {
+              word,
+              meanings: [
+                {
+                  partOfSpeech: 'noun',
+                  definitions: [
+                    { definition: word === 'crescent' ? 'A curved shape.' : 'A thin slice.' },
+                  ],
+                },
+              ],
+            },
+          ]);
+        };
+      });
+      const reader = await context.newPage();
+      const popup = await context.newPage();
+      const studio = await context.newPage();
+      await popup.goto(origin + '/index.html');
+      await studio.goto(origin + '/studio/index.html');
+      await reader.goto('https://reader.example/chapter');
+      await reader.locator('#gloss-extension-host').waitFor({ state: 'attached' });
+      async function saveSelection(word: string) {
+        await reader.bringToFront();
+        await reader.getByText(word, { exact: true }).dblclick();
+        await reader.getByRole('button', { name: 'Explain selected text with Gloss' }).click();
+        await reader.getByRole('button', { name: 'Save to Wordbook' }).click();
+        await expect(reader.getByRole('button', { name: 'Remove from Wordbook' })).toBeVisible();
+        await reader.getByRole('button', { name: 'Close', exact: true }).click();
+        await expect(studio.getByText(word, { exact: true })).toBeVisible();
+      }
+      await saveSelection('crescent');
+      await studio.bringToFront();
+      await studio.getByText('crescent', { exact: true }).click();
+      await expect(studio.getByLabel('Context sentence')).toHaveValue('A crescent moon rose.');
+      await expect(studio.getByRole('link', { name: 'Evening notes' })).toHaveAttribute(
+        'href',
+        'https://reader.example/chapter',
+      );
+      await studio.getByRole('button', { name: 'Close', exact: true }).click();
+      await popup.bringToFront();
+      await popup.getByRole('tab', { name: 'Settings' }).click();
+      const capture = popup.getByRole('switch', { name: 'Save context sentence' });
+      await capture.click();
+      await expect(capture).toHaveAttribute('aria-checked', 'false');
+      await saveSelection('sliver');
+      const storage = await worker.evaluate(() =>
+        chrome.storage.local.get(['savedWords', 'glossLearningStats', 'glossHistoryEntries']),
+      );
+      expect(storage.glossLearningStats).toMatchObject({
+        totalLookups: 2,
+        streakDays: 1,
+        totalReviews: 0,
+      });
+      for (const list of [storage.savedWords, storage.glossHistoryEntries]) {
+        const records = list as SavedWord[];
+        expect(records).toHaveLength(2);
+        const privateWord = records.find((item) => item.word === 'sliver');
+        expect(privateWord).toBeDefined();
+        for (const key of ['sourceTitle', 'sourceUrl', 'contextSentence'])
+          expect(privateWord).not.toHaveProperty(key);
+        expect(records.find((item) => item.word === 'crescent')?.sourceTitle).toBe('Evening notes');
+      }
     } finally {
       await context.close();
     }

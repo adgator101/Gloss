@@ -2,6 +2,7 @@ import {
   buildLookupCandidates,
   entryToSavedWord,
   getPhoneticText,
+  isSafeHttpUrl,
   MAX_WORD_LENGTH,
   normalizeAudioUrl,
   preferAccent,
@@ -614,6 +615,31 @@ const getSearchHistory = async (): Promise<string[]> => {
   }
 };
 
+// The popup, right-click menu and content scripts can hold different snapshots
+// of the preference. Check it at the write boundary, including on a re-save.
+async function captureContext(
+  meta?: Pick<SaveWordMeta, 'sourceUrl' | 'sourceTitle' | 'contextSentence'>,
+) {
+  try {
+    const result = await chrome.storage.local.get(SETTINGS_KEY);
+    const settings = result[SETTINGS_KEY] as Partial<ExtensionSettings> | undefined;
+    if (settings?.saveContextSentence === false) return null;
+  } catch {
+    return null;
+  }
+  const url = meta?.sourceUrl;
+  let sourceUrl: string | undefined;
+  if (url && url.length <= 2048 && isSafeHttpUrl(url)) {
+    const parsed = new URL(url);
+    if (!parsed.username && !parsed.password) sourceUrl = url;
+  }
+  return {
+    sourceUrl,
+    sourceTitle: meta?.sourceTitle?.slice(0, 500),
+    contextSentence: meta?.contextSentence?.slice(0, 16_000),
+  };
+}
+
 const saveSearchToHistory = async (rawWord: string, meta?: HistoryMeta): Promise<string[]> => {
   const cleaned = sanitizeWord(rawWord);
   if (!cleaned || !canUseStorage()) return getSearchHistory();
@@ -622,6 +648,9 @@ const saveSearchToHistory = async (rawWord: string, meta?: HistoryMeta): Promise
     const lowerKey = cleaned.toLowerCase();
     const existingEntries = await getLookupHistoryEntries();
     const previous = existingEntries.find((item) => item.word.toLowerCase() === lowerKey);
+    const context = await captureContext(meta);
+    const sourceUrl = context?.sourceUrl ?? previous?.sourceUrl;
+    const sourceTitle = context?.sourceTitle ?? previous?.sourceTitle;
     const now = Date.now();
 
     // Preserve proper casing: prefer incoming casing if it has uppercase letters, else previous.
@@ -632,12 +661,8 @@ const saveSearchToHistory = async (rawWord: string, meta?: HistoryMeta): Promise
       word: displayWord,
       lookedUpAt: now,
       count: (previous?.count ?? 0) + 1,
-      ...((meta?.sourceUrl ?? previous?.sourceUrl)
-        ? { sourceUrl: meta?.sourceUrl ?? previous?.sourceUrl }
-        : {}),
-      ...((meta?.sourceTitle ?? previous?.sourceTitle)
-        ? { sourceTitle: meta?.sourceTitle ?? previous?.sourceTitle }
-        : {}),
+      ...(sourceUrl ? { sourceUrl } : {}),
+      ...(sourceTitle ? { sourceTitle } : {}),
       ...((meta?.partOfSpeech ?? previous?.partOfSpeech)
         ? { partOfSpeech: meta?.partOfSpeech ?? previous?.partOfSpeech }
         : {}),
@@ -855,7 +880,13 @@ const toggleSavedWord = async (
       );
     } else {
       saved = true;
-      const newItem = entryToSavedWord(entry, meta);
+      const context = await captureContext(meta);
+      const newItem = entryToSavedWord(entry, {
+        ...meta,
+        sourceUrl: context?.sourceUrl,
+        sourceTitle: context?.sourceTitle,
+        contextSentence: context?.contextSentence,
+      });
       if (existingIdx >= 0) {
         // Re-save over a previous tombstone, clearing deletedAt.
         const prev = raw[existingIdx];
@@ -866,6 +897,11 @@ const toggleSavedWord = async (
           updatedAt: now,
         };
         delete revived.deletedAt;
+        if (!context) {
+          delete revived.contextSentence;
+          delete revived.sourceTitle;
+          delete revived.sourceUrl;
+        }
         nextRaw = [revived, ...raw.filter((_, idx) => idx !== existingIdx)];
       } else {
         nextRaw = [newItem, ...raw];

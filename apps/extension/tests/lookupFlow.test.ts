@@ -117,3 +117,59 @@ it('records one lookup per request, including after a popup restarts, without ca
   assert.equal(restored.deletedAt, undefined);
   assert.ok(restored.updatedAt! > deletedAt);
 });
+
+it('respects the context preference on bookmarks, right-click saves, history and re-saves', async (t) => {
+  const { wordService } = await import('../src/services/wordService.ts');
+  const stored: Record<string, unknown> = { settings: { saveContextSentence: false } };
+  let settingsUnavailable = false;
+  Object.assign(globalThis, {
+    chrome: {
+      runtime: { id: 'test' },
+      storage: {
+        local: {
+          async get(key: string) {
+            if (settingsUnavailable && key === 'settings') throw new Error('Unavailable');
+            return structuredClone(stored);
+          },
+          async set(patch: Record<string, unknown>) {
+            Object.assign(stored, structuredClone(patch));
+          },
+        },
+      },
+    },
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, 'chrome'));
+  const entry = { word: 'crescent', phonetics: [], meanings: [] };
+  const meta = {
+    sourceTitle: 'Reading list',
+    sourceUrl: 'https://example.org/reading',
+    contextSentence: 'A crescent moon rose.',
+  };
+  // A stale tab or context menu may still supply metadata.
+  await wordService.toggleSavedWord(entry, meta);
+  await wordService.saveSearchToHistory(entry.word, meta);
+  for (const item of [
+    ...(await wordService.getSavedWords()),
+    ...(await wordService.getLookupHistoryEntries()),
+  ]) {
+    assert.ok(!('sourceTitle' in item));
+    assert.ok(!('sourceUrl' in item));
+    assert.ok(!('contextSentence' in item));
+  }
+  await wordService.toggleSavedWord(entry);
+  stored.settings = { saveContextSentence: true };
+  const saved = await wordService.toggleSavedWord(entry, meta);
+  assert.equal(saved.list[0].contextSentence, meta.contextSentence);
+  assert.equal(saved.list[0].sourceTitle, meta.sourceTitle);
+  await wordService.toggleSavedWord(entry);
+  settingsUnavailable = true;
+  const revived = await wordService.toggleSavedWord(entry, meta);
+  assert.equal(revived.list[0].sourceTitle, undefined);
+  assert.equal(revived.list[0].contextSentence, undefined);
+  assert.equal(revived.list[0].sourceUrl, undefined);
+  settingsUnavailable = false;
+  await wordService.saveSearchToHistory('private', {
+    sourceUrl: 'https://name:fixture@example.org/',
+  });
+  assert.equal((await wordService.getLookupHistoryEntries())[0].sourceUrl, undefined);
+});
