@@ -1,7 +1,15 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type FormEvent } from 'react';
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type KeyboardEvent,
+  type FormEvent,
+} from 'react';
 import { ArrowUpRight, Trash2, X } from 'lucide-react';
 import {
   formatInterval,
+  XP_PER_CORRECT,
   isSafeHttpUrl,
   reviewWordSRS,
   sanitizeWord,
@@ -9,13 +17,17 @@ import {
   type SavedWord,
 } from '@gloss/core';
 
+import { Bolt, CardsArt, Medal } from './Artwork.tsx';
+
 export function Modal({
   title,
+  onKeyDown,
   onClose,
   children,
   busy = false,
 }: {
   title: string;
+  onKeyDown?: (event: KeyboardEvent<HTMLDialogElement>) => void;
   onClose: () => void;
   children: ReactNode;
   busy?: boolean;
@@ -29,6 +41,7 @@ export function Modal({
   return (
     <dialog
       className="studio-modal"
+      onKeyDown={onKeyDown}
       aria-label={title}
       ref={ref}
       onCancel={(e) => {
@@ -172,69 +185,135 @@ export function WordEditor({
 
 export function Review({
   queue,
+  now,
   onRate,
   ...props
 }: SaveProps & {
   queue: SavedWord[];
+  now: number;
   onRate: (word: SavedWord, rating: SRSRating) => Promise<boolean>;
 }) {
   const [index, setIndex] = useState(0);
   const [show, setShow] = useState(false);
+  const [earned, setEarned] = useState(0);
+  const reveal = useRef<HTMLButtonElement>(null);
+  const meaning = useRef<HTMLDivElement>(null);
+  const saving = useRef(false);
   const item = queue[index];
+  const ratings = ['again', 'hard', 'good', 'easy'] as const;
+  useLayoutEffect(() => {
+    (show ? meaning.current : reveal.current)?.focus({ preventScroll: true });
+  }, [show, index]);
+
   async function rate(rating: SRSRating) {
-    if (await onRate(item, rating)) {
-      setShow(false);
-      setIndex(index + 1);
+    if (!item || saving.current || props.busy) return;
+    saving.current = true;
+    try {
+      if (await onRate(item, rating)) {
+        if (rating !== 'again') setEarned((value) => value + XP_PER_CORRECT);
+        setShow(false);
+        setIndex(index + 1);
+      }
+    } finally {
+      saving.current = false;
     }
   }
+
+  function shortcut(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.altKey || event.metaKey || event.ctrlKey || event.repeat || props.busy || !item)
+      return;
+    if (event.key === ' ' && !show) {
+      event.preventDefault();
+      setShow(true);
+    }
+    const rating = ratings[Number(event.key) - 1];
+    if (show && rating) {
+      event.preventDefault();
+      void rate(rating);
+    }
+  }
+
   return (
-    <Modal title="Daily review" {...props}>
+    <Modal title="Flashcards" {...props} onKeyDown={shortcut}>
       <div className="review">
         {item ? (
           <>
-            <p>
-              {index + 1} of {queue.length} words
-            </p>
-            <h3>{item.word}</h3>
-            <p>{[item.phonetic, item.partOfSpeech].filter(Boolean).join(' · ')}</p>
+            <div className="review-count">
+              <p>
+                {index + 1} of {queue.length} words
+              </p>
+              <strong className="session-xp" key={earned}>
+                <Bolt />
+                {earned} XP
+              </strong>
+            </div>
+            <progress aria-label="Flashcards reviewed" max={queue.length} value={index} />
+            <div className="flash-face" key={index}>
+              <CardsArt />
+              <h3>{item.word}</h3>
+              <p>{[item.phonetic, item.partOfSpeech].filter(Boolean).join(' · ')}</p>
+              {show && (
+                <div ref={meaning} className="flash-meaning" tabIndex={-1}>
+                  <strong>{item.definition}</strong>
+                  {(item.contextSentence || item.example) && (
+                    <blockquote>{item.contextSentence || item.example}</blockquote>
+                  )}
+                </div>
+              )}
+            </div>
+            {props.error && <p role="alert">{props.error}</p>}
             {show ? (
               <>
-                <strong>{item.definition}</strong>
-                {(item.contextSentence || item.example) && (
-                  <blockquote>{item.contextSentence || item.example}</blockquote>
-                )}
-                {props.error && <p role="alert">{props.error}</p>}
+                <p>How well did you remember it?</p>
                 <div className="ratings">
-                  {(['again', 'hard', 'good', 'easy'] as const).map((rating) => (
+                  {ratings.map((rating, i) => (
                     <button
                       className="btn"
                       disabled={props.busy}
                       key={rating}
                       onClick={() => void rate(rating)}
+                      aria-keyshortcuts={String(i + 1)}
                     >
                       {rating}
-                      <small>{formatInterval(reviewWordSRS(item.srs, rating).interval)}</small>
+                      <small>
+                        {item.srs && item.srs.dueAt > now && rating !== 'again'
+                          ? 'On time'
+                          : formatInterval(reviewWordSRS(item.srs, rating).interval)}
+                      </small>
                     </button>
                   ))}
                 </div>
+                <small className="shortcut-hint">Press 1–4 to rate this card</small>
               </>
             ) : (
-              <button className="btn primary" onClick={() => setShow(true)}>
-                Reveal meaning
-              </button>
+              <>
+                <button
+                  ref={reveal}
+                  className="btn primary"
+                  aria-keyshortcuts="Space"
+                  onClick={() => setShow(true)}
+                >
+                  Reveal meaning
+                </button>
+                <small className="shortcut-hint">Press Space to reveal</small>
+              </>
             )}
           </>
         ) : (
-          <>
+          <div className="review-complete">
+            <Medal />
             <h3>Session complete</h3>
+            <strong className="session-xp">
+              <Bolt />+{earned} XP
+            </strong>
             <p>
               You reviewed {index} {index === 1 ? 'word' : 'words'}. Your next reviews are
               scheduled.
             </p>
-            <button className="btn primary" onClick={props.onClose}>
-              Back to collection
+            <button className="btn primary" ref={reveal} onClick={props.onClose}>
+              Done
             </button>
-          </>
+          </div>
         )}
       </div>
     </Modal>

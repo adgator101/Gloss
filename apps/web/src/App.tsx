@@ -462,6 +462,7 @@ export default function App() {
           <Practice
             key={panel.practice.session.id}
             initial={panel.practice}
+            progress={progress}
             words={words}
             startError={error}
             onClose={modal.onClose}
@@ -484,6 +485,7 @@ export default function App() {
           <Review
             {...modal}
             queue={panel.queue}
+            now={now}
             onRate={(item, rating) =>
               run(async () => {
                 const updatedAt = Date.now();

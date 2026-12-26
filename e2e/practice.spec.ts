@@ -151,3 +151,59 @@ test('sentence builder uses a real saved sentence including repeated tokens', as
   await click(page, 'History');
   await expect(page.getByRole('dialog')).toContainText('Sentence builder');
 });
+
+test('a perfect session and the two remaining reviews unlock the next level exactly once', async ({
+  page,
+}) => {
+  await openStudio(page);
+  await click(page, 'Start daily session');
+  const plan = startPractice(samples).questions;
+  for (const [i, question] of plan.entries()) {
+    await answer(page, question);
+    await expect(page.getByRole('dialog').getByRole('status')).toContainText('+10 XP');
+    if (i >= 1) await expect(page.getByRole('status')).toContainText(i + 1 + ' in a row');
+    await click(page, i === plan.length - 1 ? 'See results' : 'Continue');
+  }
+  await expect(page.getByRole('dialog')).toContainText('2 more reviews');
+  await expect(page.locator('.xp-total')).toContainText('+80');
+  await click(page, 'Finish daily goal');
+  for (let i = 0; i < 2; i++) {
+    const prompt = await page.locator('.drill-prompt p').innerText();
+    const word = samples.find((item) => item.definition === prompt)!;
+    await page.getByLabel('Your answer').fill(word.word);
+    await click(page, 'Check answer');
+    await click(page, i === 1 ? 'See results' : 'Continue');
+  }
+  await expect(page.getByText('Level 2 unlocked!')).toBeVisible();
+  await click(page, 'Done');
+  await expect(page.getByRole('banner').getByText('100 XP', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Level 2' })).toBeVisible();
+  await navigate(page, 'Progress');
+  await expect(page.getByText('2 of 4 earned')).toBeVisible();
+  await expect(page.getByText('10 reviews since Monday')).toBeVisible();
+});
+
+test('flashcards are fully keyboard operable and distinguish missed and recalled cards', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await openStudio(page);
+  await click(page, 'Flashcards');
+  const dialog = page.getByRole('dialog');
+  for (let i = 0; i < 5; i++) {
+    await expect(dialog).toContainText(i + 1 + ' of 5');
+    await page.keyboard.press('Space');
+    await expect(dialog).toContainText('How well did you remember it?');
+    await fits(page);
+    await page.keyboard.press(i === 0 ? '1' : '3');
+  }
+  await expect(dialog).toContainText('Session complete');
+  await expect(dialog).toContainText('+40 XP');
+  await click(page, 'Done');
+  await expect(page.getByText('40 XP', { exact: true })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
+    'aria-valuenow',
+    '5',
+  );
+});
