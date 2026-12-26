@@ -1,0 +1,25 @@
+{
+  "name": "@gloss/core",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./wordType": "./src/wordType.ts",
+    "./srsService": "./src/srsService.ts",
+    "./exportService": "./src/exportService.ts",
+    "./dictionary": "./src/dictionary.ts",
+    "./dictionarySources": "./src/dictionarySources.ts",
+    "./syncMerge": "./src/syncMerge.ts",
+    "./schema": "./src/schema.ts",
+    "./drive": "./src/drive.ts",
+    "./vault": "./src/vault.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"tests/**/*.test.ts\""
+  },
+  "dependencies": {
+    "zod": "^4.4.3"
+  }
+}

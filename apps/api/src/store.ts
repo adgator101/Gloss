@@ -1,0 +1,712 @@
+import { randomUUID } from 'node:crypto';
+import type { DictionaryResponse } from '@gloss/core/wordType';
+
+export type RecordType = 'word' | 'practice' | 'stats' | 'deck' | 'settings';
+
+export interface UserRow {
+  id: string;
+  googleSub: string;
+  email: string;
+}
+
+export interface SessionRow {
+  id: string;
+  userId: string;
+  tokenHash: Uint8Array;
+  expiresAt: number;
+  revokedAt: number | null;
+}
+
+export interface VaultHeaderRow {
+  userId: string;
+  schemaVersion: 1;
+  cipher: 'AES-256-GCM';
+  kdfParams: { name: string; iterations: number; salt: string };
+  passphraseWrap: { iv: string; ciphertext: string };
+  recoveryWrap: { iv: string; ciphertext: string };
+  updatedAt: number;
+}
+
+export interface VaultRecordRow {
+  userId: string;
+  recordId: string;
+  recordType: RecordType;
+  version: number;
+  iv: string;
+  ciphertext: string;
+  deleted: boolean;
+  updatedAtMs: number;
+}
+
+export interface LexicalData {
+  word: string;
+  synonyms: string[];
+  antonyms: string[];
+  rhymes: string[];
+  relatedConcepts: string[];
+}
+
+export interface PhraseologyEnrichment {
+  word: string;
+  cefrLevel: string;
+  register: string;
+  collocations: string[];
+  idioms: string[];
+  wordFamily: string[];
+  speakingPrompt: string;
+}
+
+export interface DictionaryCacheRow {
+  wordKey: string;
+  source: 'free-dictionary' | 'wiktionary' | 'datamuse' | 'not-found';
+  entryJson: DictionaryResponse;
+  lexicalJson: LexicalData | null;
+  enrichmentJson: PhraseologyEnrichment | null;
+  expiresAt: number;
+}
+
+export interface PutRecordResult {
+  ok: boolean;
+  record: VaultRecordRow;
+}
+
+export interface ApiStore {
+  upsertGoogleUser(googleSub: string, email: string): Promise<UserRow>;
+  getUserById(userId: string): Promise<UserRow | null>;
+  createSession(userId: string, tokenHash: Uint8Array, expiresAt: number): Promise<SessionRow>;
+  getActiveSessionByHash(tokenHash: Uint8Array, now?: number): Promise<{ session: SessionRow; user: UserRow } | null>;
+  revokeSessionByHash(tokenHash: Uint8Array, now?: number): Promise<void>;
+  getVault(userId: string): Promise<VaultHeaderRow | null>;
+  putVault(vault: VaultHeaderRow): Promise<VaultHeaderRow>;
+  listRecords(userId: string, opts?: { sinceMs?: number; recordType?: RecordType }): Promise<VaultRecordRow[]>;
+  putRecord(
+    userId: string,
+    input: {
+      recordId: string;
+      recordType: RecordType;
+      expectedVersion: number;
+      iv: string;
+      ciphertext: string;
+      deleted: boolean;
+      updatedAtMs: number;
+    },
+  ): Promise<PutRecordResult>;
+  getDictionaryCache(wordKey: string, now?: number): Promise<DictionaryCacheRow | null>;
+  putDictionaryCache(row: DictionaryCacheRow): Promise<void>;
+  patchDictionaryLexical(wordKey: string, lexical: LexicalData): Promise<void>;
+  patchDictionaryEnrichment(wordKey: string, enrichment: PhraseologyEnrichment): Promise<void>;
+  consumeAiQuota(userId: string, day: string, limit: number): Promise<{ allowed: boolean; used: number }>;
+  consumeSpeechQuota(
+    userId: string,
+    day: string,
+    seconds: number,
+    limit: number,
+  ): Promise<{ allowed: boolean; used: number }>;
+  consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now?: number): Promise<{ allowed: boolean; remaining: number; resetAt: number }>;
+}
+
+const MAX_RATE_BUCKETS = 10_000;
+
+export class MemoryApiStore implements ApiStore {
+  private usersBySub = new Map<string, UserRow>();
+  private usersById = new Map<string, UserRow>();
+  private sessions = new Map<string, SessionRow>();
+  private vaults = new Map<string, VaultHeaderRow>();
+  private records = new Map<string, VaultRecordRow>();
+  private dictionary = new Map<string, DictionaryCacheRow>();
+  private quotas = new Map<string, { aiChecks: number; speechSeconds: number }>();
+  private rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+  private hashKey(bytes: Uint8Array): string {
+    return Buffer.from(bytes).toString('base64url');
+  }
+
+  private recordKey(userId: string, recordId: string): string {
+    return `${userId}:${recordId}`;
+  }
+
+  async upsertGoogleUser(googleSub: string, email: string): Promise<UserRow> {
+    const existing = this.usersBySub.get(googleSub);
+    if (existing) {
+      const updated = { ...existing, email };
+      this.usersBySub.set(googleSub, updated);
+      this.usersById.set(existing.id, updated);
+      return updated;
+    }
+    const created: UserRow = { id: randomUUID(), googleSub, email };
+    this.usersBySub.set(googleSub, created);
+    this.usersById.set(created.id, created);
+    return created;
+  }
+
+  async getUserById(userId: string): Promise<UserRow | null> {
+    return this.usersById.get(userId) ?? null;
+  }
+
+  async createSession(userId: string, tokenHash: Uint8Array, expiresAt: number): Promise<SessionRow> {
+    const row: SessionRow = {
+      id: randomUUID(),
+      userId,
+      tokenHash: new Uint8Array(tokenHash),
+      expiresAt,
+      revokedAt: null,
+    };
+    this.sessions.set(this.hashKey(tokenHash), row);
+    return row;
+  }
+
+  async getActiveSessionByHash(tokenHash: Uint8Array, now = Date.now()) {
+    const session = this.sessions.get(this.hashKey(tokenHash));
+    if (!session || session.revokedAt !== null || session.expiresAt <= now) return null;
+    const user = this.usersById.get(session.userId);
+    if (!user) return null;
+    return { session, user };
+  }
+
+  async revokeSessionByHash(tokenHash: Uint8Array, now = Date.now()): Promise<void> {
+    const key = this.hashKey(tokenHash);
+    const session = this.sessions.get(key);
+    if (session && session.revokedAt === null) {
+      this.sessions.set(key, { ...session, revokedAt: now });
+    }
+  }
+
+  async getVault(userId: string): Promise<VaultHeaderRow | null> {
+    return this.vaults.get(userId) ?? null;
+  }
+
+  async putVault(vault: VaultHeaderRow): Promise<VaultHeaderRow> {
+    this.vaults.set(vault.userId, { ...vault });
+    return { ...vault };
+  }
+
+  async listRecords(
+    userId: string,
+    opts?: { sinceMs?: number; recordType?: RecordType },
+  ): Promise<VaultRecordRow[]> {
+    const out: VaultRecordRow[] = [];
+    for (const row of this.records.values()) {
+      if (row.userId !== userId) continue;
+      if (opts?.recordType && row.recordType !== opts.recordType) continue;
+      if (opts?.sinceMs !== undefined && row.updatedAtMs < opts.sinceMs) continue;
+      out.push({ ...row });
+    }
+    return out.sort((a, b) => b.updatedAtMs - a.updatedAtMs || a.recordId.localeCompare(b.recordId));
+  }
+
+  async putRecord(
+    userId: string,
+    input: {
+      recordId: string;
+      recordType: RecordType;
+      expectedVersion: number;
+      iv: string;
+      ciphertext: string;
+      deleted: boolean;
+      updatedAtMs: number;
+    },
+  ): Promise<PutRecordResult> {
+    const key = this.recordKey(userId, input.recordId);
+    const existing = this.records.get(key);
+    const currentVersion = existing?.version ?? 0;
+    if (currentVersion !== input.expectedVersion) {
+      return {
+        ok: false,
+        record: existing ?? {
+          userId,
+          recordId: input.recordId,
+          recordType: input.recordType,
+          version: 0,
+          iv: '',
+          ciphertext: '',
+          deleted: false,
+          updatedAtMs: 0,
+        },
+      };
+    }
+    const next: VaultRecordRow = {
+      userId,
+      recordId: input.recordId,
+      recordType: input.recordType,
+      version: currentVersion + 1,
+      iv: input.iv,
+      ciphertext: input.ciphertext,
+      deleted: input.deleted,
+      updatedAtMs: input.updatedAtMs,
+    };
+    this.records.set(key, next);
+    return { ok: true, record: { ...next } };
+  }
+
+  async getDictionaryCache(wordKey: string, now = Date.now()): Promise<DictionaryCacheRow | null> {
+    const row = this.dictionary.get(wordKey);
+    if (!row || row.expiresAt <= now) {
+      if (row) this.dictionary.delete(wordKey);
+      return null;
+    }
+    return row;
+  }
+
+  async putDictionaryCache(row: DictionaryCacheRow): Promise<void> {
+    this.dictionary.set(row.wordKey, row);
+  }
+
+  async patchDictionaryLexical(wordKey: string, lexical: LexicalData): Promise<void> {
+    const row = this.dictionary.get(wordKey);
+    if (row) this.dictionary.set(wordKey, { ...row, lexicalJson: lexical });
+  }
+
+  async patchDictionaryEnrichment(wordKey: string, enrichment: PhraseologyEnrichment): Promise<void> {
+    const row = this.dictionary.get(wordKey);
+    if (row) this.dictionary.set(wordKey, { ...row, enrichmentJson: enrichment });
+  }
+
+  async consumeAiQuota(userId: string, day: string, limit: number) {
+    const key = `${userId}:${day}`;
+    const current = this.quotas.get(key) ?? { aiChecks: 0, speechSeconds: 0 };
+    if (current.aiChecks >= limit) return { allowed: false, used: current.aiChecks };
+    current.aiChecks += 1;
+    this.quotas.set(key, current);
+    return { allowed: true, used: current.aiChecks };
+  }
+
+  async consumeSpeechQuota(userId: string, day: string, seconds: number, limit: number) {
+    const key = `${userId}:${day}`;
+    const current = this.quotas.get(key) ?? { aiChecks: 0, speechSeconds: 0 };
+    if (current.speechSeconds + seconds > limit) return { allowed: false, used: current.speechSeconds };
+    current.speechSeconds += seconds;
+    this.quotas.set(key, current);
+    return { allowed: true, used: current.speechSeconds };
+  }
+
+  async consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now = Date.now()) {
+    const current = this.rateBuckets.get(bucketKey);
+    if (current && current.resetAt > now) {
+      if (current.count >= limit) {
+        return { allowed: false, remaining: 0, resetAt: current.resetAt };
+      }
+      current.count += 1;
+      this.rateBuckets.delete(bucketKey);
+      this.rateBuckets.set(bucketKey, current);
+      return { allowed: true, remaining: limit - current.count, resetAt: current.resetAt };
+    }
+    for (const [k, v] of this.rateBuckets) if (v.resetAt <= now) this.rateBuckets.delete(k);
+    while (this.rateBuckets.size >= MAX_RATE_BUCKETS) {
+      const oldest = this.rateBuckets.keys().next().value;
+      if (oldest === undefined) break;
+      this.rateBuckets.delete(oldest);
+    }
+    const resetAt = now + windowMs;
+    this.rateBuckets.set(bucketKey, { count: 1, resetAt });
+    return { allowed: true, remaining: limit - 1, resetAt };
+  }
+}
+
+export interface SqlClient {
+  query<Row extends Record<string, unknown> = Record<string, unknown>>(
+    text: string,
+    values?: unknown[],
+  ): Promise<{ rows: Row[]; rowCount: number | null }>;
+}
+
+export interface SqlPool {
+  query<Row extends Record<string, unknown> = Record<string, unknown>>(
+    text: string,
+    values?: unknown[],
+  ): Promise<{ rows: Row[]; rowCount: number | null }>;
+  connect(): Promise<SqlClient & { release(): void }>;
+}
+
+/**
+ * Production Postgres adapter compatible with `pg.Pool` (or Neon / Supabase pools).
+ * Sets `app.current_user_id` inside every user-scoped transaction so PostgreSQL
+ * FORCE ROW LEVEL SECURITY enforces tenant isolation at the database layer.
+ */
+export class PostgresApiStore implements ApiStore {
+  private readonly pool: SqlPool;
+
+  constructor(pool: SqlPool) {
+    this.pool = pool;
+  }
+
+  private async withTenant<T>(userId: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.current_user_id', $1, true)", [userId]);
+      const result = await fn(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async upsertGoogleUser(googleSub: string, email: string): Promise<UserRow> {
+    const res = await this.pool.query<{ id: string; google_sub: string; email: string }>(
+      `INSERT INTO users (google_sub, email)
+       VALUES ($1, $2)
+       ON CONFLICT (google_sub) DO UPDATE SET email = EXCLUDED.email, updated_at = NOW()
+       RETURNING id, google_sub, email`,
+      [googleSub, email],
+    );
+    const r = res.rows[0];
+    return { id: r.id, googleSub: r.google_sub, email: r.email };
+  }
+
+  async getUserById(userId: string): Promise<UserRow | null> {
+    return this.withTenant(userId, async (client) => {
+      const res = await client.query<{ id: string; google_sub: string; email: string }>(
+        'SELECT id, google_sub, email FROM users WHERE id = $1',
+        [userId],
+      );
+      const r = res.rows[0];
+      return r ? { id: r.id, googleSub: r.google_sub, email: r.email } : null;
+    });
+  }
+
+  async createSession(userId: string, tokenHash: Uint8Array, expiresAt: number): Promise<SessionRow> {
+    return this.withTenant(userId, async (client) => {
+      const res = await client.query<{ id: string }>(
+        `INSERT INTO sessions (user_id, token_hash, expires_at)
+         VALUES ($1, $2, to_timestamp($3 / 1000.0))
+         RETURNING id`,
+        [userId, Buffer.from(tokenHash), expiresAt],
+      );
+      return { id: res.rows[0].id, userId, tokenHash, expiresAt, revokedAt: null };
+    });
+  }
+
+  async getActiveSessionByHash(tokenHash: Uint8Array, now = Date.now()) {
+    // Runs using the API service lookup query before user_id is known.
+    const res = await this.pool.query<{
+      id: string;
+      user_id: string;
+      expires_at: string;
+      revoked_at: string | null;
+      google_sub: string;
+      email: string;
+    }>(
+      `SELECT s.id, s.user_id, s.expires_at, s.revoked_at, u.google_sub, u.email
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > to_timestamp($2 / 1000.0)`,
+      [Buffer.from(tokenHash), now],
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      session: {
+        id: r.id,
+        userId: r.user_id,
+        tokenHash,
+        expiresAt: Date.parse(r.expires_at),
+        revokedAt: null,
+      },
+      user: { id: r.user_id, googleSub: r.google_sub, email: r.email },
+    };
+  }
+
+  async revokeSessionByHash(tokenHash: Uint8Array, now = Date.now()): Promise<void> {
+    await this.pool.query(
+      'UPDATE sessions SET revoked_at = to_timestamp($2 / 1000.0) WHERE token_hash = $1 AND revoked_at IS NULL',
+      [Buffer.from(tokenHash), now],
+    );
+  }
+
+  async getVault(userId: string): Promise<VaultHeaderRow | null> {
+    return this.withTenant(userId, async (client) => {
+      const res = await client.query<{
+        user_id: string;
+        schema_version: 1;
+        cipher: 'AES-256-GCM';
+        kdf_params: VaultHeaderRow['kdfParams'];
+        passphrase_wrap: VaultHeaderRow['passphraseWrap'];
+        recovery_wrap: VaultHeaderRow['recoveryWrap'];
+        updated_at: string;
+      }>('SELECT * FROM vaults WHERE user_id = $1', [userId]);
+      const r = res.rows[0];
+      if (!r) return null;
+      return {
+        userId: r.user_id,
+        schemaVersion: r.schema_version,
+        cipher: r.cipher,
+        kdfParams: r.kdf_params,
+        passphraseWrap: r.passphrase_wrap,
+        recoveryWrap: r.recovery_wrap,
+        updatedAt: Date.parse(r.updated_at),
+      };
+    });
+  }
+
+  async putVault(vault: VaultHeaderRow): Promise<VaultHeaderRow> {
+    return this.withTenant(vault.userId, async (client) => {
+      await client.query(
+        `INSERT INTO vaults (user_id, schema_version, cipher, kdf_params, passphrase_wrap, recovery_wrap, updated_at)
+         VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, NOW())
+         ON CONFLICT (user_id) DO UPDATE SET
+           kdf_params = EXCLUDED.kdf_params,
+           passphrase_wrap = EXCLUDED.passphrase_wrap,
+           recovery_wrap = EXCLUDED.recovery_wrap,
+           updated_at = NOW()`,
+        [
+          vault.userId,
+          vault.schemaVersion,
+          vault.cipher,
+          JSON.stringify(vault.kdfParams),
+          JSON.stringify(vault.passphraseWrap),
+          JSON.stringify(vault.recoveryWrap),
+        ],
+      );
+      return vault;
+    });
+  }
+
+  async listRecords(
+    userId: string,
+    opts?: { sinceMs?: number; recordType?: RecordType },
+  ): Promise<VaultRecordRow[]> {
+    return this.withTenant(userId, async (client) => {
+      const clauses = ['user_id = $1'];
+      const values: unknown[] = [userId];
+      if (opts?.recordType) {
+        values.push(opts.recordType);
+        clauses.push(`record_type = $${values.length}`);
+      }
+      if (opts?.sinceMs !== undefined) {
+        values.push(opts.sinceMs);
+        clauses.push(`updated_at_ms >= $${values.length}`);
+      }
+      const res = await client.query<{
+        user_id: string;
+        record_id: string;
+        record_type: RecordType;
+        version: string;
+        iv: string;
+        ciphertext: string;
+        deleted: boolean;
+        updated_at_ms: string;
+      }>(
+        `SELECT user_id, record_id, record_type, version, iv, ciphertext, deleted, updated_at_ms
+         FROM vault_records
+         WHERE ${clauses.join(' AND ')}
+         ORDER BY updated_at_ms DESC, record_id ASC`,
+        values,
+      );
+      return res.rows.map((r) => ({
+        userId: r.user_id,
+        recordId: r.record_id,
+        recordType: r.record_type,
+        version: Number(r.version),
+        iv: r.iv,
+        ciphertext: r.ciphertext,
+        deleted: r.deleted,
+        updatedAtMs: Number(r.updated_at_ms),
+      }));
+    });
+  }
+
+  async putRecord(
+    userId: string,
+    input: {
+      recordId: string;
+      recordType: RecordType;
+      expectedVersion: number;
+      iv: string;
+      ciphertext: string;
+      deleted: boolean;
+      updatedAtMs: number;
+    },
+  ): Promise<PutRecordResult> {
+    return this.withTenant(userId, async (client) => {
+      if (input.expectedVersion === 0) {
+        const inserted = await client.query<{ version: string }>(
+          `INSERT INTO vault_records (user_id, record_id, record_type, version, iv, ciphertext, deleted, updated_at_ms)
+           VALUES ($1, $2, $3, 1, $4, $5, $6, $7)
+           ON CONFLICT (user_id, record_id) DO NOTHING
+           RETURNING version`,
+          [
+            userId,
+            input.recordId,
+            input.recordType,
+            input.iv,
+            input.ciphertext,
+            input.deleted,
+            input.updatedAtMs,
+          ],
+        );
+        if (inserted.rowCount === 1) {
+          return { ok: true, record: { userId, ...input, version: 1 } };
+        }
+      } else {
+        const updated = await client.query<{ version: string }>(
+          `UPDATE vault_records
+           SET record_type = $3, version = version + 1, iv = $4, ciphertext = $5, deleted = $6, updated_at_ms = $7
+           WHERE user_id = $1 AND record_id = $2 AND version = $8
+           RETURNING version`,
+          [
+            userId,
+            input.recordId,
+            input.recordType,
+            input.iv,
+            input.ciphertext,
+            input.deleted,
+            input.updatedAtMs,
+            input.expectedVersion,
+          ],
+        );
+        if (updated.rowCount === 1) {
+          return {
+            ok: true,
+            record: { userId, ...input, version: Number(updated.rows[0].version) },
+          };
+        }
+      }
+
+      const existingRes = await client.query<{
+        user_id: string;
+        record_id: string;
+        record_type: RecordType;
+        version: string;
+        iv: string;
+        ciphertext: string;
+        deleted: boolean;
+        updated_at_ms: string;
+      }>('SELECT * FROM vault_records WHERE user_id = $1 AND record_id = $2', [
+        userId,
+        input.recordId,
+      ]);
+      const r = existingRes.rows[0];
+      return {
+        ok: false,
+        record: r
+          ? {
+              userId: r.user_id,
+              recordId: r.record_id,
+              recordType: r.record_type,
+              version: Number(r.version),
+              iv: r.iv,
+              ciphertext: r.ciphertext,
+              deleted: r.deleted,
+              updatedAtMs: Number(r.updated_at_ms),
+            }
+          : { userId, ...input, version: 0 },
+      };
+    });
+  }
+
+  async getDictionaryCache(wordKey: string, now = Date.now()): Promise<DictionaryCacheRow | null> {
+    const res = await this.pool.query<{
+      word_key: string;
+      source: DictionaryCacheRow['source'];
+      entry_json: DictionaryResponse;
+      lexical_json: LexicalData | null;
+      enrichment_json: PhraseologyEnrichment | null;
+      expires_at: string;
+    }>(
+      'SELECT * FROM dictionary_cache WHERE word_key = $1 AND expires_at > to_timestamp($2 / 1000.0)',
+      [wordKey, now],
+    );
+    const r = res.rows[0];
+    if (!r) return null;
+    return {
+      wordKey: r.word_key,
+      source: r.source,
+      entryJson: r.entry_json,
+      lexicalJson: r.lexical_json,
+      enrichmentJson: r.enrichment_json,
+      expiresAt: Date.parse(r.expires_at),
+    };
+  }
+
+  async putDictionaryCache(row: DictionaryCacheRow): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO dictionary_cache (word_key, source, entry_json, lexical_json, enrichment_json, expires_at, updated_at)
+       VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, to_timestamp($6 / 1000.0), NOW())
+       ON CONFLICT (word_key) DO UPDATE SET
+         source = EXCLUDED.source,
+         entry_json = EXCLUDED.entry_json,
+         lexical_json = COALESCE(EXCLUDED.lexical_json, dictionary_cache.lexical_json),
+         enrichment_json = COALESCE(EXCLUDED.enrichment_json, dictionary_cache.enrichment_json),
+         expires_at = EXCLUDED.expires_at,
+         updated_at = NOW()`,
+      [
+        row.wordKey,
+        row.source,
+        JSON.stringify(row.entryJson),
+        row.lexicalJson ? JSON.stringify(row.lexicalJson) : null,
+        row.enrichmentJson ? JSON.stringify(row.enrichmentJson) : null,
+        row.expiresAt,
+      ],
+    );
+  }
+
+  async patchDictionaryLexical(wordKey: string, lexical: LexicalData): Promise<void> {
+    await this.pool.query(
+      'UPDATE dictionary_cache SET lexical_json = $2::jsonb, updated_at = NOW() WHERE word_key = $1',
+      [wordKey, JSON.stringify(lexical)],
+    );
+  }
+
+  async patchDictionaryEnrichment(wordKey: string, enrichment: PhraseologyEnrichment): Promise<void> {
+    await this.pool.query(
+      'UPDATE dictionary_cache SET enrichment_json = $2::jsonb, updated_at = NOW() WHERE word_key = $1',
+      [wordKey, JSON.stringify(enrichment)],
+    );
+  }
+
+  async consumeAiQuota(userId: string, day: string, limit: number) {
+    return this.withTenant(userId, async (client) => {
+      const res = await client.query<{ ai_checks: number }>(
+        `INSERT INTO usage_quotas (user_id, day, ai_checks, speech_seconds)
+         VALUES ($1, $2::date, 1, 0)
+         ON CONFLICT (user_id, day) DO UPDATE
+           SET ai_checks = usage_quotas.ai_checks + 1
+           WHERE usage_quotas.ai_checks < $3
+         RETURNING ai_checks`,
+        [userId, day, limit],
+      );
+      if (res.rowCount === 1) return { allowed: true, used: res.rows[0].ai_checks };
+      return { allowed: false, used: limit };
+    });
+  }
+
+  async consumeSpeechQuota(userId: string, day: string, seconds: number, limit: number) {
+    return this.withTenant(userId, async (client) => {
+      const res = await client.query<{ speech_seconds: number }>(
+        `INSERT INTO usage_quotas (user_id, day, ai_checks, speech_seconds)
+         VALUES ($1, $2::date, 0, $3)
+         ON CONFLICT (user_id, day) DO UPDATE
+           SET speech_seconds = usage_quotas.speech_seconds + $3
+           WHERE usage_quotas.speech_seconds + $3 <= $4
+         RETURNING speech_seconds`,
+        [userId, day, seconds, limit],
+      );
+      if (res.rowCount === 1) return { allowed: true, used: res.rows[0].speech_seconds };
+      return { allowed: false, used: limit };
+    });
+  }
+
+  async consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now = Date.now()) {
+    const resetAt = now + windowMs;
+    const res = await this.pool.query<{ count: number; reset_at: string }>(
+      `INSERT INTO rate_limits (bucket_key, count, reset_at)
+       VALUES ($1, 1, to_timestamp($2 / 1000.0))
+       ON CONFLICT (bucket_key) DO UPDATE SET
+         count = CASE WHEN rate_limits.reset_at <= to_timestamp($3 / 1000.0) THEN 1 ELSE rate_limits.count + 1 END,
+         reset_at = CASE WHEN rate_limits.reset_at <= to_timestamp($3 / 1000.0) THEN to_timestamp($2 / 1000.0) ELSE rate_limits.reset_at END
+       RETURNING count, reset_at`,
+      [bucketKey, resetAt, now],
+    );
+    const row = res.rows[0];
+    const allowed = row.count <= limit;
+    return {
+      allowed,
+      remaining: Math.max(0, limit - row.count),
+      resetAt: Date.parse(row.reset_at),
+    };
+  }
+}

@@ -1,0 +1,71 @@
+import * as z from 'zod/mini';
+
+const stamp = z.int().check(z.nonnegative(), z.maximum(8_640_000_000_000_000));
+const attempt = z.strictObject({
+  word: z.string().check(z.regex(/\S/)),
+  kind: z.enum(['meaning', 'word', 'context', 'typing', 'builder', 'phrase', 'form']),
+  correct: z.boolean(),
+  retry: z.boolean(),
+});
+const session = z.strictObject({
+  id: z.string().check(z.minLength(1), z.maxLength(128)),
+  mode: z.enum(['daily', 'typing']),
+  startedAt: stamp,
+  completedAt: z.optional(stamp),
+  attempts: z.array(attempt).check(z.minLength(1), z.maxLength(12)),
+});
+
+export const MAX_PRACTICE_SESSIONS = 100;
+export const practiceSchema = z.array(session).check(z.maxLength(MAX_PRACTICE_SESSIONS));
+export type PracticeSession = z.infer<typeof session>;
+export type PracticeAttempt = z.infer<typeof attempt>;
+export type DrillKind = PracticeAttempt['kind'];
+
+export function mergePractice(...logs: PracticeSession[][]): PracticeSession[] {
+  const byId = new Map<string, PracticeSession>();
+  for (const log of logs) {
+    for (const record of log) {
+      const existing = byId.get(record.id);
+      if (
+        !existing ||
+        record.attempts.length > existing.attempts.length ||
+        (record.attempts.length === existing.attempts.length &&
+          record.completedAt &&
+          !existing.completedAt)
+      ) {
+        byId.set(record.id, record);
+      }
+    }
+  }
+  return [...byId.values()]
+    .sort((a, b) => b.startedAt - a.startedAt || a.id.localeCompare(b.id))
+    .slice(0, MAX_PRACTICE_SESSIONS);
+}
+
+export const practiceKey = (word: string) => word.trim().toLowerCase();
+
+// Only first attempts count towards weakness. A retry measures recovery separately.
+export function practiceStats(sessions: PracticeSession[]) {
+  const words = new Map<
+    string,
+    { word: string; attempts: number; misses: number; recovered: number }
+  >();
+  for (const session of sessions) {
+    for (const attempt of session.attempts) {
+      const key = practiceKey(attempt.word);
+      const value = words.get(key) ?? { word: attempt.word, attempts: 0, misses: 0, recovered: 0 };
+      if (attempt.retry) {
+        if (attempt.correct) value.recovered++;
+      } else {
+        value.attempts++;
+        if (!attempt.correct) value.misses++;
+      }
+      words.set(key, value);
+    }
+  }
+  return [...words.values()].sort(
+    (a, b) =>
+      b.misses / Math.max(1, b.attempts) - a.misses / Math.max(1, a.attempts) ||
+      b.misses - a.misses,
+  );
+}

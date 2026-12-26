@@ -1,0 +1,488 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createRemoteJWKSet, EncryptJWT, jwtDecrypt, jwtVerify, type JWTVerifyGetKey } from 'jose';
+import * as z from 'zod/mini';
+import type { ApiConfig } from './config.ts';
+import type { ApiStore, RecordType, UserRow } from './store.ts';
+import { lookupLexicalRelations, lookupWordCached } from './services/dictionaryProxy.ts';
+import { enrichWordPhraseology, evaluateSentence, sentenceEvalInputSchema } from './services/aiCoach.ts';
+import {
+  MAX_AUDIO_BYTES,
+  assessPronunciationEphemeral,
+  speechAssessRequestSchema,
+} from './services/speechCoach.ts';
+
+const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const DEFAULT_JWKS = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
+const FLOW_COOKIE = '__Host-gloss-api-login';
+const SESSION_COOKIE = '__Host-gloss-api-session';
+const JSON_BODY_LIMIT = 512 * 1024;
+const SPEECH_BODY_LIMIT = Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 64 * 1024;
+
+const flowSchema = z.object({ state: z.string(), nonce: z.string(), verifier: z.string() });
+const tokenResponseSchema = z.object({
+  access_token: z.string().check(z.minLength(1)),
+  id_token: z.string().check(z.minLength(1)),
+  token_type: z.literal('Bearer'),
+});
+const wrappedKeySchema = z.strictObject({
+  iv: z.string().check(z.length(16)),
+  ciphertext: z.string().check(z.length(64)),
+});
+const vaultPutSchema = z.strictObject({
+  schemaVersion: z.literal(1),
+  cipher: z.literal('AES-256-GCM'),
+  kdfParams: z.strictObject({
+    name: z.literal('PBKDF2-SHA256'),
+    iterations: z.literal(600_000),
+    salt: z.string().check(z.length(24)),
+  }),
+  passphraseWrap: wrappedKeySchema,
+  recoveryWrap: wrappedKeySchema,
+});
+const recordTypeSchema = z.enum(['word', 'practice', 'stats', 'deck', 'settings']);
+const recordPutSchema = z.strictObject({
+  recordType: recordTypeSchema,
+  expectedVersion: z.int().check(z.nonnegative()),
+  iv: z.string().check(z.length(16)),
+  ciphertext: z.string().check(z.minLength(24), z.maxLength(256_000)),
+  deleted: z.boolean(),
+  updatedAtMs: z.int().check(z.nonnegative(), z.maximum(8_640_000_000_000_000)),
+});
+const enrichInputSchema = z.strictObject({
+  word: z.string().check(z.minLength(1), z.maxLength(60)),
+  definition: z.string().check(z.minLength(1), z.maxLength(400)),
+});
+
+class HttpError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export interface ApiDeps {
+  fetchFn?: typeof fetch;
+  verifyKey?: JWTVerifyGetKey;
+  now?: () => number;
+}
+
+function sha256(value: string): Uint8Array {
+  return createHash('sha256').update(value).digest();
+}
+
+function parseCookies(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!header) return out;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    out[part.slice(0, idx).trim()] = part.slice(idx + 1).trim();
+  }
+  return out;
+}
+
+function makeCookie(name: string, value: string, maxAge: number, allowInsecureLocal: boolean) {
+  const finalName = allowInsecureLocal ? name.replace(/^__Host-/, '') : name;
+  const secure = allowInsecureLocal ? '' : '; Secure';
+  return `${finalName}=${value}; Path=/; HttpOnly${secure}; SameSite=Lax; Max-Age=${maxAge}`;
+}
+
+function readCookie(req: IncomingMessage, name: string, allowInsecureLocal: boolean) {
+  const cookies = parseCookies(req.headers.cookie);
+  return cookies[allowInsecureLocal ? name.replace(/^__Host-/, '') : name];
+}
+
+function todayKey(now: number): string {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+function clientIp(req: IncomingMessage): string {
+  const fwd = req.headers['x-forwarded-for'];
+  const first = typeof fwd === 'string' ? fwd.split(',')[0]?.trim() : '';
+  return first || req.socket.remoteAddress || 'unknown';
+}
+
+async function readJsonBody(req: IncomingMessage, limit: number): Promise<unknown> {
+  const contentType = req.headers['content-type'] ?? '';
+  if (!contentType.startsWith('application/json')) {
+    throw new HttpError(415, 'Content-Type must be application/json.');
+  }
+  const contentLength = req.headers['content-length'];
+  if (contentLength !== undefined) {
+    const parsed = Number(contentLength);
+    if (!Number.isInteger(parsed) || parsed < 0) throw new HttpError(400, 'Invalid content length.');
+    if (parsed > limit) throw new HttpError(413, 'Request payload is too large.');
+  }
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > limit) throw new HttpError(413, 'Request payload is too large.');
+    chunks.push(Buffer.from(chunk));
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new HttpError(400, 'Malformed JSON body.');
+  }
+}
+
+export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDeps = {}) {
+  const fetchFn = deps.fetchFn ?? fetch;
+  const verifyKey = deps.verifyKey ?? DEFAULT_JWKS;
+  const now = deps.now ?? Date.now;
+
+  async function sealFlow(flow: z.infer<typeof flowSchema>) {
+    if (!config.sessionKey) throw new HttpError(503, 'Google sign-in is not configured.');
+    const value = await new EncryptJWT(flow)
+      .setProtectedHeader({ alg: 'dir', enc: 'A256GCM' })
+      .setIssuer(FLOW_COOKIE)
+      .setAudience(config.apiOrigin)
+      .setIssuedAt()
+      .setExpirationTime(Math.floor(now() / 1000) + 600)
+      .encrypt(config.sessionKey);
+    return makeCookie(FLOW_COOKIE, value, 600, config.allowInsecureLocalCookies);
+  }
+
+  async function unsealFlow(req: IncomingMessage) {
+    if (!config.sessionKey) return null;
+    const raw = readCookie(req, FLOW_COOKIE, config.allowInsecureLocalCookies);
+    if (!raw) return null;
+    try {
+      const { payload } = await jwtDecrypt(raw, config.sessionKey, {
+        issuer: FLOW_COOKIE,
+        audience: config.apiOrigin,
+        keyManagementAlgorithms: ['dir'],
+        contentEncryptionAlgorithms: ['A256GCM'],
+        requiredClaims: ['exp'],
+      });
+      return flowSchema.safeParse(payload).data ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  function extractSessionToken(req: IncomingMessage): string | null {
+    const auth = req.headers.authorization;
+    if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
+      const token = auth.slice(7).trim();
+      return token.length >= 24 ? token : null;
+    }
+    return readCookie(req, SESSION_COOKIE, config.allowInsecureLocalCookies) ?? null;
+  }
+
+  async function requireAuth(req: IncomingMessage): Promise<{ user: UserRow; tokenHash: Uint8Array }> {
+    const token = extractSessionToken(req);
+    if (!token) throw new HttpError(401, 'Sign in required.');
+    const tokenHash = sha256(token);
+    const active = await store.getActiveSessionByHash(tokenHash, now());
+    if (!active) throw new HttpError(401, 'Session expired or revoked.');
+    return { user: active.user, tokenHash };
+  }
+
+  async function enforceRateLimit(bucket: string, limit: number, windowMs: number) {
+    const result = await store.consumeRateLimit(bucket, limit, windowMs, now());
+    if (!result.allowed) throw new HttpError(429, 'Too many requests. Please slow down.');
+  }
+
+  return async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Frame-Options', 'DENY');
+
+    const origin = req.headers.origin;
+    const isAllowedOrigin = typeof origin === 'string' && config.allowedOrigins.has(origin);
+    if (origin) {
+      res.setHeader('Vary', 'Origin');
+      if (isAllowedOrigin) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      }
+    }
+
+    const send = (status: number, body: unknown) => {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(body));
+    };
+
+    try {
+      const method = req.method ?? 'GET';
+      const url = new URL(req.url ?? '/', config.apiOrigin);
+      const path = url.pathname;
+
+      if (method === 'OPTIONS') {
+        if (origin && !isAllowedOrigin) throw new HttpError(403, 'Origin not allowed.');
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
+      // Block cross-origin state-changing requests from non-allow-listed origins.
+      if (method !== 'GET' && origin && !isAllowedOrigin) {
+        throw new HttpError(403, 'Origin not allowed.');
+      }
+
+      if (method === 'GET' && path === '/v1/health') {
+        return send(200, {
+          ok: true,
+          features: {
+            auth: Boolean(config.google),
+            aiCoach: Boolean(config.ai),
+            speechAssessment: Boolean(config.speech),
+            dictionaryProxy: true,
+            encryptedVaultSync: true,
+          },
+        });
+      }
+
+      // ─── Auth (OAuth 2.0 + PKCE + DB-backed revocable sessions) ───
+      if (method === 'POST' && path === '/v1/auth/google/start') {
+        if (!config.google) return send(503, { configured: false });
+        if (origin && !isAllowedOrigin) throw new HttpError(403, 'Origin not allowed.');
+        await enforceRateLimit(`auth:${clientIp(req)}`, 20, 60_000);
+        const flow = {
+          state: randomBytes(32).toString('base64url'),
+          nonce: randomBytes(32).toString('base64url'),
+          verifier: randomBytes(32).toString('base64url'),
+        };
+        const params = new URLSearchParams({
+          response_type: 'code',
+          client_id: config.google.clientId,
+          redirect_uri: `${config.apiOrigin}/v1/auth/google/callback`,
+          scope: 'openid email',
+          state: flow.state,
+          nonce: flow.nonce,
+          code_challenge_method: 'S256',
+          code_challenge: createHash('sha256').update(flow.verifier).digest('base64url'),
+        });
+        res.setHeader('Set-Cookie', await sealFlow(flow));
+        return send(200, { url: `${GOOGLE_AUTH_URL}?${params}` });
+      }
+
+      if (method === 'GET' && path === '/v1/auth/google/callback') {
+        const clearFlow = makeCookie(FLOW_COOKIE, '', 0, config.allowInsecureLocalCookies);
+        try {
+          if (!config.google) throw new Error('unconfigured');
+          const flow = await unsealFlow(req);
+          const code = url.searchParams.get('code');
+          if (!flow || !code || flow.state !== url.searchParams.get('state')) {
+            throw new Error('invalid_flow');
+          }
+          const tokenRes = await fetchFn(GOOGLE_TOKEN_URL, {
+            method: 'POST',
+            signal: AbortSignal.timeout(10_000),
+            redirect: 'error',
+            body: new URLSearchParams({
+              client_id: config.google.clientId,
+              client_secret: config.google.clientSecret,
+              code,
+              grant_type: 'authorization_code',
+              code_verifier: flow.verifier,
+              redirect_uri: `${config.apiOrigin}/v1/auth/google/callback`,
+            }),
+          });
+          if (!tokenRes.ok) throw new Error('token_exchange_failed');
+          const token = tokenResponseSchema.parse(await tokenRes.json());
+          const { payload } = await jwtVerify(token.id_token, verifyKey, {
+            issuer: ['accounts.google.com', 'https://accounts.google.com'],
+            audience: config.google.clientId,
+            algorithms: ['RS256'],
+            requiredClaims: ['exp', 'iat', 'sub', 'nonce'],
+          });
+          if (
+            !payload.sub ||
+            payload.nonce !== flow.nonce ||
+            (payload.azp && payload.azp !== config.google.clientId) ||
+            typeof payload.email !== 'string' ||
+            payload.email_verified !== true
+          ) {
+            throw new Error('identity_check_failed');
+          }
+          const user = await store.upsertGoogleUser(payload.sub, payload.email);
+          const rawSessionToken = randomBytes(32).toString('base64url');
+          await store.createSession(
+            user.id,
+            sha256(rawSessionToken),
+            now() + config.sessionTtlSeconds * 1000,
+          );
+          const sessionCookie = makeCookie(
+            SESSION_COOKIE,
+            rawSessionToken,
+            config.sessionTtlSeconds,
+            config.allowInsecureLocalCookies,
+          );
+          res.writeHead(303, {
+            'Set-Cookie': [clearFlow, sessionCookie],
+            Location: `${config.webOrigin}/#sync`,
+          });
+          res.end();
+        } catch {
+          res.writeHead(303, {
+            'Set-Cookie': [clearFlow],
+            Location: `${config.webOrigin}/#sync-error`,
+          });
+          res.end();
+        }
+        return;
+      }
+
+      if (method === 'GET' && path === '/v1/auth/me') {
+        const { user } = await requireAuth(req);
+        return send(200, { user: { id: user.id, email: user.email } });
+      }
+
+      if (method === 'POST' && path === '/v1/auth/logout') {
+        const token = extractSessionToken(req);
+        if (token) await store.revokeSessionByHash(sha256(token), now());
+        res.setHeader('Set-Cookie', [
+          makeCookie(SESSION_COOKIE, '', 0, config.allowInsecureLocalCookies),
+          makeCookie(FLOW_COOKIE, '', 0, config.allowInsecureLocalCookies),
+        ]);
+        return send(200, { ok: true });
+      }
+
+      // ─── E2EE Vault & Optimistic-Locked Encrypted Records ───
+      if (path === '/v1/vault' && (method === 'GET' || method === 'PUT')) {
+        const { user } = await requireAuth(req);
+        await enforceRateLimit(`vault:${user.id}`, 60, 60_000);
+        if (method === 'GET') {
+          const vault = await store.getVault(user.id);
+          return send(200, { vault });
+        }
+        const parsed = vaultPutSchema.safeParse(await readJsonBody(req, JSON_BODY_LIMIT));
+        if (!parsed.success) throw new HttpError(400, 'Invalid vault header.');
+        const saved = await store.putVault({
+          userId: user.id,
+          ...parsed.data,
+          updatedAt: now(),
+        });
+        return send(200, { vault: saved });
+      }
+
+      if (method === 'GET' && path === '/v1/records') {
+        const { user } = await requireAuth(req);
+        await enforceRateLimit(`records:${user.id}`, 120, 60_000);
+        const rawSince = url.searchParams.get('since');
+        const sinceMs = rawSince !== null ? Number(rawSince) : undefined;
+        if (sinceMs !== undefined && (!Number.isInteger(sinceMs) || sinceMs < 0)) {
+          throw new HttpError(400, 'Invalid since timestamp.');
+        }
+        const rawType = url.searchParams.get('type');
+        let recordType: RecordType | undefined;
+        if (rawType !== null) {
+          const typeCheck = recordTypeSchema.safeParse(rawType);
+          if (!typeCheck.success) throw new HttpError(400, 'Invalid record type.');
+          recordType = typeCheck.data;
+        }
+        const records = await store.listRecords(user.id, { sinceMs, recordType });
+        return send(200, { records });
+      }
+
+      const recordMatch = /^\/v1\/records\/([A-Za-z0-9_.:-]{1,128})$/.exec(path);
+      if (method === 'PUT' && recordMatch) {
+        const { user } = await requireAuth(req);
+        await enforceRateLimit(`records:${user.id}`, 120, 60_000);
+        const parsed = recordPutSchema.safeParse(await readJsonBody(req, JSON_BODY_LIMIT));
+        if (!parsed.success) throw new HttpError(400, 'Invalid encrypted record.');
+        const result = await store.putRecord(user.id, {
+          recordId: recordMatch[1],
+          ...parsed.data,
+        });
+        if (!result.ok) {
+          return send(409, { error: 'Record version conflict.', current: result.record });
+        }
+        return send(200, { record: result.record });
+      }
+
+      // ─── Cached Dictionary & Datamuse Lexical Enrichment Proxy ───
+      const lexMatch = /^\/v1\/dictionary\/([^/]+)\/lexical$/.exec(path);
+      if (method === 'GET' && lexMatch) {
+        await enforceRateLimit(`dict:${clientIp(req)}`, 90, 60_000);
+        const word = decodeURIComponent(lexMatch[1]);
+        const result = await lookupLexicalRelations(word, store, config, fetchFn);
+        return send(200, result);
+      }
+
+      const dictMatch = /^\/v1\/dictionary\/([^/]+)$/.exec(path);
+      if (method === 'GET' && dictMatch) {
+        await enforceRateLimit(`dict:${clientIp(req)}`, 90, 60_000);
+        const word = decodeURIComponent(dictMatch[1]);
+        const result = await lookupWordCached(word, store, config, fetchFn);
+        return send(200, result);
+      }
+
+      // ─── AI Phraseology Enrichment (cached globally once per word) ───
+      if (method === 'POST' && path === '/v1/ai/enrich') {
+        if (!config.ai) return send(503, { configured: false });
+        const { user } = await requireAuth(req);
+        await enforceRateLimit(`ai:${user.id}`, 20, 60_000);
+        const parsed = enrichInputSchema.safeParse(await readJsonBody(req, JSON_BODY_LIMIT));
+        if (!parsed.success) throw new HttpError(400, 'Invalid word enrichment request.');
+        const wordKey = parsed.data.word.trim().toLowerCase();
+        const cached = await store.getDictionaryCache(wordKey, now());
+        if (cached?.enrichmentJson) {
+          return send(200, { cached: true, enrichment: cached.enrichmentJson });
+        }
+        const quota = await store.consumeAiQuota(user.id, todayKey(now()), config.ai.dailyQuota);
+        if (!quota.allowed) throw new HttpError(429, 'Daily AI quota reached.');
+        const enrichment = await enrichWordPhraseology(
+          parsed.data.word.trim(),
+          parsed.data.definition.trim(),
+          config.ai,
+          fetchFn,
+        );
+        if (cached) await store.patchDictionaryEnrichment(wordKey, enrichment);
+        return send(200, { cached: false, enrichment });
+      }
+
+      // ─── AI Sentence Formulation Coach (ephemeral, zero retention) ───
+      if (method === 'POST' && path === '/v1/ai/evaluate-sentence') {
+        if (!config.ai) return send(503, { configured: false });
+        const { user } = await requireAuth(req);
+        await enforceRateLimit(`ai:${user.id}`, 20, 60_000);
+        const parsed = sentenceEvalInputSchema.safeParse(await readJsonBody(req, JSON_BODY_LIMIT));
+        if (!parsed.success) throw new HttpError(400, 'Invalid sentence evaluation request.');
+        const quota = await store.consumeAiQuota(user.id, todayKey(now()), config.ai.dailyQuota);
+        if (!quota.allowed) throw new HttpError(429, 'Daily AI quota reached.');
+        const evaluation = await evaluateSentence(parsed.data, config.ai, fetchFn);
+        return send(200, { evaluation, remainingToday: config.ai.dailyQuota - quota.used });
+      }
+
+      // ─── Ephemeral Phoneme-Level Pronunciation Assessment (Azure Speech) ───
+      if (method === 'POST' && path === '/v1/speech/assess') {
+        if (!config.speech) return send(503, { configured: false });
+        const { user } = await requireAuth(req);
+        await enforceRateLimit(`speech:${user.id}`, 15, 60_000);
+        const parsed = speechAssessRequestSchema.safeParse(
+          await readJsonBody(req, SPEECH_BODY_LIMIT),
+        );
+        if (!parsed.success) {
+          throw new HttpError(400, 'Invalid audio assessment request (check format and 2 MiB / 30s limits).');
+        }
+        const quota = await store.consumeSpeechQuota(
+          user.id,
+          todayKey(now()),
+          parsed.data.durationSeconds,
+          config.speech.dailySecondsQuota,
+        );
+        if (!quota.allowed) throw new HttpError(429, 'Daily speech assessment quota reached.');
+        const assessment = await assessPronunciationEphemeral(parsed.data, config.speech, fetchFn);
+        return send(200, {
+          assessment,
+          remainingSecondsToday: config.speech.dailySecondsQuota - quota.used,
+        });
+      }
+
+      return send(404, { error: 'Not found.' });
+    } catch (error) {
+      if (error instanceof HttpError) return send(error.status, { error: error.message });
+      return send(500, { error: 'Internal server error.' });
+    }
+  };
+}

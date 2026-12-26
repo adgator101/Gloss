@@ -1,0 +1,35 @@
+{
+  "name": "@gloss/web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Gloss Studio — personal Words Arsenal, sentence formulation, spaced repetition, and articulation practice web app.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b",
+    "build:embedded": "tsc -b && vite build --base ./ --outDir ../extension/dist/studio --emptyOutDir",
+    "preview": "vite preview",
+    "test": "node --test \"tests/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@gloss/backup-ui": "0.1.0",
+    "@gloss/core": "0.1.0",
+    "@tailwindcss/vite": "^4.3.1",
+    "jose": "^6.3.1",
+    "lucide-react": "^1.23.0",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
+    "tailwindcss": "^4.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.1.43",
+    "@types/node": "^24.12.3",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.2",
+    "typescript": "~6.0.2",
+    "vite": "^8.0.16"
+  }
+}

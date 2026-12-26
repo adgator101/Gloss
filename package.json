@@ -1,35 +1,30 @@
 {
-  "name": "gloss",
+  "name": "gloss-monorepo",
   "private": true,
-  "version": "0.0.1-beta",
+  "version": "0.1.0",
   "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build && vite build --config vite.content.config.ts",
-    "build:firefox": "npm run build && node scripts/build-firefox.mjs",
-    "typecheck": "tsc -b",
+    "dev:api": "npm run dev --workspace @gloss/api",
+    "dev:extension": "npm run dev --workspace @gloss/extension",
+    "dev:landing": "npm run dev --workspace @gloss/landing",
+    "dev:web": "npm run dev --workspace @gloss/web",
+    "start:api": "npm run start --workspace @gloss/api",
+    "build": "npm run build --workspace @gloss/extension && npm run build --workspace @gloss/landing && npm run build --workspace @gloss/web",
+    "build:extension": "npm run build --workspace @gloss/extension",
+    "build:firefox": "npm run build:firefox --workspace @gloss/extension",
+    "build:landing": "npm run build --workspace @gloss/landing",
+    "build:web": "npm run build --workspace @gloss/web",
+    "typecheck": "npm run typecheck --workspace @gloss/core && npm run typecheck --workspace @gloss/api && npm run typecheck --workspace @gloss/extension && npm run typecheck --workspace @gloss/landing && npm run typecheck --workspace @gloss/web",
     "lint": "eslint .",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "@tailwindcss/vite": "^4.3.1",
-    "lucide-react": "^1.23.0",
-    "react": "^19.2.6",
-    "react-dom": "^19.2.6",
-    "tailwindcss": "^4.3.1"
+    "test": "npm run test --workspaces --if-present",
+    "check:security": "node scripts/check-security.mjs"
   },
   "devDependencies": {
-    "@babel/core": "^7.29.0",
-    "@crxjs/vite-plugin": "^2.7.0",
     "@eslint/js": "^10.0.1",
-    "@rolldown/plugin-babel": "^0.2.3",
-    "@types/babel__core": "^7.20.5",
-    "@types/chrome": "^0.1.43",
-    "@types/node": "^24.12.3",
-    "@types/react": "^19.2.17",
-    "@types/react-dom": "^19.2.3",
-    "@vitejs/plugin-react": "^6.0.2",
-    "babel-plugin-react-compiler": "^1.0.0",
     "eslint": "^10.3.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.2",
@@ -37,7 +32,6 @@
     "prettier": "^3.8.4",
     "prettier-plugin-tailwindcss": "^0.8.0",
     "typescript": "~6.0.2",
-    "typescript-eslint": "^8.59.2",
-    "vite": "^8.0.16"
+    "typescript-eslint": "^8.59.2"
   }
 }

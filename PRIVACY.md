@@ -1,37 +1,72 @@
 # Privacy Policy — Gloss
 
-**Effective date:** December 23, 2026  
+**Effective date:** December 25, 2026
+
 **Contact:** Open an issue at https://github.com/adgator101/Gloss/issues
 
 ## Summary
 
-Gloss does **not** collect, store, track, sell, or share any personal data. There are no accounts, no analytics, no advertising SDKs, and no developer-operated servers.
+This policy describes the released Gloss browser extension (v0.0.1-beta). For the unreleased Studio builds, including the optional standalone sign-in server, see [Drive sync in development builds](SECURITY.md#drive-sync-in-development-builds).
+
+Gloss has **no developer-operated backend servers, no analytics, no advertising SDKs, and no tracking**. We do **not** collect, sell, rent, or share personal data with third parties.
+
+By default, all saved data stays strictly on your device in `chrome.storage.local`. Signing in with Google to sync your data across browsers is **completely optional**.
 
 ## What Leaves Your Device
 
-When you explicitly look up a word or short phrase (by clicking the quick-lookup button, using the keyboard shortcut, right-clicking selected text, double-clicking, clicking a video subtitle word, or typing in the popup), Gloss sends **only that selected word or phrase** to the public [Free Dictionary API](https://dictionaryapi.dev/) (`https://api.dictionaryapi.dev/api/v2/entries/en/{word}`) to retrieve definitions, phonetics, examples, synonyms, antonyms, and pronunciation audio URLs.
+### 1. Dictionary & Pronunciation Lookups
+When you explicitly look up a word or short phrase (via the quick-lookup button, keyboard shortcut, right-click menu, double-click, video subtitle click, or popup search), Gloss sends **only that selected word or phrase** to public dictionary services to retrieve definitions, phonetics, examples, synonyms, antonyms, and pronunciation audio URLs:
 
-If you click the pronunciation audio button, your browser fetches the audio file URL returned by the Free Dictionary API.
+- **Primary:** [Free Dictionary API](https://dictionaryapi.dev/) (`https://api.dictionaryapi.dev/api/v2/entries/en/{word}`)
+- **Fallbacks (when primary returns no result or fails):** [Wiktionary REST API](https://en.wiktionary.org/api/rest_v1/) and [Datamuse API](https://api.datamuse.com/)
+
+If you click the pronunciation audio button:
+- When an audio URL is available, your browser fetches that audio file URL.
+- When no audio URL is available and TTS fallback is enabled, Gloss uses your browser's built-in **Web Speech API** (`speechSynthesis`). Depending on your browser and operating system, some TTS voices may be synthesized remotely by your browser/OS vendor under their privacy policy.
 
 If you click external links such as **Source**, **Wiktionary**, or **Google**, your browser opens those third-party sites under their respective privacy policies.
 
+### 2. Optional Google Sign-In & Drive `appDataFolder` Sync
+If you **opt in** to connecting a Google account in Gloss Settings, Gloss requests only these OAuth 2.0 scopes:
+
+- `openid`, `email`, `profile` — To display your signed-in account name, email, and avatar in Gloss.
+- `https://www.googleapis.com/auth/drive.appdata` — To read and write a single sync file (`gloss-sync.json`) inside your private, hidden **Google Drive `appDataFolder`**.
+
+Gloss cannot see, list, read, or modify any other files in your Google Drive. Synced data goes **directly between your browser and Google's APIs**—never through any developer server—and contains only:
+- Your saved wordbook (words, definitions, optional context sentences, source URLs/titles, notes, tags, and spaced-repetition state)
+- Lookup history
+- Extension preferences
+- Learning statistics (review counts and streaks)
+
+When you sign out, Gloss sends a best-effort token revocation request to Google (`https://oauth2.googleapis.com/revoke`) and clears your local OAuth token and account state from `chrome.storage.local`.
+
+### Google API Services User Data Policy (Limited Use)
+Gloss's use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the **Limited Use** requirements. Google user data is used solely to provide user-facing sign-in and private Google Drive `appDataFolder` synchronization features inside Gloss—never for advertising, profiling, data brokerage, or training generalized AI/ML models.
+
 ## What Stays Locally on Your Device
 
-Gloss uses `chrome.storage.local` strictly on your device to save:
+Gloss stores the following in `chrome.storage.local` on your device:
 
-- **Search history** (up to 12 most recent lookups)
-- **Saved wordbook** (words you manually bookmark)
-- **Last viewed definition** (so reopening the popup shows your latest lookup)
-- **Preferences** (selection button, double-click mode, subtitle mode, auto-pause, theme)
+- **Lookup history**
+- **Saved wordbook** (words you manually bookmark, plus optional notes, tags, context sentence, source URL/title, and spaced-repetition state)
+- **Learning statistics** (review counts, daily goal progress, and streaks)
+- **Definition cache** and **last viewed definition**
+- **Preferences** (selection button, double-click mode, subtitle mode, auto-pause, theme, accent, TTS fallback, font size, compact mode, auto-sync, and optional user-provided Google OAuth Client ID)
+- **OAuth session data** (only while signed in; cleared on sign-out)
 
-You can clear your search history or saved wordbook at any time from the **Settings** tab in the Gloss popup, or remove everything by uninstalling the extension.
+You can clear your search history, cache, or saved wordbook at any time from the Gloss popup, export/import your wordbook locally as CSV, JSON, or Anki TSV, sign out to revoke access, or remove all local data by uninstalling the extension.
 
 ## Permissions Used
 
-- **`storage`**: Persist local preferences, recent searches, and bookmarked words on your device.
-- **`offscreen`**: Play pronunciation audio without being blocked by webpage Content Security Policies.
+- **`storage`**: Persist local preferences, history, cache, learning stats, wordbook, and optional OAuth session state on your device.
+- **`offscreen`** *(Chromium only)*: Play pronunciation audio without being blocked by webpage Content Security Policies.
 - **`contextMenus`**: Provide the right-click **Explain "..." with Gloss** action.
+- **`identity`**: Launch the cross-browser OAuth 2.0 flow (`identity.launchWebAuthFlow`) when you voluntarily choose to sign in with Google.
 - **Content script (`<all_urls>`, `all_frames`, `match_about_blank`, `match_origin_as_fallback`)**: Display the isolated Shadow DOM definition tooltip, quick-lookup pill, and optional movie subtitle lookup on webpages and embedded video players.
+
+## Firefox Data Collection Disclosure
+
+Firefox builds (`browser_specific_settings.gecko.data_collection_permissions`) declare `"required": ["none"]` because core dictionary lookup requires no account or background collection, and `"optional": ["authenticationInfo", "personallyIdentifyingInfo"]` to reflect opt-in Google Sign-In and Drive `appDataFolder` synchronization.
 
 ## Changes
 

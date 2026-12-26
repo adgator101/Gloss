@@ -1,0 +1,1199 @@
+import {
+  buildLookupCandidates,
+  entryToSavedWord,
+  getPhoneticText,
+  MAX_WORD_LENGTH,
+  normalizeAudioUrl,
+  preferAccent,
+  sanitizeWord,
+  type SaveWordMeta,
+} from '@gloss/core/dictionary';
+import {
+  MAX_SUGGESTIONS,
+  normalizeDatamuse,
+  normalizeFreeDictionary,
+  normalizeWiktionary,
+} from '@gloss/core/dictionarySources';
+import { decryptPractice, encryptPractice, mergePractice, type PracticeSession } from '@gloss/core';
+import { mergeImport, mergeStats } from '@gloss/core/syncMerge';
+export * from '@gloss/core/dictionary';
+import { DEFAULT_LEARNING_STATS, DEFAULT_SETTINGS } from '../types/wordType.ts';
+import type {
+  APIErrorResponse,
+  AccentPreference,
+  CacheStats,
+  DictionaryCacheEntry,
+  DictionaryEntry,
+  DictionaryResponse,
+  DictionarySource,
+  DoubleClickMode,
+  ExtensionSettings,
+  FontSizeOption,
+  LearningStats,
+  LookupHistoryEntry,
+  SRSRating,
+  SavedWord,
+  ThemeMode,
+} from '../types/wordType.ts';
+import { formatSavedWordsCsv as exportFormatSavedWordsCsv } from './exportService.ts';
+import { reviewWordSRS, updateStatsAfterLookup, updateStatsAfterReview } from './srsService.ts';
+
+const FREE_DICTIONARY_API_URL = 'https://api.dictionaryapi.dev/api/v2/entries/en/';
+const WIKTIONARY_API_URL = 'https://en.wiktionary.org/api/rest_v1/page/definition/';
+const DATAMUSE_API_URL = 'https://api.datamuse.com/words';
+
+const FREE_DICT_TIMEOUT_MS = 6_000;
+const WIKTIONARY_TIMEOUT_MS = 5_000;
+const DATAMUSE_TIMEOUT_MS = 4_000;
+const AUDIO_TIMEOUT_MS = 15_000;
+
+const DICT_CACHE_KEY = 'glossDictCache';
+const HISTORY_ENTRIES_KEY = 'glossHistoryEntries';
+const LEGACY_HISTORY_KEY = 'searchHistory';
+const SAVED_WORDS_KEY = 'savedWords';
+const SETTINGS_KEY = 'settings';
+const LEARNING_STATS_KEY = 'glossLearningStats';
+
+const MAX_CACHE_ENTRIES = 150;
+const CACHE_HIT_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const CACHE_NOT_FOUND_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+const MAX_LEGACY_HISTORY_ITEMS = 20;
+const MAX_HISTORY_ENTRIES = 50;
+const MAX_SAVED_WORDS = 500;
+const MAX_TOMBSTONES = 500;
+
+export interface FetchWordOptions {
+  bypassCache?: boolean;
+  preferredAccent?: AccentPreference;
+}
+
+export interface FetchWordDetailedResult {
+  data: DictionaryResponse;
+  source: DictionarySource;
+  cached: boolean;
+}
+
+export interface HistoryMeta {
+  sourceUrl?: string;
+  sourceTitle?: string;
+  partOfSpeech?: string;
+  phonetic?: string | null;
+}
+
+interface StoredDictCache {
+  entries: Record<string, DictionaryCacheEntry>;
+  hits: number;
+  misses: number;
+}
+
+/* ─── Per-key serialized storage mutation queue ─── */
+
+const storageLocks = new Map<string, Promise<unknown>>();
+
+function withStorageLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  if (
+    globalThis.navigator?.locks &&
+    ['chrome-extension:', 'moz-extension:'].includes(globalThis.location?.protocol)
+  ) {
+    return navigator.locks.request('gloss-storage-' + key, fn);
+  }
+  const prev = storageLocks.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => undefined).then(fn);
+  const tail = next.catch(() => undefined);
+  storageLocks.set(key, tail);
+  void tail.finally(() => {
+    if (storageLocks.get(key) === tail) {
+      storageLocks.delete(key);
+    }
+  });
+  return next;
+}
+
+function canUseStorage(): boolean {
+  try {
+    return typeof chrome !== 'undefined' && Boolean(chrome.runtime?.id && chrome.storage?.local);
+  } catch {
+    return false;
+  }
+}
+
+/* ─── Abort/Timeout helpers ─── */
+
+function createTimedSignal(
+  timeoutMs: number,
+  externalSignal?: AbortSignal,
+): { signal: AbortSignal; cleanup: () => void; didTimeout: () => boolean } {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const onExternalAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason);
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new DOMException('Request timed out', 'AbortError'));
+  }, timeoutMs);
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    cleanup: () => {
+      clearTimeout(timer);
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+    },
+  };
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError';
+}
+
+/* ─── Dictionary LRU + TTL Cache ─── */
+
+async function readDictCache(): Promise<StoredDictCache> {
+  if (!canUseStorage()) return { entries: {}, hits: 0, misses: 0 };
+  try {
+    const result = await chrome.storage.local.get(DICT_CACHE_KEY);
+    const raw = result[DICT_CACHE_KEY] as Partial<StoredDictCache> | undefined;
+    if (!raw || typeof raw !== 'object') {
+      return { entries: {}, hits: 0, misses: 0 };
+    }
+    const entries: Record<string, DictionaryCacheEntry> = {};
+    if (raw.entries && typeof raw.entries === 'object') {
+      for (const [k, v] of Object.entries(raw.entries)) {
+        if (v && typeof v === 'object' && 'data' in v && typeof v.expiresAt === 'number') {
+          entries[k] = v;
+        }
+      }
+    }
+    return {
+      entries,
+      hits: typeof raw.hits === 'number' && Number.isFinite(raw.hits) ? raw.hits : 0,
+      misses: typeof raw.misses === 'number' && Number.isFinite(raw.misses) ? raw.misses : 0,
+    };
+  } catch {
+    return { entries: {}, hits: 0, misses: 0 };
+  }
+}
+
+async function writeDictCache(cache: StoredDictCache): Promise<void> {
+  if (!canUseStorage()) return;
+  await chrome.storage.local.set({ [DICT_CACHE_KEY]: cache });
+}
+
+function pruneAndCapCache(
+  entries: Record<string, DictionaryCacheEntry>,
+  now: number,
+): Record<string, DictionaryCacheEntry> {
+  const fresh: Record<string, DictionaryCacheEntry> = {};
+  for (const [k, v] of Object.entries(entries)) {
+    if (v.expiresAt > now) {
+      fresh[k] = v;
+    }
+  }
+  const keys = Object.keys(fresh);
+  if (keys.length > MAX_CACHE_ENTRIES) {
+    const toDrop = keys.length - MAX_CACHE_ENTRIES;
+    for (let i = 0; i < toDrop; i++) {
+      delete fresh[keys[i]];
+    }
+  }
+  return fresh;
+}
+
+async function getCachedLookup(wordKey: string): Promise<DictionaryCacheEntry | null> {
+  if (!canUseStorage()) return null;
+  return withStorageLock(DICT_CACHE_KEY, async () => {
+    const cache = await readDictCache();
+    const now = Date.now();
+    const entry = Object.hasOwn(cache.entries, wordKey) ? cache.entries[wordKey] : undefined;
+
+    if (!entry || entry.expiresAt <= now) {
+      if (entry) {
+        delete cache.entries[wordKey];
+      }
+      cache.misses += 1;
+      cache.entries = pruneAndCapCache(cache.entries, now);
+      await writeDictCache(cache);
+      return null;
+    }
+
+    // Refresh LRU order by deleting and re-inserting at the end.
+    delete cache.entries[wordKey];
+    const updated: DictionaryCacheEntry = {
+      ...entry,
+      hitCount: (entry.hitCount ?? 0) + 1,
+    };
+    cache.entries[wordKey] = updated;
+    cache.hits += 1;
+    await writeDictCache(cache);
+    return updated;
+  });
+}
+
+async function setCachedLookup(
+  wordKey: string,
+  data: DictionaryResponse,
+  source: DictionarySource,
+): Promise<void> {
+  if (!canUseStorage()) return;
+  const isHit = Array.isArray(data) && data.length > 0;
+  const now = Date.now();
+  const ttl = isHit ? CACHE_HIT_TTL_MS : CACHE_NOT_FOUND_TTL_MS;
+
+  await withStorageLock(DICT_CACHE_KEY, async () => {
+    const cache = await readDictCache();
+    delete cache.entries[wordKey];
+    cache.entries[wordKey] = {
+      key: wordKey,
+      data,
+      source,
+      cachedAt: now,
+      expiresAt: now + ttl,
+      hitCount: 0,
+    };
+    cache.entries = pruneAndCapCache(cache.entries, now);
+    await writeDictCache(cache);
+  });
+}
+
+export async function getCacheStats(): Promise<CacheStats> {
+  if (!canUseStorage()) return { entries: 0, approxBytes: 0, hits: 0, misses: 0 };
+  const cache = await readDictCache();
+  const now = Date.now();
+  const active = pruneAndCapCache(cache.entries, now);
+  const serialized = JSON.stringify(active);
+  const approxBytes =
+    typeof TextEncoder !== 'undefined'
+      ? new TextEncoder().encode(serialized).byteLength
+      : serialized.length * 2;
+  return {
+    entries: Object.keys(active).length,
+    approxBytes,
+    hits: cache.hits,
+    misses: cache.misses,
+  };
+}
+
+export async function clearDictionaryCache(): Promise<void> {
+  if (!canUseStorage()) return;
+  await withStorageLock(DICT_CACHE_KEY, async () => {
+    await chrome.storage.local.remove(DICT_CACHE_KEY);
+  });
+}
+
+/* ─── Multi-source dictionary fetchers ─── */
+
+async function fetchFreeDictionaryCandidate(
+  word: string,
+  externalSignal?: AbortSignal,
+): Promise<
+  { status: 'found'; entries: DictionaryEntry[] } | { status: 'not_found'; error: APIErrorResponse }
+> {
+  const { signal, cleanup, didTimeout } = createTimedSignal(FREE_DICT_TIMEOUT_MS, externalSignal);
+  try {
+    const response = await fetch(`${FREE_DICTIONARY_API_URL}${encodeURIComponent(word)}`, {
+      signal,
+    });
+
+    if (response.status === 429) {
+      throw new Error('Too many requests. Please wait a moment and try again.');
+    }
+
+    if (!response.ok && response.status !== 404) {
+      throw new Error(`Dictionary service returned an error (${response.status}).`);
+    }
+
+    return normalizeFreeDictionary(word, await response.json());
+  } catch (error) {
+    if (isAbortError(error) && didTimeout()) {
+      throw new Error('Free Dictionary request timed out.', { cause: error });
+    }
+    throw error;
+  } finally {
+    cleanup();
+  }
+}
+
+async function fetchWiktionaryCandidate(
+  word: string,
+  externalSignal?: AbortSignal,
+): Promise<DictionaryEntry[] | null> {
+  const { signal, cleanup, didTimeout } = createTimedSignal(WIKTIONARY_TIMEOUT_MS, externalSignal);
+  try {
+    const response = await fetch(`${WIKTIONARY_API_URL}${encodeURIComponent(word)}`, {
+      signal,
+      headers: { Accept: 'application/json' },
+    });
+
+    if (response.status === 404) {
+      return null;
+    }
+
+    if (!response.ok) {
+      throw new Error(`Wiktionary returned an error (${response.status}).`);
+    }
+
+    return normalizeWiktionary(word, await response.json());
+  } catch (error) {
+    if (isAbortError(error) && didTimeout()) {
+      throw new Error('Wiktionary request timed out.', { cause: error });
+    }
+    throw error;
+  } finally {
+    cleanup();
+  }
+}
+
+async function fetchDatamuse(
+  word: string,
+  externalSignal?: AbortSignal,
+): Promise<{ entries: DictionaryEntry[] | null; suggestions: string[] }> {
+  const { signal, cleanup, didTimeout } = createTimedSignal(DATAMUSE_TIMEOUT_MS, externalSignal);
+  try {
+    const url = `${DATAMUSE_API_URL}?sp=${encodeURIComponent(word)}&md=d&max=${MAX_SUGGESTIONS}`;
+    const response = await fetch(url, { signal });
+
+    if (!response.ok) {
+      throw new Error(`Datamuse returned an error (${response.status}).`);
+    }
+
+    return normalizeDatamuse(word, await response.json());
+  } catch (error) {
+    if (isAbortError(error) && didTimeout()) {
+      throw new Error('Datamuse request timed out.', { cause: error });
+    }
+    throw error;
+  } finally {
+    cleanup();
+  }
+}
+
+async function fetchDatamuseSuggestions(
+  word: string,
+  externalSignal?: AbortSignal,
+): Promise<string[]> {
+  const { signal, cleanup } = createTimedSignal(DATAMUSE_TIMEOUT_MS, externalSignal);
+  try {
+    const url = `${DATAMUSE_API_URL}?sl=${encodeURIComponent(word)}&max=${MAX_SUGGESTIONS}`;
+    const response = await fetch(url, { signal });
+    if (!response.ok) return [];
+    return normalizeDatamuse(word, await response.json()).suggestions;
+  } catch {
+    return [];
+  } finally {
+    cleanup();
+  }
+}
+
+const lookupWord = async (
+  rawWord: string,
+  signal?: AbortSignal,
+  options?: FetchWordOptions,
+): Promise<FetchWordDetailedResult> => {
+  const word = sanitizeWord(rawWord);
+  if (!word) {
+    throw new Error('Please select or type a valid word.');
+  }
+  if (word.length > MAX_WORD_LENGTH) {
+    throw new Error('Selection is too long. Please select a single word or short phrase.');
+  }
+
+  const cacheKey = word.toLowerCase();
+  if (!options?.bypassCache) {
+    const cached = await getCachedLookup(cacheKey);
+    if (cached) {
+      return {
+        data: cached.data,
+        source: 'cache',
+        cached: true,
+      };
+    }
+  }
+
+  const candidates = buildLookupCandidates(word);
+  let lastNotFound: APIErrorResponse | null = null;
+  let lastTransientError: Error | null = null;
+  let hadConfirmedNotFound = false;
+
+  const ensureNotAborted = () => {
+    if (signal?.aborted) {
+      throw new DOMException('Lookup cancelled.', 'AbortError');
+    }
+  };
+
+  // 1. Free Dictionary API (per-candidate 6s timeout)
+  for (const candidate of candidates) {
+    ensureNotAborted();
+    try {
+      const res = await fetchFreeDictionaryCandidate(candidate, signal);
+      if (res.status === 'found') {
+        await setCachedLookup(cacheKey, res.entries, 'free-dictionary');
+        return {
+          data: res.entries,
+          source: 'free-dictionary',
+          cached: false,
+        };
+      }
+      hadConfirmedNotFound = true;
+      lastNotFound = res.error;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      lastTransientError = error instanceof Error ? error : new Error('Dictionary lookup failed.');
+    }
+  }
+
+  // 2. Wiktionary REST API fallback (5s timeout, try original + lower/first stem)
+  const wiktCandidates = candidates.slice(0, 2);
+  for (const candidate of wiktCandidates) {
+    ensureNotAborted();
+    try {
+      const entries = await fetchWiktionaryCandidate(candidate, signal);
+      if (entries && entries.length > 0) {
+        await setCachedLookup(cacheKey, entries, 'wiktionary');
+        return {
+          data: entries,
+          source: 'wiktionary',
+          cached: false,
+        };
+      }
+      hadConfirmedNotFound = true;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      lastTransientError = error instanceof Error ? error : new Error('Wiktionary lookup failed.');
+    }
+  }
+
+  // 3. Datamuse fallback + spelling suggestions (4s timeout)
+  let suggestions: string[] = [];
+  for (const candidate of wiktCandidates) {
+    ensureNotAborted();
+    try {
+      const dm = await fetchDatamuse(candidate, signal);
+      if (dm.entries && dm.entries.length > 0) {
+        await setCachedLookup(cacheKey, dm.entries, 'datamuse');
+        return {
+          data: dm.entries,
+          source: 'datamuse',
+          cached: false,
+        };
+      }
+      hadConfirmedNotFound = true;
+      if (dm.suggestions.length > 0 && suggestions.length === 0) {
+        suggestions = dm.suggestions;
+      }
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      lastTransientError = error instanceof Error ? error : new Error('Datamuse lookup failed.');
+    }
+  }
+
+  // If every single source suffered transient network/5xx/timeout errors, do NOT cache!
+  if (!hadConfirmedNotFound && lastTransientError) {
+    if (lastTransientError instanceof TypeError) {
+      throw new Error('Network error. Please check your internet connection.', {
+        cause: lastTransientError,
+      });
+    }
+    throw lastTransientError;
+  }
+
+  if (suggestions.length === 0 && !signal?.aborted) {
+    suggestions = await fetchDatamuseSuggestions(word, signal);
+  }
+
+  const notFound: APIErrorResponse = {
+    title: lastNotFound?.title ?? 'No Definitions Found',
+    message: lastNotFound?.message ?? `We couldn't find a definition for "${word}".`,
+    resolution:
+      lastNotFound?.resolution ?? 'Try checking the spelling or search Wiktionary / Google below.',
+    queriedWord: word,
+    ...(suggestions.length > 0 ? { suggestions } : {}),
+  };
+
+  // Only cache confirmed not-found responses when no transient errors occurred
+  if (!lastTransientError) {
+    await setCachedLookup(cacheKey, notFound, 'free-dictionary');
+  }
+
+  return {
+    data: notFound,
+    source: 'free-dictionary',
+    cached: false,
+  };
+};
+
+export async function fetchWordDetailed(
+  rawWord: string,
+  signal?: AbortSignal,
+  options?: FetchWordOptions,
+): Promise<FetchWordDetailedResult> {
+  const result = await lookupWord(rawWord, signal, options);
+  return { ...result, data: preferAccent(result.data, options?.preferredAccent) };
+}
+
+const fetchWordExplanation = async (
+  rawWord: string,
+  signal?: AbortSignal,
+  options?: FetchWordOptions,
+): Promise<DictionaryResponse> => {
+  const result = await fetchWordDetailed(rawWord, signal, options);
+  return result.data;
+};
+
+export const fetchWord = fetchWordExplanation;
+
+/* ─── Richer History ─── */
+
+function normalizeHistoryEntry(item: unknown): LookupHistoryEntry | null {
+  if (typeof item === 'string') {
+    const cleaned = sanitizeWord(item);
+    if (!cleaned) return null;
+    return { word: cleaned, lookedUpAt: 0, count: 1 };
+  }
+  if (item && typeof item === 'object' && typeof (item as LookupHistoryEntry).word === 'string') {
+    const entry = item as LookupHistoryEntry;
+    const cleaned = sanitizeWord(entry.word);
+    if (!cleaned) return null;
+    return {
+      ...entry,
+      word: cleaned,
+      lookedUpAt: typeof entry.lookedUpAt === 'number' ? entry.lookedUpAt : 0,
+      count: typeof entry.count === 'number' && entry.count > 0 ? entry.count : 1,
+    };
+  }
+  return null;
+}
+
+export const getLookupHistoryEntries = async (): Promise<LookupHistoryEntry[]> => {
+  if (!canUseStorage()) return [];
+  try {
+    const result = await chrome.storage.local.get([HISTORY_ENTRIES_KEY, LEGACY_HISTORY_KEY]);
+    if (Array.isArray(result[HISTORY_ENTRIES_KEY]) && result[HISTORY_ENTRIES_KEY].length > 0) {
+      return result[HISTORY_ENTRIES_KEY].map(normalizeHistoryEntry).filter(
+        (item): item is LookupHistoryEntry => item !== null,
+      );
+    }
+    if (Array.isArray(result[LEGACY_HISTORY_KEY])) {
+      return result[LEGACY_HISTORY_KEY].map(normalizeHistoryEntry).filter(
+        (item): item is LookupHistoryEntry => item !== null,
+      );
+    }
+    return [];
+  } catch {
+    return [];
+  }
+};
+
+const getSearchHistory = async (): Promise<string[]> => {
+  if (!canUseStorage()) return [];
+  try {
+    const result = await chrome.storage.local.get(LEGACY_HISTORY_KEY);
+    return Array.isArray(result[LEGACY_HISTORY_KEY])
+      ? result[LEGACY_HISTORY_KEY].filter((item): item is string => typeof item === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+};
+
+const saveSearchToHistory = async (rawWord: string, meta?: HistoryMeta): Promise<string[]> => {
+  const cleaned = sanitizeWord(rawWord);
+  if (!cleaned || !canUseStorage()) return getSearchHistory();
+
+  return withStorageLock(HISTORY_ENTRIES_KEY, async () => {
+    const lowerKey = cleaned.toLowerCase();
+    const existingEntries = await getLookupHistoryEntries();
+    const previous = existingEntries.find((item) => item.word.toLowerCase() === lowerKey);
+    const now = Date.now();
+
+    // Preserve proper casing: prefer incoming casing if it has uppercase letters, else previous.
+    const hasMixedCase = cleaned !== lowerKey;
+    const displayWord = hasMixedCase ? cleaned : (previous?.word ?? cleaned);
+
+    const updatedEntry: LookupHistoryEntry = {
+      word: displayWord,
+      lookedUpAt: now,
+      count: (previous?.count ?? 0) + 1,
+      ...((meta?.sourceUrl ?? previous?.sourceUrl)
+        ? { sourceUrl: meta?.sourceUrl ?? previous?.sourceUrl }
+        : {}),
+      ...((meta?.sourceTitle ?? previous?.sourceTitle)
+        ? { sourceTitle: meta?.sourceTitle ?? previous?.sourceTitle }
+        : {}),
+      ...((meta?.partOfSpeech ?? previous?.partOfSpeech)
+        ? { partOfSpeech: meta?.partOfSpeech ?? previous?.partOfSpeech }
+        : {}),
+      ...(meta?.phonetic !== undefined
+        ? { phonetic: meta.phonetic }
+        : previous?.phonetic !== undefined
+          ? { phonetic: previous.phonetic }
+          : {}),
+    };
+
+    const nextEntries = [
+      updatedEntry,
+      ...existingEntries.filter((item) => item.word.toLowerCase() !== lowerKey),
+    ].slice(0, MAX_HISTORY_ENTRIES);
+
+    const existingLegacy = await getSearchHistory();
+    const nextLegacy = [
+      displayWord,
+      ...existingLegacy.filter((w) => w.toLowerCase() !== lowerKey),
+    ].slice(0, MAX_LEGACY_HISTORY_ITEMS);
+
+    await chrome.storage.local.set({
+      [HISTORY_ENTRIES_KEY]: nextEntries,
+      [LEGACY_HISTORY_KEY]: nextLegacy,
+    });
+    return nextLegacy;
+  });
+};
+
+const removeSearchFromHistory = async (word: string): Promise<string[]> => {
+  if (!canUseStorage()) return [];
+  return withStorageLock(HISTORY_ENTRIES_KEY, async () => {
+    const key = word.trim().toLowerCase();
+    const existingEntries = await getLookupHistoryEntries();
+    const nextEntries = existingEntries.filter((item) => item.word.toLowerCase() !== key);
+
+    const existingLegacy = await getSearchHistory();
+    const nextLegacy = existingLegacy.filter((w) => w.toLowerCase() !== key);
+
+    await chrome.storage.local.set({
+      [HISTORY_ENTRIES_KEY]: nextEntries,
+      [LEGACY_HISTORY_KEY]: nextLegacy,
+    });
+    return nextLegacy;
+  });
+};
+
+const clearSearchHistory = async (): Promise<void> => {
+  if (!canUseStorage()) return;
+  await withStorageLock(HISTORY_ENTRIES_KEY, async () => {
+    await chrome.storage.local.remove([HISTORY_ENTRIES_KEY, LEGACY_HISTORY_KEY]);
+  });
+};
+
+/* ─── Settings ─── */
+
+export function normalizeSettings(raw: Partial<ExtensionSettings> | undefined): ExtensionSettings {
+  const doubleClickMode: DoubleClickMode =
+    raw?.doubleClickMode === 'off' ||
+    raw?.doubleClickMode === 'alt' ||
+    raw?.doubleClickMode === 'always'
+      ? raw.doubleClickMode
+      : DEFAULT_SETTINGS.doubleClickMode;
+
+  const theme: ThemeMode =
+    raw?.theme === 'auto' || raw?.theme === 'light' || raw?.theme === 'dark'
+      ? raw.theme
+      : DEFAULT_SETTINGS.theme;
+
+  const preferredAccent: AccentPreference =
+    raw?.preferredAccent === 'us' ||
+    raw?.preferredAccent === 'uk' ||
+    raw?.preferredAccent === 'au' ||
+    raw?.preferredAccent === 'any'
+      ? raw.preferredAccent
+      : (DEFAULT_SETTINGS.preferredAccent ?? 'any');
+
+  const fontSize: FontSizeOption =
+    raw?.fontSize === 'sm' || raw?.fontSize === 'md' || raw?.fontSize === 'lg'
+      ? raw.fontSize
+      : (DEFAULT_SETTINGS.fontSize ?? 'md');
+
+  const showSynonymsCount =
+    typeof raw?.showSynonymsCount === 'number' && Number.isFinite(raw.showSynonymsCount)
+      ? Math.max(0, Math.min(20, Math.round(raw.showSynonymsCount)))
+      : (DEFAULT_SETTINGS.showSynonymsCount ?? 5);
+
+  const dailyReviewGoal =
+    typeof raw?.dailyReviewGoal === 'number' && Number.isFinite(raw.dailyReviewGoal)
+      ? Math.max(1, Math.min(200, Math.round(raw.dailyReviewGoal)))
+      : (DEFAULT_SETTINGS.dailyReviewGoal ?? 10);
+
+  const googleClientId =
+    typeof raw?.googleClientId === 'string' && raw.googleClientId.trim().length > 0
+      ? raw.googleClientId.trim()
+      : undefined;
+
+  return {
+    showSelectionButton:
+      typeof raw?.showSelectionButton === 'boolean'
+        ? raw.showSelectionButton
+        : DEFAULT_SETTINGS.showSelectionButton,
+    doubleClickMode,
+    subtitleModeEnabled:
+      typeof raw?.subtitleModeEnabled === 'boolean'
+        ? raw.subtitleModeEnabled
+        : DEFAULT_SETTINGS.subtitleModeEnabled,
+    autoPauseVideo:
+      typeof raw?.autoPauseVideo === 'boolean'
+        ? raw.autoPauseVideo
+        : DEFAULT_SETTINGS.autoPauseVideo,
+    theme,
+    autoSync:
+      typeof raw?.autoSync === 'boolean' ? raw.autoSync : (DEFAULT_SETTINGS.autoSync ?? false),
+    preferredAccent,
+    ttsFallback:
+      typeof raw?.ttsFallback === 'boolean'
+        ? raw.ttsFallback
+        : (DEFAULT_SETTINGS.ttsFallback ?? true),
+    fontSize,
+    saveContextSentence:
+      typeof raw?.saveContextSentence === 'boolean'
+        ? raw.saveContextSentence
+        : (DEFAULT_SETTINGS.saveContextSentence ?? true),
+    showSynonymsCount,
+    compactMode:
+      typeof raw?.compactMode === 'boolean'
+        ? raw.compactMode
+        : (DEFAULT_SETTINGS.compactMode ?? false),
+    dailyReviewGoal,
+    ...(googleClientId ? { googleClientId } : {}),
+    ...(typeof raw?.updatedAt === 'number' ? { updatedAt: raw.updatedAt } : {}),
+  };
+}
+
+const getSettings = async (): Promise<ExtensionSettings> => {
+  if (!canUseStorage()) return DEFAULT_SETTINGS;
+  try {
+    const result = await chrome.storage.local.get(SETTINGS_KEY);
+    return normalizeSettings(result[SETTINGS_KEY] as Partial<ExtensionSettings> | undefined);
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+};
+
+const saveSettings = async (patch: Partial<ExtensionSettings>): Promise<ExtensionSettings> => {
+  return withStorageLock(SETTINGS_KEY, async () => {
+    const current = await getSettings();
+    const next = normalizeSettings({
+      ...current,
+      ...patch,
+      updatedAt: Date.now(),
+    });
+    if (canUseStorage()) {
+      await chrome.storage.local.set({ [SETTINGS_KEY]: next });
+    }
+    return next;
+  });
+};
+
+/* ─── Saved Words & Tombstones ─── */
+
+function capSavedWordList(raw: SavedWord[]): SavedWord[] {
+  const active = raw
+    .filter((item) => !item.deletedAt)
+    .sort((a, b) => (b.updatedAt ?? b.savedAt ?? 0) - (a.updatedAt ?? a.savedAt ?? 0))
+    .slice(0, MAX_SAVED_WORDS);
+
+  const tombstones = raw
+    .filter((item) => Boolean(item.deletedAt))
+    .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
+    .slice(0, MAX_TOMBSTONES);
+
+  return [...active, ...tombstones];
+}
+
+export const getAllSavedWordsRaw = async (): Promise<SavedWord[]> => {
+  if (!canUseStorage()) return [];
+  try {
+    const result = await chrome.storage.local.get(SAVED_WORDS_KEY);
+    if (!Array.isArray(result[SAVED_WORDS_KEY])) return [];
+    return result[SAVED_WORDS_KEY].filter(
+      (item): item is SavedWord =>
+        Boolean(item) && typeof item === 'object' && typeof (item as SavedWord).word === 'string',
+    );
+  } catch {
+    return [];
+  }
+};
+
+const getSavedWords = async (): Promise<SavedWord[]> => {
+  const all = await getAllSavedWordsRaw();
+  return all.filter((item) => !item.deletedAt);
+};
+
+const toggleSavedWord = async (
+  entry: DictionaryEntry,
+  meta?: SaveWordMeta,
+): Promise<{ saved: boolean; list: SavedWord[] }> => {
+  if (!canUseStorage()) return { saved: false, list: [] };
+  return withStorageLock(SAVED_WORDS_KEY, async () => {
+    const raw = await getAllSavedWordsRaw();
+    const key = entry.word.trim().toLowerCase();
+    const existingIdx = raw.findIndex((item) => item.word.trim().toLowerCase() === key);
+    const now = Date.now();
+
+    let saved: boolean;
+    let nextRaw: SavedWord[];
+
+    if (existingIdx >= 0 && !raw[existingIdx].deletedAt) {
+      // Soft-delete with tombstone so cloud sync propagates deletions.
+      saved = false;
+      nextRaw = raw.map((item, idx) =>
+        idx === existingIdx ? { ...item, deletedAt: now, updatedAt: now } : item,
+      );
+    } else {
+      saved = true;
+      const newItem = entryToSavedWord(entry, meta);
+      if (existingIdx >= 0) {
+        // Re-save over a previous tombstone, clearing deletedAt.
+        const prev = raw[existingIdx];
+        const revived: SavedWord = {
+          ...prev,
+          ...newItem,
+          savedAt: now,
+          updatedAt: now,
+        };
+        delete revived.deletedAt;
+        nextRaw = [revived, ...raw.filter((_, idx) => idx !== existingIdx)];
+      } else {
+        nextRaw = [newItem, ...raw];
+      }
+    }
+
+    const capped = capSavedWordList(nextRaw);
+    await chrome.storage.local.set({ [SAVED_WORDS_KEY]: capped });
+    return {
+      saved,
+      list: capped.filter((item) => !item.deletedAt),
+    };
+  });
+};
+
+const removeSavedWord = async (word: string): Promise<SavedWord[]> => {
+  if (!canUseStorage()) return [];
+  return withStorageLock(SAVED_WORDS_KEY, async () => {
+    const raw = await getAllSavedWordsRaw();
+    const key = word.trim().toLowerCase();
+    const now = Date.now();
+    const nextRaw = raw.map((item) =>
+      item.word.trim().toLowerCase() === key && !item.deletedAt
+        ? { ...item, deletedAt: now, updatedAt: now }
+        : item,
+    );
+    const capped = capSavedWordList(nextRaw);
+    await chrome.storage.local.set({ [SAVED_WORDS_KEY]: capped });
+    return capped.filter((item) => !item.deletedAt);
+  });
+};
+
+export const updateSavedWord = async (
+  word: string,
+  patch: Partial<SavedWord>,
+): Promise<SavedWord | null> => {
+  if (!canUseStorage()) return null;
+  return withStorageLock(SAVED_WORDS_KEY, async () => {
+    const raw = await getAllSavedWordsRaw();
+    const key = word.trim().toLowerCase();
+    const idx = raw.findIndex((item) => item.word.trim().toLowerCase() === key && !item.deletedAt);
+    if (idx < 0) return null;
+
+    const now = Date.now();
+    const updated: SavedWord = {
+      ...raw[idx],
+      ...patch,
+      word: raw[idx].word,
+      updatedAt: now,
+    };
+    const nextRaw = raw.map((item, i) => (i === idx ? updated : item));
+    const capped = capSavedWordList(nextRaw);
+    await chrome.storage.local.set({ [SAVED_WORDS_KEY]: capped });
+    return updated;
+  });
+};
+
+export async function upsertSavedWords(
+  words: SavedWord[],
+  stats?: LearningStats,
+  practice?: PracticeSession[],
+): Promise<SavedWord[]> {
+  if (!canUseStorage()) throw new Error('Wordbook storage is unavailable.');
+  return withStorageLock(SAVED_WORDS_KEY, () =>
+    withStorageLock(LEARNING_STATS_KEY, async () => {
+      // Read errors must abort the import, never treat them as an empty wordbook.
+      const stored = await chrome.storage.local.get([
+        SAVED_WORDS_KEY,
+        LEARNING_STATS_KEY,
+        'glossPracticeVault',
+      ]);
+      const raw = stored[SAVED_WORDS_KEY] ?? [];
+      if (!Array.isArray(raw)) throw new Error('Could not read your existing wordbook.');
+      const { merged } = mergeImport(raw, words);
+      if (merged.filter((item) => !item.deletedAt).length > MAX_SAVED_WORDS) {
+        throw new Error(`Import would exceed the ${MAX_SAVED_WORDS}-word limit. No changes made.`);
+      }
+      const capped = capSavedWordList(merged);
+      const current = stored[LEARNING_STATS_KEY] as LearningStats | undefined;
+      await chrome.storage.local.set({
+        [SAVED_WORDS_KEY]: capped,
+        ...(practice?.length
+          ? {
+              glossPracticeVault: await encryptPractice(
+                mergePractice(
+                  await decryptPractice(stored.glossPracticeVault as string | undefined),
+                  practice,
+                ),
+              ),
+            }
+          : {}),
+        ...(stats
+          ? { [LEARNING_STATS_KEY]: mergeStats(current ?? DEFAULT_LEARNING_STATS, stats) }
+          : {}),
+      });
+      return capped.filter((item) => !item.deletedAt);
+    }),
+  );
+}
+
+const clearSavedWords = async (): Promise<void> => {
+  if (!canUseStorage()) return;
+  await withStorageLock(SAVED_WORDS_KEY, async () => {
+    const raw = await getAllSavedWordsRaw();
+    const now = Date.now();
+    const tombstoned = raw.map((item) =>
+      item.deletedAt ? item : { ...item, deletedAt: now, updatedAt: now },
+    );
+    const capped = capSavedWordList(tombstoned);
+    await chrome.storage.local.set({ [SAVED_WORDS_KEY]: capped });
+  });
+};
+
+/* ─── Learning Stats & SRS Reviews ─── */
+
+export const getLearningStats = async (): Promise<LearningStats> => {
+  if (!canUseStorage()) return { ...DEFAULT_LEARNING_STATS };
+  try {
+    const result = await chrome.storage.local.get(LEARNING_STATS_KEY);
+    const raw = result[LEARNING_STATS_KEY] as Partial<LearningStats> | undefined;
+    if (!raw || typeof raw !== 'object') {
+      return { ...DEFAULT_LEARNING_STATS };
+    }
+    return {
+      ...DEFAULT_LEARNING_STATS,
+      ...raw,
+    };
+  } catch {
+    return { ...DEFAULT_LEARNING_STATS };
+  }
+};
+
+export const saveLearningStats = async (stats: LearningStats): Promise<LearningStats> => {
+  return withStorageLock(LEARNING_STATS_KEY, async () => {
+    const next: LearningStats = {
+      ...DEFAULT_LEARNING_STATS,
+      ...stats,
+      updatedAt: Date.now(),
+    };
+    if (canUseStorage()) {
+      await chrome.storage.local.set({ [LEARNING_STATS_KEY]: next });
+    }
+    return next;
+  });
+};
+
+export const recordWordReview = async (
+  word: string,
+  rating: SRSRating,
+): Promise<{ word: SavedWord | null; stats: LearningStats; list: SavedWord[] }> => {
+  const now = Date.now();
+  const updatedWord = await withStorageLock(SAVED_WORDS_KEY, async () => {
+    if (!canUseStorage()) return { item: null as SavedWord | null, list: [] as SavedWord[] };
+    const raw = await getAllSavedWordsRaw();
+    const key = word.trim().toLowerCase();
+    const idx = raw.findIndex((item) => item.word.trim().toLowerCase() === key && !item.deletedAt);
+    if (idx < 0) {
+      return { item: null as SavedWord | null, list: raw.filter((w) => !w.deletedAt) };
+    }
+    const nextSrs = reviewWordSRS(raw[idx].srs, rating, now);
+    const updatedItem: SavedWord = {
+      ...raw[idx],
+      srs: nextSrs,
+      updatedAt: now,
+    };
+    const nextRaw = raw.map((entry, i) => (i === idx ? updatedItem : entry));
+    const capped = capSavedWordList(nextRaw);
+    await chrome.storage.local.set({ [SAVED_WORDS_KEY]: capped });
+    return {
+      item: updatedItem,
+      list: capped.filter((entry) => !entry.deletedAt),
+    };
+  });
+
+  const stats = await withStorageLock(LEARNING_STATS_KEY, async () => {
+    const current = await getLearningStats();
+    const next = {
+      ...updateStatsAfterReview(current, rating, now),
+      updatedAt: now,
+    };
+    if (canUseStorage()) {
+      await chrome.storage.local.set({ [LEARNING_STATS_KEY]: next });
+    }
+    return next;
+  });
+
+  return {
+    word: updatedWord.item,
+    stats,
+    list: updatedWord.list,
+  };
+};
+
+export const incrementLookupStat = async (): Promise<LearningStats> => {
+  return withStorageLock(LEARNING_STATS_KEY, async () => {
+    const now = Date.now();
+    const current = await getLearningStats();
+    const next = {
+      ...updateStatsAfterLookup(current, now),
+      updatedAt: now,
+    };
+    if (canUseStorage()) {
+      await chrome.storage.local.set({ [LEARNING_STATS_KEY]: next });
+    }
+    return next;
+  });
+};
+
+/* ─── Formatting & CSV (delegated to exportService) ─── */
+
+export function formatSavedWordsCsv(words: SavedWord[]): string {
+  return exportFormatSavedWordsCsv(words);
+}
+
+export function formatEntryForCopy(entry: DictionaryEntry): string {
+  const phonetic = getPhoneticText(entry);
+  const parts = [phonetic ? `${entry.word} (${phonetic})` : entry.word];
+  for (const meaning of (entry.meanings ?? []).slice(0, 3)) {
+    const def = meaning.definitions?.[0];
+    if (def?.definition) {
+      parts.push(`[${meaning.partOfSpeech}] ${def.definition}`);
+      if (def.example) parts.push(`  "${def.example}"`);
+    }
+  }
+  return parts.join('\n');
+}
+
+/* ─── In-context audio playback ─── */
+
+let activeAudio: HTMLAudioElement | null = null;
+let finishActiveAudio: ((result: { success: boolean; error?: string }) => void) | null = null;
+
+export function stopAudioInContext(): void {
+  if (finishActiveAudio) {
+    const finish = finishActiveAudio;
+    finishActiveAudio = null;
+    finish({ success: false, error: 'interrupted' });
+  }
+  if (activeAudio) {
+    activeAudio.onended = null;
+    activeAudio.onerror = null;
+    try {
+      activeAudio.pause();
+    } catch {
+      // Ignore pause errors during teardown.
+    }
+    activeAudio.src = '';
+    try {
+      activeAudio.load();
+    } catch {
+      // Ignore load errors during teardown.
+    }
+    activeAudio = null;
+  }
+}
+
+export function playAudioInContext(url: string): Promise<{ success: boolean; error?: string }> {
+  const normalized = normalizeAudioUrl(url);
+  if (!normalized) {
+    return Promise.resolve({ success: false, error: 'Invalid audio URL.' });
+  }
+
+  if (typeof Audio === 'undefined') {
+    return Promise.resolve({ success: false, error: 'Audio playback is unavailable.' });
+  }
+
+  stopAudioInContext();
+
+  return new Promise((resolve) => {
+    const audio = new Audio(normalized);
+    activeAudio = audio;
+    let settled = false;
+
+    const finish = (result: { success: boolean; error?: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      if (finishActiveAudio === finish) {
+        finishActiveAudio = null;
+      }
+      if (activeAudio === audio) {
+        audio.onended = null;
+        audio.onerror = null;
+        if (!result.success) {
+          try {
+            audio.pause();
+          } catch {
+            // Ignore pause errors during cleanup.
+          }
+          audio.src = '';
+        }
+        activeAudio = null;
+      }
+      resolve(result);
+    };
+
+    const timeoutId = setTimeout(() => {
+      finish({ success: false, error: 'Audio playback timed out' });
+    }, AUDIO_TIMEOUT_MS);
+
+    finishActiveAudio = finish;
+
+    audio.onended = () => finish({ success: true });
+    audio.onerror = () => finish({ success: false, error: 'Could not play pronunciation audio.' });
+    audio.play().catch((err: unknown) => {
+      finish({
+        success: false,
+        error: err instanceof Error ? err.message : 'Playback failed.',
+      });
+    });
+  });
+}
+
+export const wordService = {
+  fetchWordExplanation,
+  fetchWordDetailed,
+  fetchWord,
+  getSearchHistory,
+  saveSearchToHistory,
+  removeSearchFromHistory,
+  clearSearchHistory,
+  getLookupHistoryEntries,
+  getSettings,
+  saveSettings,
+  getSavedWords,
+  getAllSavedWordsRaw,
+  toggleSavedWord,
+  removeSavedWord,
+  updateSavedWord,
+  upsertSavedWords,
+  clearSavedWords,
+  getCacheStats,
+  clearDictionaryCache,
+  getLearningStats,
+  saveLearningStats,
+  recordWordReview,
+  incrementLookupStat,
+};

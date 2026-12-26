@@ -1,0 +1,362 @@
+import {
+  buildContextCloze,
+  getDueWords,
+  getWordSRS,
+  pickDistinctOptions,
+  reviewWordSRS,
+  shuffle,
+  updateStatsAfterReview,
+} from './srsService.ts';
+import { practiceKey, practiceStats, type DrillKind, type PracticeSession } from './practiceLog.ts';
+import type { LearningStats, SavedWord, SRSRating } from './wordType.ts';
+
+type Random = () => number;
+export interface Drill {
+  kind: DrillKind;
+  word: string;
+  prompt: string;
+  answer: string;
+  choices: string[];
+  source?: 'reading' | 'example';
+  partOfSpeech?: string;
+  retry?: boolean;
+  hint?: string;
+}
+
+export interface PracticeRound {
+  session: PracticeSession;
+  questions: Drill[];
+}
+
+const mix: DrillKind[] = [
+  'meaning',
+  'context',
+  'typing',
+  'builder',
+  'phrase',
+  'word',
+  'form',
+  'typing',
+];
+
+// Curated families supply real alternatives. Guessing suffixes produces nonwords.
+const families = [
+  'lucid lucidity lucidly',
+  'deft deftness deftly',
+  'nuance nuanced nuances',
+  'linger lingering lingered',
+  'glean gleaned gleaning',
+  'act action active actively',
+  'achieve achievement achievable',
+  'adapt adaptation adaptable adaptively',
+  'analyse analysis analytical analytically',
+  'benefit beneficial beneficially',
+  'care careful carefully carelessness',
+  'choose choice chosen',
+  'clear clarity clearly',
+  'confident confidence confidently',
+  'create creation creative creatively',
+  'decide decision decisive decisively',
+  'define definition definite definitely',
+  'describe description descriptive descriptively',
+  'differ difference different differently',
+  'easy ease easily',
+  'educate education educational educationally',
+  'effect effective effectively',
+  'efficient efficiency efficiently',
+  'explain explanation explanatory',
+  'express expression expressive expressively',
+  'fluent fluency fluently',
+  'happy happiness happily',
+  'help helpful helpfully helpfulness',
+  'imagine imagination imaginative imaginatively',
+  'improve improvement improved',
+  'important importance importantly',
+  'inform information informative',
+  'know knowledge knowledgeable',
+  'learn learning learned learner',
+  'natural nature naturally',
+  'patient patience patiently',
+  'possible possibility possibly',
+  'precise precision precisely',
+  'quick quickness quickly',
+  'quiet quietness quietly',
+  'read reader reading readable',
+  'real reality really',
+  'recognize recognition recognizable',
+  'relate relation related relative relatively',
+  'rely reliance reliable reliably',
+  'resilient resilience resiliently',
+  'respond response responsive',
+  'significant significance significantly',
+  'simple simplicity simply simplify',
+  'slow slowly slowness',
+  'solve solution solvable',
+  'strong strength strengthen strongly',
+  'succeed success successful successfully',
+  'think thought thoughtful thoughtfully',
+  'understand understanding understandable understandably',
+  'use useful usefully usefulness',
+  'vary variation various variously',
+  'write writing writer written',
+].map((row) => row.split(' '));
+
+const pairs: Record<string, [string, string, string[]]> = {
+  decision: ['We need to _____ a decision today.', 'make', ['do', 'build', 'bring']],
+  attention: ['Please _____ attention to the last line.', 'pay', ['spend', 'give away', 'cost']],
+  progress: ['We can _____ progress with daily practice.', 'make', ['do', 'set', 'give']],
+  evidence: [
+    'The researchers found _____ evidence for the theory.',
+    'strong',
+    ['loud', 'tall', 'wide'],
+  ],
+  responsibility: [
+    'She agreed to _____ responsibility for the project.',
+    'take',
+    ['do', 'make', 'wear'],
+  ],
+  rain: ['The match was cancelled because of _____ rain.', 'heavy', ['strong', 'tall', 'deep']],
+  mistake: ['Anyone can _____ a mistake.', 'make', ['do', 'set', 'hold']],
+  conclusion: ['What conclusion can we _____ from this?', 'draw', ['pull', 'carry', 'collect']],
+  risk: ['Would you _____ the risk?', 'take', ['make', 'do', 'perform']],
+  effort: ['They made a _____ effort to finish on time.', 'real', ['tall', 'wide', 'long']],
+  deadline: ['We worked late to _____ the deadline.', 'meet', ['greet', 'arrive', 'do']],
+  aware: ['She was _____ aware of the danger.', 'fully', ['greatly', 'hard', 'heavily']],
+  advice: ['Could you _____ me some advice?', 'give', ['say', 'tell', 'do']],
+  glean: ['What could you glean _____ the report?', 'from', ['by', 'at', 'toward']],
+  linger: ['The smell of cinnamon can linger _____ the air.', 'in', ['at', 'onto', 'along']],
+};
+
+const fillers = [
+  { word: 'lantern', definition: 'A portable lamp with a protective case.' },
+  { word: 'wander', definition: 'To walk with no fixed destination.' },
+  { word: 'brittle', definition: 'Easily broken into pieces.' },
+  { word: 'harbor', definition: 'A sheltered place for ships.' },
+];
+
+function scramble(sentence: string, rng: Random) {
+  const tokens = sentence.split(' ');
+  const tiles = shuffle(tokens, rng);
+  if (tiles.join(' ') === sentence) tiles.push(tiles.shift()!);
+  return tiles;
+}
+
+function sentenceFor(target: SavedWord, kind: DrillKind) {
+  for (const source of ['reading', 'example'] as const) {
+    const text = (source === 'reading' ? target.contextSentence : target.example)
+      ?.trim()
+      .replace(/\s+/gu, ' ');
+    if (!text || text.length > 500 || text.includes('_____')) continue;
+    const cloze = buildContextCloze(target.word, text);
+    if (!cloze) continue;
+    if (kind === 'builder') {
+      const tokens = text.split(' ');
+      if (tokens.length < 3 || tokens.length > 18 || new Set(tokens).size < 2) continue;
+    }
+    return { text, source, cloze };
+  }
+}
+
+// Only ask about a pairing that actually appeared next to the word. Preserve
+// punctuation and avoid treating articles as a useful collocation.
+function pairedWord(text: string, word: string) {
+  const tokens = [...text.matchAll(/[\p{L}\p{M}]+(?:[’'-][\p{L}\p{M}]+)*/gu)];
+  const i = tokens.findIndex((m) => practiceKey(m[0]) === practiceKey(word));
+  if (i < 0) return;
+  for (const j of [i + 1, i - 1]) {
+    const candidate = tokens[j];
+    if (
+      !candidate ||
+      /^(the|a|an|and|or|is|are|was|were|be|it|he|she|they|we|you|i|this|that|my|his|her|their|our|to)$/i.test(
+        candidate[0],
+      )
+    )
+      continue;
+    const [left, right] = [tokens[Math.min(i, j)], tokens[Math.max(i, j)]];
+    if (text.slice(left.index! + left[0].length, right.index!) !== ' ') continue;
+    const answer = candidate[0];
+    if (practiceKey(answer) === practiceKey(word)) continue;
+    return {
+      answer,
+      prompt:
+        text.slice(0, candidate.index) + '_____' + text.slice(candidate.index! + answer.length),
+    };
+  }
+}
+
+function makeDrill(
+  kind: DrillKind,
+  target: SavedWord,
+  pool: SavedWord[],
+  rng: Random,
+): Drill | undefined {
+  const { word, definition, partOfSpeech } = target;
+  const key = practiceKey(word);
+  const base = { kind, word, partOfSpeech, choices: [] as string[] };
+  if (kind === 'typing') return { ...base, prompt: definition, answer: word };
+  if (kind === 'meaning' || kind === 'word') {
+    const field = kind === 'meaning' ? 'definition' : 'word';
+    const answer = target[field];
+    const distractors = pool.filter(
+      (w) => practiceKey(w.word) !== key && practiceKey(w.definition) !== practiceKey(definition),
+    );
+    const candidates = (distractors.length ? distractors : fillers).map((item) => item[field]);
+    return {
+      ...base,
+      prompt: kind === 'meaning' ? word : definition,
+      answer,
+      choices: pickDistinctOptions(answer, candidates, 4, rng),
+    };
+  }
+  if (kind === 'phrase' && Object.hasOwn(pairs, key)) {
+    const [prompt, answer, others] = pairs[key];
+    return {
+      ...base,
+      prompt,
+      answer,
+      source: 'example',
+      choices: pickDistinctOptions(answer, others, 4, rng),
+    };
+  }
+  const sentence = sentenceFor(target, kind);
+  if (!sentence) return;
+  const { source, cloze, text } = sentence;
+  if (kind === 'context') return { ...base, prompt: cloze, answer: word, source, hint: definition };
+  if (kind === 'builder')
+    return { ...base, prompt: word, answer: text, source, choices: scramble(text, rng) };
+  if (kind === 'form') {
+    const family = families.find((row) => row.includes(key));
+    if (!family) return;
+    return { ...base, source, prompt: cloze, answer: key, choices: shuffle(family, rng) };
+  }
+  const pair = pairedWord(text, word);
+  if (!pair) return;
+  const others = pool.map((w) => w.word).filter((w) => practiceKey(w) !== key);
+  if (others.length < 3) others.push('very', 'through', 'clear', 'under');
+  return { ...base, ...pair, source, choices: pickDistinctOptions(pair.answer, others, 4, rng) };
+}
+
+export function startPractice(
+  words: SavedWord[],
+  mode: PracticeSession['mode'] = 'daily',
+  history: PracticeSession[] = [],
+  now = Date.now(),
+  rng: Random = Math.random,
+): PracticeRound {
+  const active = words.filter((w) => !w.deletedAt && w.word.trim() && w.definition.trim());
+  if (!active.length) throw new Error('Save a word before starting a session.');
+  const weak = new Map(
+    practiceStats(history.slice(0, 10))
+      .filter((w) => w.misses)
+      .map((w, i) => [practiceKey(w.word), i]),
+  );
+  const priority = (w: SavedWord) => weak.get(practiceKey(w.word)) ?? Number.MAX_SAFE_INTEGER;
+  const due = getDueWords(active, now).sort((a, b) => priority(a) - priority(b));
+  const pool = [
+    ...due,
+    ...active
+      .filter((w) => getWordSRS(w, now).dueAt > now)
+      .sort(
+        (a, b) => priority(a) - priority(b) || getWordSRS(a, now).dueAt - getWordSRS(b, now).dueAt,
+      ),
+  ];
+  const targets = pool.slice(0, 8);
+  const questions: Drill[] = [];
+  if (mode === 'typing') {
+    for (const w of targets) questions.push(makeDrill('typing', w, active, rng)!);
+  } else {
+    // Assign the constrained slots first. A word with the only reading
+    // sentence should not be consumed by a definition question.
+    const variants = targets.map((w) =>
+      [...new Set(mix)].flatMap((kind) => makeDrill(kind, w, active, rng) ?? []),
+    );
+    const ordered = variants
+      .slice(history.length % targets.length)
+      .concat(variants.slice(0, history.length % targets.length));
+    const uses = new Map<string, number>();
+    for (const slot of [1, 6, 3, 4, 0, 2, 5, 7]) {
+      const requested = mix[slot];
+      const fewest = Math.min(...targets.map((w) => uses.get(w.word) ?? 0));
+      const rank = (q: Drill) => {
+        const duplicate = questions.some((other) => other.word === q.word && other.kind === q.kind);
+        const adjacent =
+          questions[slot - 1]?.word === q.word || questions[slot + 1]?.word === q.word;
+        const used = uses.get(q.word) ?? 0;
+        // Give each selected word a turn. Small collections can reuse words
+        // in different modes without asking the exact same question twice.
+        return (
+          Number(duplicate) * 1000 +
+          Number(used > fewest && targets.length === 8) * 500 +
+          Number(q.kind !== requested) * 100 +
+          Number(q.kind === 'context' && q.source !== 'reading') * 20 +
+          used * 10 +
+          Number(adjacent) * 5 +
+          (q.kind === 'typing' ? 0 : 1)
+        );
+      };
+      const selected = ordered.flat().sort((a, b) => rank(a) - rank(b))[0];
+      questions[slot] = selected;
+      uses.set(selected.word, (uses.get(selected.word) ?? 0) + 1);
+    }
+  }
+  return { session: { id: crypto.randomUUID(), mode, startedAt: now, attempts: [] }, questions };
+}
+
+export function checkAnswer(drill: Drill, input: string) {
+  const normalize = (value: string) =>
+    value.normalize('NFC').trim().replace(/\s+/gu, ' ').replaceAll('’', "'").toLowerCase();
+  return normalize(input) === normalize(drill.answer);
+}
+
+export function gradePractice(
+  round: PracticeRound,
+  words: SavedWord[],
+  stats: LearningStats,
+  input: string,
+  now = Date.now(),
+  rng: Random = Math.random,
+) {
+  const { session } = round;
+  const questions = [...round.questions];
+  const question = questions[session.attempts.length];
+  if (!question || session.completedAt !== undefined) throw new Error('This session has ended.');
+  const word = words.find((w) => w.word === question.word && !w.deletedAt);
+  if (!word) throw new Error('This word is no longer available. Start a new session.');
+  const correct = checkAnswer(question, input);
+  const previous = session.attempts.filter((a) => a.word === word.word);
+  const rating: SRSRating = !correct ? 'again' : previous.some((a) => !a.correct) ? 'hard' : 'good';
+  const attempts = [
+    ...session.attempts,
+    { word: word.word, kind: question.kind, correct, retry: !!question.retry },
+  ];
+  if (!correct && !question.retry) {
+    const choices =
+      question.kind === 'builder' ? scramble(question.answer, rng) : shuffle(question.choices, rng);
+    questions.push({ ...question, choices, retry: true });
+    // Reserve a retry for every first miss without an endless loop. In a hard
+    // round, trade an unseen primary exercise for a retry before the 12th slot.
+    if (questions.length === 12) {
+      const unseen = questions.findLastIndex((q, i) => i >= attempts.length && !q.retry);
+      if (unseen >= 0) questions.splice(unseen, 1);
+    }
+  }
+  const next = reviewWordSRS(word.srs, rating, now);
+  // Repeated exposure minutes apart is not a new spacing interval. Keep the
+  // first success or shortened lapse schedule until the next session.
+  const srs =
+    correct && word.srs && (previous.length > 0 || word.srs.dueAt > now)
+      ? { ...word.srs, lastReviewedAt: now }
+      : next;
+  const savedWords = words.map((w) => (w === word ? { ...w, srs, updatedAt: now } : w));
+  const updated: PracticeSession = {
+    ...session,
+    attempts,
+    ...(attempts.length === questions.length ? { completedAt: now } : {}),
+  };
+  return {
+    round: { questions, session: updated },
+    savedWords,
+    stats: updateStatsAfterReview(stats, rating, now),
+    correct,
+  };
+}
