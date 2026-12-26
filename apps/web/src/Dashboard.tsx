@@ -30,7 +30,7 @@ import {
   type PracticeSession,
   type SavedWord,
 } from '@gloss/core';
-import { samples } from './library.ts';
+import { goalReviewWords, samples } from './library.ts';
 import { Bolt, CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
 
 type Start = (mode: PracticeSession['mode'], pool?: SavedWord[]) => void;
@@ -52,11 +52,16 @@ function GoalAndStreak({
   stats,
   progress,
   editGoal,
-}: Pick<DashboardProps, 'stats' | 'progress' | 'editGoal'>) {
+  words,
+  busy,
+  start,
+}: Pick<DashboardProps, 'stats' | 'progress' | 'editGoal' | 'words' | 'busy' | 'start'>) {
   const { streak, todayReviewed, week, remaining } = progress;
   const done = remaining === 0;
   const percent = Math.min(100, (todayReviewed / stats.dailyGoal) * 100);
   const active = week.some((day) => day.today && day.active);
+  const extra = active ? goalReviewWords(words, remaining) : [];
+  const reviewsLeft = `${remaining} more ${remaining === 1 ? 'review' : 'reviews'}`;
   return (
     <section className="panel daily-stats" aria-label="Daily progress">
       <div className="section-heading">
@@ -129,11 +134,21 @@ function GoalAndStreak({
         })}
       </div>
       <p className="streak-hint">
-        {active
-          ? 'Come back tomorrow to keep it going.'
-          : streak
-            ? 'Review or look up a word to keep it going.'
-            : 'Review or look up a word to start a streak.'}
+        {extra.length ? (
+          <button className="link-btn" disabled={busy} onClick={() => start('typing', extra)}>
+            Finish your goal · {remaining} {remaining === 1 ? 'review' : 'reviews'} <ArrowRight />
+          </button>
+        ) : active ? (
+          done ? (
+            'Come back tomorrow to keep it going.'
+          ) : (
+            `${reviewsLeft} to reach your goal.`
+          )
+        ) : streak ? (
+          'Review or look up a word to keep it going.'
+        ) : (
+          'Review or look up a word to start a streak.'
+        )}
       </p>
     </section>
   );

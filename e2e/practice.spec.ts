@@ -209,4 +209,13 @@ test('flashcards are fully keyboard operable and distinguish missed and recalled
     'aria-valuenow',
     '5',
   );
+  await click(page, 'Finish your goal · 5 reviews');
+  await expect(dialog).toContainText('Typing recall');
+  await expect(page.getByLabel('Your answer')).toBeVisible();
+  await click(page, 'Exit practice');
+  await click(page, 'Sentence builder');
+  await click(page, 'I don’t know');
+  await expect(dialog).not.toContainText('Choose tiles in order');
+  await expect(dialog.locator('.builder-definition')).not.toBeEmpty();
+  await expect(dialog.getByRole('status')).toContainText('You’ll see this one again');
 });

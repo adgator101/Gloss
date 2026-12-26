@@ -21,6 +21,15 @@ export interface Library {
   practiceVault?: string;
 }
 
+// Offer a short typing round only when it can cover the remaining goal with
+// distinct words. Use the same selection on the dashboard and the results page.
+export function goalReviewWords(words: SavedWord[], remaining: number) {
+  if (remaining < 1 || remaining > 5 || remaining > words.length) return [];
+  return words
+    .toSorted((a, b) => (a.srs?.dueAt ?? a.savedAt) - (b.srs?.dueAt ?? b.savedAt))
+    .slice(0, remaining);
+}
+
 export const embedded =
   ['chrome-extension:', 'moz-extension:'].includes(globalThis.location?.protocol) &&
   Boolean(globalThis.chrome?.runtime?.id);

@@ -332,7 +332,8 @@ dialog.practice {
   min-height: 86px;
   padding: 14px 0;
 }
-.sentence-line p {
+.sentence-line p,
+.builder-definition {
   color: var(--muted);
 }
 .builder button:not(.reset-tiles) {
