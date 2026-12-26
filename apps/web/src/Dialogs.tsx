@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type FormEvent } from 'react';
 import { ArrowUpRight, Trash2, X } from 'lucide-react';
 import {
   formatInterval,
@@ -21,7 +21,7 @@ export function Modal({
   busy?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = ref.current!;
     node.showModal();
     return () => node.close();

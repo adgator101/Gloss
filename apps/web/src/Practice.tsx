@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -344,7 +344,7 @@ export function Practice({ initial, words, onClose, onUpdate, start, startError 
   const input = builder ? picked.map((i) => drill.choices[i]).join(' ') : selected;
   const ready = builder ? picked.length === drill.choices.length : !!input.trim();
   const title = modeTitle[session.mode];
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
     return () => node.close();

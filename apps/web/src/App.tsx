@@ -257,9 +257,9 @@ export default function App() {
     <>
       <header className="top">
         <div className="wrap">
-          <a href="#today" className="brand" aria-label="Gloss Studio home">
+          <a href="#today" className="brand" title="Gloss Studio home">
             <img src="./favicon.svg" alt="" width="38" height="38" />
-            Gloss<span>Studio</span>
+            Gloss <span>Studio</span>
           </a>
           <nav aria-label="Studio">
             {pages.map(({ id, title, Icon }) => (
@@ -273,7 +273,8 @@ export default function App() {
             <a
               className="header-score"
               href="#progress"
-              aria-label={`${progress.streak}-day streak and ${progress.xp} XP. View progress`}
+              title="View progress"
+              aria-description={`${progress.streak}-day streak. View progress.`}
             >
               <span title="Daily streak">
                 <Fire />

@@ -271,8 +271,9 @@ function ModeCards({
             className={'mode-card ' + theme}
             onClick={action}
             disabled={busy}
-            aria-label={label}
-            aria-description={words.length ? sub : 'Adds five starter words and starts practice.'}
+            aria-description={
+              words.length ? undefined : 'Adds five starter words and starts practice.'
+            }
           >
             <Art />
             <div>
