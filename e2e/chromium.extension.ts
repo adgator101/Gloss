@@ -53,6 +53,14 @@ test(
       );
       await expect(studio.getByRole('heading', { name: 'crescent', exact: true })).toBeVisible();
       await expect(studio.locator('.word-focus mark')).toHaveText('crescent');
+      const launcher = popup.getByRole('region', { name: 'Practice in Studio' });
+      await expect(launcher.getByRole('heading')).toHaveText('crescent');
+      const launched = context.waitForEvent('page');
+      await launcher.getByRole('button', { name: 'Practice word' }).click();
+      const focused = await launched;
+      await expect(focused.getByRole('heading', { name: 'crescent', exact: true })).toBeVisible();
+      expect(focused.url()).not.toContain('crescent');
+      await focused.close();
       await expect(studio.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
         'aria-valuemax',
         '5',
@@ -82,6 +90,7 @@ test(
       await popup.bringToFront();
       await popup.getByRole('tab', { name: /^Study/ }).click();
       await expect(popup.getByText(/15 reviews today/)).toBeVisible();
+      await expect(launcher).not.toContainText('crescent');
       expect(await accessibilityIssues(popup)).toEqual([]);
       const practicePage = context.waitForEvent('page');
       await popup.getByRole('button', { name: 'Typing recall', exact: true }).click();
@@ -93,6 +102,9 @@ test(
       await typing.getByRole('button', { name: 'Done' }).click();
       await expect(studio.getByRole('banner')).toContainText('10 XP');
       await popup.bringToFront();
+      await popup.getByRole('tab', { name: 'Lookup', exact: true }).click();
+      await expect(launcher.getByRole('heading')).toHaveText('Recall a word');
+      await expect(launcher).not.toContainText('crescent');
       await popup.getByRole('tab', { name: 'Stats', exact: true }).click();
       await expect(popup.getByText('10 XP', { exact: true })).toBeVisible();
       await expect(popup.getByText(/15 reviews today/)).toBeVisible();

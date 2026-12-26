@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 @keyframes gloss-pulse {
   0%,
@@ -27,7 +27,7 @@ body,
   margin: 0;
   padding: 0;
   box-sizing: border-box;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -61,8 +61,13 @@ select:focus-visible,
 }
 
 .gloss-interactive {
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease,
-    box-shadow 0.14s ease, transform 0.1s ease, opacity 0.14s ease;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease,
+    box-shadow 0.14s ease,
+    transform 0.1s ease,
+    opacity 0.14s ease;
 }
 
 .gloss-interactive:active:not(:disabled) {
@@ -119,53 +124,47 @@ select:focus-visible,
   margin-left: 5px;
 }
 .gloss-lesson {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
   border-radius: 15px;
-  padding: 15px 16px;
-  color: #fff;
-  background: linear-gradient(105deg, #292269 0%, #44309b 65%);
-  box-shadow: 0 3px 6px #21186416;
-}
-.gloss-lesson img {
-  position: absolute;
-  inset: 0 0 0 auto;
-  height: 100%;
-  width: auto;
-  max-width: none;
-  z-index: -2;
-}
-.gloss-lesson::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(90deg, #292269 0%, #34277ee8 39%, transparent 71%);
+  padding: 16px 18px;
+  color: #fffbed;
+  background: #123c33;
 }
 .gloss-lesson.compact {
   padding: 11px 13px;
 }
-.gloss-lesson.compact::after {
-  background: linear-gradient(90deg, #292269, #34277ee8 43%, transparent 78%);
+.lesson-kicker {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffdc76;
 }
 .gloss-lesson h2 {
-  font-weight: 800;
-  font-size: 20px;
-  line-height: 1.25;
-  letter-spacing: -0.035em;
-  margin: 0 0 4px;
+  width: fit-content;
+  max-width: 100%;
+  font:
+    400 32px/1.27 Georgia,
+    'Noto Serif',
+    serif;
+  letter-spacing: -0.055em;
+  margin: 4px 0 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-bottom: 3px solid #ffcf5a;
 }
 .gloss-lesson p {
-  font-size: 12px;
-  font-weight: 600;
-  color: #f2efff;
+  font-size: 13px;
+  font-weight: 550;
+  color: #ecf2e6;
 }
 .gloss-lesson p span {
-  color: #ffde76;
-  margin: 0 3px;
+  color: #ffcf5a;
+  margin-inline: 3px;
 }
 .gloss-lesson-actions {
+  flex-wrap: wrap;
   margin-top: 12px;
   display: flex;
   gap: 8px;
@@ -175,7 +174,7 @@ select:focus-visible,
 }
 .gloss-lesson-actions button {
   background: #ffdc65;
-  color: #302465;
+  color: #123a31;
   border-radius: 9px;
   box-shadow: inset 0 -2px #e99e2a;
   padding: 7px 11px 9px;
@@ -185,11 +184,13 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  transition: transform 0.14s, background-color 0.14s;
+  transition:
+    transform 0.14s,
+    background-color 0.14s;
 }
 .gloss-lesson-actions button + button {
-  background: #fcfaff;
-  box-shadow: inset 0 -2px #c2b4fb;
+  background: #fffbed;
+  box-shadow: inset 0 -2px #c9d7ce;
 }
 .gloss-lesson-actions button:hover {
   transform: translateY(-2px);

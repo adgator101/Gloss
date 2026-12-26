@@ -1587,7 +1587,7 @@ const ToolBarUI = () => {
                 <StudioLauncher
                   progress={progress}
                   goal={stats.dailyGoal}
-                  empty={!activeSavedWords.length}
+                  words={activeSavedWords}
                 />
                 <section
                   style={{
@@ -2107,7 +2107,7 @@ const ToolBarUI = () => {
             <StudioLauncher
               progress={progress}
               goal={stats.dailyGoal}
-              empty={!activeSavedWords.length}
+              words={activeSavedWords}
               compact
             />
             <StudyPanel

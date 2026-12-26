@@ -56,7 +56,7 @@ export function wordProgress(words: SavedWord[], sessions: PracticeSession[], no
 // gaps in words already scheduled for later, without changing their due dates.
 export function focusWord(
   words: SavedWord[],
-  now: number,
+  now = Date.now(),
   previous?: string,
 ): SavedWord | undefined {
   let next: SavedWord | undefined;
