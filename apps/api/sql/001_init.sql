@@ -121,3 +121,26 @@ DROP POLICY IF EXISTS usage_quotas_self ON usage_quotas;
 CREATE POLICY usage_quotas_self ON usage_quotas
   USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid)
   WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+
+-- Authentication starts before a tenant UUID is known. For the login transaction,
+-- permit only the identity already verified by the OIDC callback. A session lookup
+-- can read just the row matching the hash of the presented opaque token.
+DROP POLICY IF EXISTS users_login_read ON users;
+CREATE POLICY users_login_read ON users FOR SELECT
+  USING (NULLIF(current_setting('app.current_user_id', true), '') IS NULL
+    AND google_sub = NULLIF(current_setting('app.google_sub', true), ''));
+
+DROP POLICY IF EXISTS users_login_create ON users;
+CREATE POLICY users_login_create ON users FOR INSERT
+  WITH CHECK (NULLIF(current_setting('app.current_user_id', true), '') IS NULL
+    AND google_sub = NULLIF(current_setting('app.google_sub', true), ''));
+
+DROP POLICY IF EXISTS users_login_update ON users;
+CREATE POLICY users_login_update ON users FOR UPDATE
+  USING (NULLIF(current_setting('app.current_user_id', true), '') IS NULL
+    AND google_sub = NULLIF(current_setting('app.google_sub', true), ''));
+
+DROP POLICY IF EXISTS sessions_resolve ON sessions;
+CREATE POLICY sessions_resolve ON sessions FOR SELECT
+  USING (NULLIF(current_setting('app.current_user_id', true), '') IS NULL
+    AND token_hash = decode(NULLIF(current_setting('app.session_hash', true), ''), 'hex'));

@@ -1,0 +1,518 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import { after, before, describe, it } from 'node:test';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { loadConfig } from '../src/config.ts';
+import { createApiHandler } from '../src/server.ts';
+import type { ApiStore } from '../src/store.ts';
+
+async function startFixture(store: ApiStore, overrides: Record<string, string | undefined> = {}) {
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const publicJwk = await exportJWK(publicKey);
+  publicJwk.alg = 'RS256';
+  publicJwk.use = 'sig';
+  publicJwk.kid = 'test-key';
+  const verifyKey = createLocalJWKSet({ keys: [publicJwk] });
+
+  const sessionKey = randomBytes(32).toString('base64url');
+  let lastNonce = '';
+  let lastFetchUrl = '';
+  let lastFetchInit: RequestInit | undefined;
+  let nextSub = 'google-sub-1';
+  let nextEmail = 'learner@example.com';
+
+  const fetchFn: typeof fetch = async (input, init) => {
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    lastFetchUrl = url;
+    lastFetchInit = init;
+
+    if (url === 'https://oauth2.googleapis.com/token') {
+      const params = new URLSearchParams(String(init?.body ?? ''));
+      const verifier = params.get('code_verifier') ?? '';
+      assert.ok(verifier.length >= 20);
+      const idToken = await new SignJWT({
+        sub: nextSub,
+        email: nextEmail,
+        email_verified: true,
+        nonce: lastNonce,
+        azp: 'google-client-123',
+      })
+        .setProtectedHeader({ alg: 'RS256', kid: 'test-key' })
+        .setIssuer('https://accounts.google.com')
+        .setAudience('google-client-123')
+        .setIssuedAt()
+        .setExpirationTime('5m')
+        .sign(privateKey);
+      return Response.json({
+        access_token: 'access-tok-xyz',
+        id_token: idToken,
+        token_type: 'Bearer',
+      });
+    }
+
+    if (url.startsWith('https://api.dictionaryapi.dev/')) {
+      if (url.endsWith('/wiktword')) return new Response('Not found', { status: 404 });
+      return Response.json([
+        {
+          word: 'lucid',
+          phonetics: [{ text: '/ˈluː.sɪd/', audio: 'https://cdn.example.com/lucid-us.mp3' }],
+          meanings: [
+            {
+              partOfSpeech: 'adjective',
+              definitions: [{ definition: 'Clear and easy to understand.' }],
+            },
+          ],
+        },
+      ]);
+    }
+
+    if (url.startsWith('https://en.wiktionary.org/')) {
+      const headers = new Headers(init?.headers);
+      assert.match(headers.get('User-Agent') ?? '', /^GlossAPI\//);
+      return Response.json({
+        en: [{ partOfSpeech: 'noun', definitions: [{ definition: '<b>Fallback</b> meaning.' }] }],
+      });
+    }
+
+    if (url.startsWith('https://api.datamuse.com/')) {
+      const parsed = new URL(url);
+      if (parsed.searchParams.has('rel_syn')) return Response.json([{ word: 'clear' }]);
+      if (parsed.searchParams.has('rel_ant')) return Response.json([{ word: 'muddy' }]);
+      if (parsed.searchParams.has('rel_rhy')) return Response.json([{ word: 'druid' }]);
+      if (parsed.searchParams.has('ml')) return Response.json([{ word: 'transparent' }]);
+      return Response.json([]);
+    }
+
+    if (url.endsWith('/chat/completions')) {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        messages: Array<{ content: string }>;
+      };
+      if (body.messages[0].content.includes('lexicographer')) {
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  cefrLevel: 'C1',
+                  register: 'formal',
+                  collocations: ['lucid explanation', 'lucid style'],
+                  idioms: [],
+                  wordFamily: ['lucid', 'lucidity', 'lucidly'],
+                  speakingPrompt: 'Describe a lucid explanation that helped you recently.',
+                }),
+              },
+            },
+          ],
+        });
+      }
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                correctUsage: true,
+                grammarScore: 5,
+                naturalnessScore: 5,
+                feedback: 'Clear and idiomatic usage.',
+                improvedSentence: 'She gave a lucid explanation of the architecture.',
+                collocationTip: 'Pair lucid with explanation, style, or interval.',
+              }),
+            },
+          },
+        ],
+      });
+    }
+
+    if (url.includes('.stt.speech.microsoft.com/')) {
+      return Response.json({
+        RecognitionStatus: 'Success',
+        DisplayText: 'Lucid',
+        NBest: [
+          {
+            PronunciationAssessment: {
+              PronScore: 92,
+              AccuracyScore: 94,
+              FluencyScore: 90,
+              CompletenessScore: 100,
+              ProsodyScore: 88,
+            },
+            Words: [
+              {
+                Word: 'lucid',
+                PronunciationAssessment: { AccuracyScore: 94, ErrorType: 'None' },
+                Phonemes: [{ Phoneme: 'l', PronunciationAssessment: { AccuracyScore: 95 } }],
+              },
+            ],
+          },
+        ],
+      });
+    }
+
+    return new Response('Unhandled mock URL', { status: 500 });
+  };
+
+  const config = loadConfig({
+    GLOSS_API_ORIGIN: 'http://127.0.0.1:0',
+    GLOSS_WEB_ORIGIN: 'https://studio.example.com',
+    GLOSS_EXTENSION_ORIGINS: 'chrome-extension://abcdefghijklmnop',
+    GLOSS_SESSION_KEY: sessionKey,
+    GOOGLE_CLIENT_ID: 'google-client-123',
+    GOOGLE_CLIENT_SECRET: 'google-secret-abc',
+    OPENAI_API_KEY: 'sk-test-placeholder-key',
+    OPENAI_BASE_URL: 'https://ai.example.com/v1',
+    AI_DAILY_QUOTA: '2',
+    AZURE_SPEECH_KEY: 'azure-test-key',
+    AZURE_SPEECH_REGION: 'eastus',
+    SPEECH_DAILY_SECONDS_QUOTA: '10',
+    ...overrides,
+  });
+
+  const handler = createApiHandler(config, store, { fetchFn, verifyKey });
+  const server: Server = createServer((req, res) => void handler(req, res));
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== 'string');
+  const base = `http://127.0.0.1:${addr.port}`;
+  config.apiOrigin = base;
+  config.allowInsecureLocalCookies = true;
+
+  async function signIn(sub: string, email: string): Promise<string> {
+    nextSub = sub;
+    nextEmail = email;
+    const startRes = await fetch(`${base}/v1/auth/google/start`, {
+      method: 'POST',
+      headers: { Origin: 'https://studio.example.com' },
+    });
+    assert.equal(startRes.status, 200);
+    const flowCookie = startRes.headers.getSetCookie()[0].split(';')[0];
+    const { url } = (await startRes.json()) as { url: string };
+    const authUrl = new URL(url);
+    lastNonce = authUrl.searchParams.get('nonce') ?? '';
+    const state = authUrl.searchParams.get('state') ?? '';
+    const challenge = authUrl.searchParams.get('code_challenge') ?? '';
+    assert.ok(challenge.length > 20);
+    assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
+
+    const cbRes = await fetch(`${base}/v1/auth/google/callback?code=auth-code-1&state=${state}`, {
+      headers: { Cookie: flowCookie },
+      redirect: 'manual',
+    });
+    assert.equal(cbRes.status, 303);
+    assert.equal(cbRes.headers.get('location'), 'https://studio.example.com/#sync');
+    const sessionCookie = cbRes.headers
+      .getSetCookie()
+      .find((c) => c.startsWith('gloss-api-session='))
+      ?.split(';')[0];
+    assert.ok(sessionCookie);
+    return sessionCookie;
+  }
+
+  return {
+    base,
+    store,
+    signIn,
+    getLastFetch: () => ({ url: lastFetchUrl, init: lastFetchInit }),
+    close: () =>
+      new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve()))),
+  };
+}
+
+export function testApi(name: string, createStore: () => ApiStore) {
+  describe(name, () => {
+    let fx: Awaited<ReturnType<typeof startFixture>>;
+
+    before(async () => {
+      fx = await startFixture(createStore());
+    });
+    after(async () => {
+      await fx?.close();
+    });
+
+    it('reports health features and enforces strict CORS allow-list', async () => {
+      const res = await fetch(`${fx.base}/v1/health`, {
+        headers: { Origin: 'https://studio.example.com' },
+      });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('access-control-allow-origin'), 'https://studio.example.com');
+      const body = (await res.json()) as { ok: boolean; features: Record<string, boolean> };
+      assert.equal(body.ok, true);
+      assert.equal(body.features.encryptedVaultSync, true);
+      assert.equal(body.features.aiCoach, true);
+      assert.equal(body.features.speechAssessment, true);
+
+      const evil = await fetch(`${fx.base}/v1/auth/google/start`, {
+        method: 'POST',
+        headers: { Origin: 'https://evil.example.net' },
+      });
+      assert.equal(evil.status, 403);
+    });
+
+    it('creates DB-backed revocable session via OAuth PKCE and invalidates immediately on logout', async () => {
+      const cookie = await fx.signIn('sub-auth-test', 'alice@example.com');
+      const me = await fetch(`${fx.base}/v1/auth/me`, { headers: { Cookie: cookie } });
+      assert.equal(me.status, 200);
+      assert.equal(
+        ((await me.json()) as { user: { email: string } }).user.email,
+        'alice@example.com',
+      );
+
+      // Confirm only SHA-256 hash is stored, never raw token.
+      const rawToken = cookie.split('=')[1];
+      assert.ok(
+        await fx.store.getActiveSessionByHash(createHash('sha256').update(rawToken).digest()),
+      );
+
+      const logout = await fetch(`${fx.base}/v1/auth/logout`, {
+        method: 'POST',
+        headers: { Cookie: cookie, Origin: 'https://studio.example.com' },
+      });
+      assert.equal(logout.status, 200);
+
+      const afterLogout = await fetch(`${fx.base}/v1/auth/me`, { headers: { Cookie: cookie } });
+      assert.equal(afterLogout.status, 401);
+    });
+
+    it('stores E2EE vault headers, enforces optimistic locking (409), and isolates tenants', async () => {
+      const alice = await fx.signIn('sub-alice', 'alice2@example.com');
+      const bob = await fx.signIn('sub-bob', 'bob@example.com');
+
+      const putVault = await fetch(`${fx.base}/v1/vault`, {
+        method: 'PUT',
+        headers: {
+          Cookie: alice,
+          Origin: 'https://studio.example.com',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          schemaVersion: 1,
+          cipher: 'AES-256-GCM',
+          kdfParams: { name: 'PBKDF2-SHA256', iterations: 600_000, salt: 'a'.repeat(24) },
+          passphraseWrap: { iv: 'b'.repeat(16), ciphertext: 'c'.repeat(64) },
+          recoveryWrap: { iv: 'd'.repeat(16), ciphertext: 'e'.repeat(64) },
+        }),
+      });
+      assert.equal(putVault.status, 200);
+
+      const createRecord = await fetch(`${fx.base}/v1/records/word-1`, {
+        method: 'PUT',
+        headers: {
+          Cookie: alice,
+          Origin: 'https://studio.example.com',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          recordType: 'word',
+          expectedVersion: 0,
+          iv: 'f'.repeat(16),
+          ciphertext: 'g'.repeat(40),
+          deleted: false,
+          updatedAtMs: 1000,
+        }),
+      });
+      assert.equal(createRecord.status, 200);
+      assert.equal(
+        ((await createRecord.json()) as { record: { version: number } }).record.version,
+        1,
+      );
+
+      // Concurrent stale write must return 409 Conflict instead of overwriting.
+      const conflict = await fetch(`${fx.base}/v1/records/word-1`, {
+        method: 'PUT',
+        headers: {
+          Cookie: alice,
+          Origin: 'https://studio.example.com',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          recordType: 'word',
+          expectedVersion: 0,
+          iv: 'h'.repeat(16),
+          ciphertext: 'i'.repeat(40),
+          deleted: false,
+          updatedAtMs: 1001,
+        }),
+      });
+      assert.equal(conflict.status, 409);
+
+      // Tenant isolation: Bob sees zero of Alice's records.
+      const bobList = await fetch(`${fx.base}/v1/records`, { headers: { Cookie: bob } });
+      assert.equal(bobList.status, 200);
+      assert.equal(((await bobList.json()) as { records: unknown[] }).records.length, 0);
+    });
+
+    it('caches dictionary lookups, sends Wiktionary User-Agent, and enriches Datamuse relations', async () => {
+      const first = await fetch(`${fx.base}/v1/dictionary/lucid`);
+      assert.equal(first.status, 200);
+      assert.equal(((await first.json()) as { cached: boolean }).cached, false);
+
+      const second = await fetch(`${fx.base}/v1/dictionary/lucid`);
+      assert.equal(second.status, 200);
+      assert.equal(((await second.json()) as { cached: boolean }).cached, true);
+
+      const wikt = await fetch(`${fx.base}/v1/dictionary/wiktword`);
+      assert.equal(wikt.status, 200);
+      assert.equal(((await wikt.json()) as { source: string }).source, 'wiktionary');
+
+      const lex = await fetch(`${fx.base}/v1/dictionary/lucid/lexical`);
+      assert.equal(lex.status, 200);
+      const lexData = (await lex.json()) as {
+        lexical: {
+          synonyms: string[];
+          antonyms: string[];
+          rhymes: string[];
+          relatedConcepts: string[];
+        };
+      };
+      assert.deepEqual(lexData.lexical.synonyms, ['clear']);
+      assert.deepEqual(lexData.lexical.antonyms, ['muddy']);
+      assert.deepEqual(lexData.lexical.rhymes, ['druid']);
+      assert.deepEqual(lexData.lexical.relatedConcepts, ['transparent']);
+    });
+
+    it('evaluates sentences and caches phraseology enrichment while enforcing daily AI quota', async () => {
+      const cookie = await fx.signIn('sub-ai', 'ai@example.com');
+      const evalRes = await fetch(`${fx.base}/v1/ai/evaluate-sentence`, {
+        method: 'POST',
+        headers: {
+          Cookie: cookie,
+          Origin: 'https://studio.example.com',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          word: 'lucid',
+          definition: 'Clear and easy to understand.',
+          sentence: 'Her explanation was lucid and concise.',
+        }),
+      });
+      assert.equal(evalRes.status, 200);
+      const evalBody = (await evalRes.json()) as {
+        evaluation: { correctUsage: boolean };
+        remainingToday: number;
+      };
+      assert.equal(evalBody.evaluation.correctUsage, true);
+      assert.equal(evalBody.remainingToday, 1);
+
+      const enrichRes = await fetch(`${fx.base}/v1/ai/enrich`, {
+        method: 'POST',
+        headers: {
+          Cookie: cookie,
+          Origin: 'https://studio.example.com',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ word: 'lucid', definition: 'Clear and easy to understand.' }),
+      });
+      assert.equal(enrichRes.status, 200);
+      assert.equal(
+        ((await enrichRes.json()) as { enrichment: { cefrLevel: string } }).enrichment.cefrLevel,
+        'C1',
+      );
+
+      // Second uncached enrichment hits daily quota of 2 -> 429
+      const overQuota = await fetch(`${fx.base}/v1/ai/evaluate-sentence`, {
+        method: 'POST',
+        headers: {
+          Cookie: cookie,
+          Origin: 'https://studio.example.com',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          word: 'deft',
+          definition: 'Skillful and quick.',
+          sentence: 'A deft edit fixed the sentence.',
+        }),
+      });
+      assert.equal(overQuota.status, 429);
+    });
+
+    it('scores pronunciation ephemerally, rejects bad MIME types, and enforces speech seconds quota', async () => {
+      const cookie = await fx.signIn('sub-speech', 'speech@example.com');
+      const badMime = await fetch(`${fx.base}/v1/speech/assess`, {
+        method: 'POST',
+        headers: {
+          Cookie: cookie,
+          Origin: 'https://studio.example.com',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          referenceText: 'lucid',
+          mimeType: 'text/plain',
+          durationSeconds: 2,
+          audioBase64: Buffer.from('0123456789abcdef').toString('base64'),
+        }),
+      });
+      assert.equal(badMime.status, 400);
+
+      const okRes = await fetch(`${fx.base}/v1/speech/assess`, {
+        method: 'POST',
+        headers: {
+          Cookie: cookie,
+          Origin: 'https://studio.example.com',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          referenceText: 'lucid',
+          locale: 'en-US',
+          mimeType: 'audio/webm',
+          durationSeconds: 6,
+          audioBase64: Buffer.from('fake-audio-bytes-0123456789').toString('base64'),
+        }),
+      });
+      assert.equal(okRes.status, 200);
+      const body = (await okRes.json()) as {
+        assessment: {
+          overallScore: number;
+          words: Array<{ phonemes: Array<{ phoneme: string }> }>;
+        };
+        remainingSecondsToday: number;
+      };
+      assert.equal(body.assessment.overallScore, 92);
+      assert.equal(body.assessment.words[0].phonemes[0].phoneme, 'l');
+      assert.equal(body.remainingSecondsToday, 4);
+
+      // Requesting 6 more seconds exceeds the 10s quota.
+      const overQuota = await fetch(`${fx.base}/v1/speech/assess`, {
+        method: 'POST',
+        headers: {
+          Cookie: cookie,
+          Origin: 'https://studio.example.com',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          referenceText: 'lucid',
+          mimeType: 'audio/webm',
+          durationSeconds: 6,
+          audioBase64: Buffer.from('fake-audio-bytes-0123456789').toString('base64'),
+        }),
+      });
+      assert.equal(overQuota.status, 429);
+    });
+
+    it('returns 503 configured:false when optional AI and speech keys are absent', async () => {
+      const bare = await startFixture(createStore(), { OPENAI_API_KEY: '', AZURE_SPEECH_KEY: '' });
+      try {
+        const res = await fetch(`${bare.base}/v1/ai/evaluate-sentence`, {
+          method: 'POST',
+          headers: { Origin: 'https://studio.example.com', 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        assert.equal(res.status, 503);
+        assert.equal(((await res.json()) as { configured: boolean }).configured, false);
+
+        const sp = await fetch(`${bare.base}/v1/speech/assess`, {
+          method: 'POST',
+          headers: { Origin: 'https://studio.example.com', 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        assert.equal(sp.status, 503);
+        assert.equal(((await sp.json()) as { configured: boolean }).configured, false);
+      } finally {
+        await bare.close();
+      }
+    });
+  });
+}

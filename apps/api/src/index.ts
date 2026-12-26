@@ -1,27 +1,32 @@
 import { createServer } from 'node:http';
+import { Pool } from 'pg';
 import { loadConfig } from './config.ts';
 import { createApiHandler } from './server.ts';
-import { MemoryApiStore } from './store.ts';
+import { MemoryApiStore, PostgresApiStore } from './store.ts';
 
 const config = loadConfig(process.env);
+const connectionString = process.env.DATABASE_URL;
+const allowMemory =
+  process.env.NODE_ENV !== 'production' &&
+  process.env.GLOSS_ALLOW_MEMORY_STORE === '1' &&
+  config.allowInsecureLocalCookies;
 
-if (process.env.DATABASE_URL) {
-  throw new Error(
-    'Postgres driver is not bundled in the offline sandbox yet. Install `pg` and pass `new PostgresApiStore(new Pool({ connectionString: process.env.DATABASE_URL }))` in apps/api/src/index.ts.',
-  );
+if (!connectionString && !allowMemory) {
+  throw new Error('Set DATABASE_URL. Local development can opt in to GLOSS_ALLOW_MEMORY_STORE=1.');
+}
+if (process.env.NODE_ENV === 'production' && !config.apiOrigin.startsWith('https://')) {
+  throw new Error('Set an HTTPS GLOSS_API_ORIGIN for production.');
 }
 
-if (process.env.GLOSS_ALLOW_MEMORY_STORE !== '1') {
-  throw new Error(
-    'Refusing to start without DATABASE_URL. For local dev without Postgres, set GLOSS_ALLOW_MEMORY_STORE=1.',
-  );
-}
+const pool = connectionString ? new Pool({ connectionString }) : null;
+const store = pool ? new PostgresApiStore(pool) : new MemoryApiStore();
+if (store instanceof PostgresApiStore) await store.checkRowSecurity();
 
-const handler = createApiHandler(config, new MemoryApiStore());
+const handler = createApiHandler(config, store);
 const server = createServer((req, res) => {
   void handler(req, res);
 });
 
-server.listen(config.port, () => {
-  console.log(`Gloss API listening on ${config.apiOrigin} (memory store)`);
+server.listen(config.port, config.allowInsecureLocalCookies ? '127.0.0.1' : undefined, () => {
+  console.log(`Gloss API listening on ${config.apiOrigin} (${pool ? 'PostgreSQL' : 'memory store'})`);
 });

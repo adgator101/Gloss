@@ -329,11 +329,29 @@ export class PostgresApiStore implements ApiStore {
     this.pool = pool;
   }
 
-  private async withTenant<T>(userId: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
+  async checkRowSecurity(): Promise<void> {
+    const result = await this.pool.query<{ active: boolean }>(
+      `SELECT bool_and(row_security_active(name::regclass)) AS active
+       FROM unnest(ARRAY['users', 'sessions', 'vaults', 'vault_records', 'usage_quotas']) AS t(name)`,
+    );
+    if (!result.rows[0]?.active) {
+      throw new Error('Refusing to start without active row security on every user-owned table.');
+    }
+  }
+
+  private withTenant<T>(userId: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
+    return this.withScope('app.current_user_id', userId, fn);
+  }
+
+  private async withScope<T>(
+    setting: 'app.current_user_id' | 'app.google_sub' | 'app.session_hash',
+    value: string,
+    fn: (client: SqlClient) => Promise<T>,
+  ): Promise<T> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query("SELECT set_config('app.current_user_id', $1, true)", [userId]);
+      await client.query('SELECT set_config($1, $2, true)', [setting, value]);
       const result = await fn(client);
       await client.query('COMMIT');
       return result;
@@ -346,15 +364,17 @@ export class PostgresApiStore implements ApiStore {
   }
 
   async upsertGoogleUser(googleSub: string, email: string): Promise<UserRow> {
-    const res = await this.pool.query<{ id: string; google_sub: string; email: string }>(
-      `INSERT INTO users (google_sub, email)
-       VALUES ($1, $2)
-       ON CONFLICT (google_sub) DO UPDATE SET email = EXCLUDED.email, updated_at = NOW()
-       RETURNING id, google_sub, email`,
-      [googleSub, email],
-    );
-    const r = res.rows[0];
-    return { id: r.id, googleSub: r.google_sub, email: r.email };
+    return this.withScope('app.google_sub', googleSub, async (client) => {
+      const res = await client.query<{ id: string; google_sub: string; email: string }>(
+        `INSERT INTO users (google_sub, email)
+         VALUES ($1, $2)
+         ON CONFLICT (google_sub) DO UPDATE SET email = EXCLUDED.email, updated_at = NOW()
+         RETURNING id, google_sub, email`,
+        [googleSub, email],
+      );
+      const r = res.rows[0];
+      return { id: r.id, googleSub: r.google_sub, email: r.email };
+    });
   }
 
   async getUserById(userId: string): Promise<UserRow | null> {
@@ -380,41 +400,54 @@ export class PostgresApiStore implements ApiStore {
     });
   }
 
-  async getActiveSessionByHash(tokenHash: Uint8Array, now = Date.now()) {
-    // Runs using the API service lookup query before user_id is known.
-    const res = await this.pool.query<{
-      id: string;
-      user_id: string;
-      expires_at: string;
-      revoked_at: string | null;
-      google_sub: string;
-      email: string;
-    }>(
-      `SELECT s.id, s.user_id, s.expires_at, s.revoked_at, u.google_sub, u.email
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > to_timestamp($2 / 1000.0)`,
-      [Buffer.from(tokenHash), now],
-    );
-    const r = res.rows[0];
-    if (!r) return null;
-    return {
-      session: {
-        id: r.id,
-        userId: r.user_id,
+  private withSession<T>(
+    tokenHash: Uint8Array,
+    now: number,
+    fn: (client: SqlClient, session: SessionRow) => Promise<T>,
+  ): Promise<T | null> {
+    const hash = Buffer.from(tokenHash);
+    return this.withScope('app.session_hash', hash.toString('hex'), async (client) => {
+      const res = await client.query<{ id: string; user_id: string; expires_at: Date }>(
+        `SELECT id, user_id, expires_at FROM sessions
+         WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > to_timestamp($2 / 1000.0)`,
+        [hash, now],
+      );
+      const row = res.rows[0];
+      if (!row) return null;
+      await client.query("SELECT set_config('app.current_user_id', $1, true)", [row.user_id]);
+      return fn(client, {
+        id: row.id,
+        userId: row.user_id,
         tokenHash,
-        expiresAt: Date.parse(r.expires_at),
+        expiresAt: row.expires_at.getTime(),
         revokedAt: null,
-      },
-      user: { id: r.user_id, googleSub: r.google_sub, email: r.email },
-    };
+      });
+    });
+  }
+
+  async getActiveSessionByHash(tokenHash: Uint8Array, now = Date.now()) {
+    return this.withSession(tokenHash, now, async (client, session) => {
+      const res = await client.query<{ google_sub: string; email: string }>(
+        'SELECT google_sub, email FROM users WHERE id = $1',
+        [session.userId],
+      );
+      const row = res.rows[0];
+      if (!row) return null;
+      return {
+        session,
+        user: { id: session.userId, googleSub: row.google_sub, email: row.email },
+      };
+    });
   }
 
   async revokeSessionByHash(tokenHash: Uint8Array, now = Date.now()): Promise<void> {
-    await this.pool.query(
-      'UPDATE sessions SET revoked_at = to_timestamp($2 / 1000.0) WHERE token_hash = $1 AND revoked_at IS NULL',
-      [Buffer.from(tokenHash), now],
-    );
+    await this.withSession(tokenHash, now, async (client, session) => {
+      await client.query(
+        `UPDATE sessions SET revoked_at = to_timestamp($3 / 1000.0)
+         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+        [session.id, session.userId, now],
+      );
+    });
   }
 
   async getVault(userId: string): Promise<VaultHeaderRow | null> {
@@ -426,7 +459,7 @@ export class PostgresApiStore implements ApiStore {
         kdf_params: VaultHeaderRow['kdfParams'];
         passphrase_wrap: VaultHeaderRow['passphraseWrap'];
         recovery_wrap: VaultHeaderRow['recoveryWrap'];
-        updated_at: string;
+        updated_at: Date;
       }>('SELECT * FROM vaults WHERE user_id = $1', [userId]);
       const r = res.rows[0];
       if (!r) return null;
@@ -437,7 +470,7 @@ export class PostgresApiStore implements ApiStore {
         kdfParams: r.kdf_params,
         passphraseWrap: r.passphrase_wrap,
         recoveryWrap: r.recovery_wrap,
-        updatedAt: Date.parse(r.updated_at),
+        updatedAt: r.updated_at.getTime(),
       };
     });
   }
@@ -605,7 +638,7 @@ export class PostgresApiStore implements ApiStore {
       entry_json: DictionaryResponse;
       lexical_json: LexicalData | null;
       enrichment_json: PhraseologyEnrichment | null;
-      expires_at: string;
+      expires_at: Date;
     }>(
       'SELECT * FROM dictionary_cache WHERE word_key = $1 AND expires_at > to_timestamp($2 / 1000.0)',
       [wordKey, now],
@@ -618,7 +651,7 @@ export class PostgresApiStore implements ApiStore {
       entryJson: r.entry_json,
       lexicalJson: r.lexical_json,
       enrichmentJson: r.enrichment_json,
-      expiresAt: Date.parse(r.expires_at),
+      expiresAt: r.expires_at.getTime(),
     };
   }
 
@@ -692,7 +725,7 @@ export class PostgresApiStore implements ApiStore {
 
   async consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now = Date.now()) {
     const resetAt = now + windowMs;
-    const res = await this.pool.query<{ count: number; reset_at: string }>(
+    const res = await this.pool.query<{ count: number; reset_at: Date }>(
       `INSERT INTO rate_limits (bucket_key, count, reset_at)
        VALUES ($1, 1, to_timestamp($2 / 1000.0))
        ON CONFLICT (bucket_key) DO UPDATE SET
@@ -706,7 +739,7 @@ export class PostgresApiStore implements ApiStore {
     return {
       allowed,
       remaining: Math.max(0, limit - row.count),
-      resetAt: Date.parse(row.reset_at),
+      resetAt: row.reset_at.getTime(),
     };
   }
 }

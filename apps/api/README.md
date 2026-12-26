@@ -15,9 +15,12 @@ Hardened backend service for Gloss Studio & the Gloss browser extension:
 GLOSS_ALLOW_MEMORY_STORE=1 npm run dev --workspace @gloss/api
 ```
 
-## Production Postgres Wiring
+## PostgreSQL setup
 
-1. Apply [sql/001_init.sql](sql/001_init.sql) to your Supabase / Neon / Postgres 15+ database.
-2. Install `pg` (and `@types/pg`) in `@gloss/api` when online.
-3. Pass `new PostgresApiStore(new Pool({ connectionString: process.env.DATABASE_URL }))` to `createApiHandler` in `src/index.ts`.
-4. Set all env vars listed in `.env.example` via your host's secrets manager (never commit `.env`).
+1. Apply [sql/001_init.sql](sql/001_init.sql) as the migration owner on PostgreSQL 15+.
+2. Use a separate runtime role with `USAGE` on the schema and `SELECT, INSERT, UPDATE` on the application tables. The runtime role must have no administrative, ownership or RLS bypass privileges.
+3. Set `DATABASE_URL`, the HTTPS origins and required secrets from [.env.example](.env.example) in the host's secret manager. Start with `NODE_ENV=production npm run start:api` from the repository root. Startup checks that row security is active for all five tenant tables. Memory mode is limited to local development on loopback.
+
+Each transaction starts scoped to a verified Google subject, a session token hash or a tenant ID. Once a live session is resolved, user reads and revocation run under its tenant ID. Scope settings expire when the transaction ends.
+
+Run `npm run test:postgres --workspace @gloss/api` as a non-root user on Linux with PostgreSQL 15+ and `pg_config` installed. The suite creates a disposable, socket-only cluster, applies the migration, runs the HTTP suite under a restricted login role and checks cross-tenant isolation. It never uses `DATABASE_URL`. Provider responses are simulated.
