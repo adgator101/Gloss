@@ -8,6 +8,7 @@ import {
   updateStatsAfterReview,
 } from './srsService.ts';
 import { practiceKey, practiceStats, type DrillKind, type PracticeSession } from './practiceLog.ts';
+import type { WordProgress } from './wordProgress.ts';
 import type { LearningStats, SavedWord, SRSRating } from './wordType.ts';
 
 type Random = () => number;
@@ -102,6 +103,22 @@ const families = [
 ].map((row) => row.split(' '));
 
 const pairs: Record<string, [string, string, string[]]> = {
+  reluctant: [
+    'I was reluctant _____ on more work before the deadline.',
+    'to take',
+    ['taking', 'for taking'],
+  ],
+  lucid: ['She gave a lucid _____ of a difficult idea.', 'explanation', ['explain', 'explaining']],
+  nuance: ['The translator caught every nuance _____ the original text.', 'of', ['at', 'onto']],
+  deft: ['With a deft _____ of the wrist, she turned the key.', 'flick', ['flicks', 'flicked']],
+  vivid: ['I still have a vivid _____ of that day.', 'memory', ['remember', 'memorable']],
+  subtle: ['There’s a subtle difference _____ the two colours.', 'between', ['at', 'on']],
+  persuade: [
+    'I managed to persuade my friends _____ with me.',
+    'to come',
+    ['coming', 'for coming'],
+  ],
+  adapt: ['I had to adapt _____ a new sleep schedule.', 'to', ['at', 'of']],
   decision: ['We need to _____ a decision today.', 'make', ['do', 'build', 'bring']],
   attention: ['Please _____ attention to the last line.', 'pay', ['spend', 'give away', 'cost']],
   progress: ['We can _____ progress with daily practice.', 'make', ['do', 'set', 'give']],
@@ -193,7 +210,9 @@ function makeDrill(
   const { word, definition, partOfSpeech } = target;
   const key = practiceKey(word);
   const base = { kind, word, partOfSpeech, choices: [] as string[] };
-  if (kind === 'typing') return { ...base, prompt: definition, answer: word };
+  // Some saved definitions repeat the answer verbatim. Hide those mentions too.
+  const clue = () => buildContextCloze(word, definition) ?? definition;
+  if (kind === 'typing') return { ...base, prompt: clue(), answer: word };
   if (kind === 'meaning' || kind === 'word') {
     const field = kind === 'meaning' ? 'definition' : 'word';
     const answer = target[field];
@@ -221,7 +240,7 @@ function makeDrill(
   const sentence = sentenceFor(target, kind);
   if (!sentence) return;
   const { source, cloze, text } = sentence;
-  if (kind === 'context') return { ...base, prompt: cloze, answer: word, source, hint: definition };
+  if (kind === 'context') return { ...base, prompt: cloze, answer: word, source, hint: clue() };
   if (kind === 'builder')
     return { ...base, prompt: word, answer: text, source, choices: scramble(text, rng) };
   if (kind === 'form') {
@@ -238,6 +257,38 @@ function makeDrill(
 
 export function canBuildSentence(word: SavedWord) {
   return !word.deletedAt && !!sentenceFor(word, 'builder');
+}
+
+// A short daily round about one word uses the same grading, encrypted log
+// and bounded retries as the mixed session. Never invent a missing sentence.
+export function startWordPractice(
+  target: SavedWord,
+  words: SavedWord[],
+  progress: WordProgress,
+  now = Date.now(),
+  rng: Random = Math.random,
+): PracticeRound {
+  if (target.deletedAt || !target.word.trim() || !target.definition.trim())
+    throw new Error('Save a word with a meaning before starting practice.');
+  const pool = words.filter((w) => !w.deletedAt);
+  const make = (kind: DrillKind) => makeDrill(kind, target, pool, rng);
+  const meaning = make('meaning')!;
+  meaning.choices = pickDistinctOptions(meaning.answer, meaning.choices, 3, rng);
+  const recall = make('context') ?? make('typing')!;
+  const usage = Object.hasOwn(pairs, practiceKey(target.word))
+    ? make('phrase')
+    : (make('form') ?? make('builder'));
+  const due = target.srs && target.srs.status !== 'new' && target.srs.dueAt <= now;
+  const questions: Drill[] = [];
+  if (due) questions.push(recall);
+  if (progress.meaning !== 'first') questions.push(meaning);
+  if (!due && (progress.recall !== 'first' || !usage || progress.usage === 'first'))
+    questions.push(recall);
+  if (usage && progress.usage !== 'first') questions.push(usage);
+  return {
+    session: { id: crypto.randomUUID(), mode: 'daily', startedAt: now, attempts: [] },
+    questions,
+  };
 }
 
 export function startPractice(

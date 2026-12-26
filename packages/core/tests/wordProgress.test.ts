@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  DEFAULT_LEARNING_STATS,
+  createInitialSRS,
+  focusWord,
+  gradePractice,
+  practiceSchema,
+  startWordPractice,
+  wordProgress,
+  type DrillKind,
+  type PracticeSession,
+  type SavedWord,
+} from '../src/index.ts';
+
+const before = new Date(2026, 2, 8, 23, 58).getTime();
+const after = new Date(2026, 2, 9, 0, 2).getTime();
+const day = 86_400_000;
+const word: SavedWord = {
+  word: 'lucid',
+  definition: 'A lucid account is clear.',
+  savedAt: before - 1000,
+  phonetic: null,
+  partOfSpeech: 'adjective',
+  contextSentence: 'A LUCID line, a lucid explanation.',
+};
+const other = { ...word, word: 'quiet', definition: 'Making little sound.', savedAt: before - 500 };
+function session(startedAt: number, ...events: [DrillKind, boolean, boolean?][]): PracticeSession {
+  return {
+    id: String(startedAt),
+    mode: 'daily',
+    startedAt,
+    attempts: events.map(([kind, correct, retry = false]) => ({
+      word: ' LUCID ',
+      kind,
+      correct,
+      retry,
+    })),
+  };
+}
+
+test('skill evidence is per word and exercise, including incomplete sessions and retries', () => {
+  const first = session(
+    before,
+    ['word', true],
+    ['typing', false],
+    ['builder', true],
+    ['typing', true, true],
+  );
+  const second = session(before + 5, ['form', false], ['context', true]);
+  const result = wordProgress([word, other], [first]);
+  assert.deepEqual(result.get('lucid'), { meaning: 'first', recall: 'retry', usage: 'first' });
+  assert.equal(result.has('quiet'), false);
+  assert.deepEqual(wordProgress([word], [second, first]).get('lucid'), {
+    meaning: 'first',
+    recall: 'first',
+    usage: 'miss',
+  });
+  assert.equal(wordProgress([{ ...word, deletedAt: after }], [first]).size, 0);
+  assert.equal(wordProgress([{ ...word, savedAt: after }], [first]).size, 0);
+});
+
+test('later recall requires a previous success and a first encounter typed on another local day', () => {
+  const learn = session(before, ['meaning', true], ['context', true]);
+  const typing = session(after, ['typing', true]);
+  const exposed = session(after - 1, ['phrase', true]);
+  const later = (...history: PracticeSession[]) =>
+    wordProgress([word], history).get('lucid')?.later;
+  assert.equal(later(typing, learn), 'first');
+  assert.equal(later(typing, exposed, learn), undefined);
+  assert.equal(later(typing, session(before, ['meaning', false])), undefined);
+  assert.equal(later(session(after, ['context', false], ['context', true, true]), learn), 'miss');
+  assert.equal(later(session(after, ['typing', true, true]), learn), undefined);
+  assert.equal(later(session(before + 500, ['typing', true]), learn), undefined);
+  assert.equal(later(session(after + day, ['typing', false]), typing, learn), 'miss');
+});
+
+test('focus selection prioritizes overdue reviews and recent saves without mutating the library', () => {
+  const review = { ...word, srs: { ...createInitialSRS(before), status: 'review' as const } };
+  const later = { ...review, srs: { ...review.srs, dueAt: after + day } };
+  const list = [other, review];
+  assert.equal(focusWord(list, after), review);
+  assert.deepEqual(list, [other, review]);
+  assert.equal(focusWord(list, after, 'lucid'), other);
+  assert.equal(focusWord([later, other], after), other);
+  assert.equal(focusWord([word, other], after), other);
+  assert.equal(focusWord([{ ...other, deletedAt: after }], after), undefined);
+});
+
+test('one word can be learned, recalled and used without storing the answers or giving extra intervals', () => {
+  const initial = startWordPractice(word, [word, other], {}, before);
+  assert.deepEqual(
+    initial.questions.map((q) => q.kind),
+    ['meaning', 'context', 'phrase'],
+  );
+  const recall = initial.questions[1];
+  assert.equal(recall.prompt, 'A _____ line, a _____ explanation.');
+  assert.equal(recall.hint, 'A _____ account is clear.');
+  let round = initial,
+    saved = [word, other],
+    stats = DEFAULT_LEARNING_STATS;
+  for (const drill of initial.questions) {
+    const result = gradePractice(round, saved, stats, drill.answer, after);
+    round = result.round;
+    saved = result.savedWords;
+    stats = result.stats;
+  }
+  assert.ok(round.session.completedAt);
+  assert.equal(stats.correctReviews, 3);
+  assert.equal(saved[0].srs?.repetitions, 1);
+  assert.equal(saved[1], other);
+  assert.ok(practiceSchema.safeParse([round.session]).success);
+  assert.doesNotMatch(JSON.stringify(round.session), /explanation|account|prompt|answer/);
+  assert.deepEqual(wordProgress(saved, [round.session]).get('lucid'), {
+    meaning: 'first',
+    recall: 'first',
+    usage: 'first',
+  });
+});
+
+test('due review starts hidden, even without matching practice history, and missing examples fall back to typing', () => {
+  const review = { ...word, srs: { ...createInitialSRS(before), status: 'learning' as const } };
+  const due = startWordPractice(review, [review], {}, after).questions;
+  assert.equal(due[0].kind, 'context');
+  assert.doesNotMatch(due[0].prompt, /lucid/i);
+  const single = startWordPractice(other, [other], {}, after).questions;
+  assert.deepEqual(
+    single.map((q) => q.kind),
+    ['meaning', 'typing'],
+  );
+  assert.ok(single[0].choices.length > 1);
+  assert.ok(single[0].choices.includes(single[0].answer));
+  const ordinary = { ...other, word: 'coast', contextSentence: 'We went to the coast.' };
+  const first = startWordPractice(
+    ordinary,
+    [ordinary],
+    { meaning: 'first', recall: 'first' },
+    after,
+  );
+  assert.equal(first.questions[0].kind, 'builder');
+  const known = startWordPractice(
+    ordinary,
+    [ordinary],
+    { meaning: 'first', recall: 'first', usage: 'first' },
+    after,
+  );
+  assert.deepEqual(
+    known.questions.map((q) => q.kind),
+    ['context'],
+  );
+  assert.throws(
+    () => startWordPractice({ ...other, deletedAt: after }, [other], {}),
+    /Save a word/,
+  );
+});
