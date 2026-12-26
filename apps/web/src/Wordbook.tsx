@@ -29,11 +29,12 @@ export function Wordbook({
   }
 
   const tags = [...new Set(words.flatMap((item) => item.tags ?? []))].sort();
+  const activeTag = tags.includes(tag) ? tag : '';
   const term = search.trim().toLowerCase();
   const visible = words.filter((item) => {
     if (filter === 'Due now' && !isDueForReview(item, now)) return false;
     if (filter === 'Mastered' && getWordSRS(item, now).status !== 'mastered') return false;
-    if (tag && !item.tags?.includes(tag)) return false;
+    if (activeTag && !item.tags?.includes(activeTag)) return false;
     return [
       item.word,
       item.definition,
@@ -71,7 +72,11 @@ export function Wordbook({
         {tags.length > 0 && (
           <label className="tag-filter">
             <Tag />
-            <select aria-label="Filter by tag" value={tag} onChange={(e) => setTag(e.target.value)}>
+            <select
+              aria-label="Filter by tag"
+              value={activeTag}
+              onChange={(e) => setTag(e.target.value)}
+            >
               <option value="">All tags</option>
               {tags.map((name) => (
                 <option key={name}>{name}</option>

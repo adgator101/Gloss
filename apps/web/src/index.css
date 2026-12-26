@@ -489,13 +489,36 @@ h1 {
   font-size: 14px;
   font-weight: 650;
 }
-.editor :is(input, textarea) {
+.editor :is(input, textarea, select) {
   border: 1px solid #ccd7e7;
   padding: 9px 12px;
   font-size: 16px;
   border-radius: 9px;
   font-weight: 400;
   min-width: 0;
+}
+.sentence-intro {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border-radius: 14px;
+  background: #fff5e6;
+  padding: 14px;
+}
+.sentence-intro svg {
+  flex: none;
+  width: 64px;
+}
+.sentence-intro p {
+  font-weight: 600;
+  color: #71390b;
+}
+#sentence-hint,
+.starter-hint {
+  font-size: 14px;
+}
+.starter-hint {
+  margin: -5px 0 14px;
 }
 .editor a {
   color: var(--blue);

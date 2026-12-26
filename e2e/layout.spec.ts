@@ -58,3 +58,38 @@ test('key Studio views and interaction states meet automated WCAG A and AA check
   await expect(button(page, 'Continue')).toBeFocused();
   await accessibility(page);
 });
+
+test('a narrow screen can set up a sentence for a chosen word and edit its last tag', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await openStudio(page);
+  for (const [word, definition] of [
+    ['lucid', 'Clear.'],
+    ['amble', 'Walk slowly.'],
+  ]) {
+    await click(page, 'Add word');
+    await page.getByLabel('Word or phrase').fill(word);
+    await page.getByLabel('Definition').fill(definition);
+    if (word === 'lucid') await page.getByLabel('Tags').fill('journal');
+    await click(page, 'Save word');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
+  await click(page, 'Sentence builder');
+  await page.getByLabel('Choose a word').selectOption({ label: 'lucid' });
+  await fits(page);
+  await accessibility(page);
+  await page.getByLabel('Context sentence').fill('A lucid explanation helped me.');
+  await click(page, 'Save and practice');
+  await expect(page.getByRole('group', { name: 'Word bank' })).toContainText('lucid');
+  await fits(page);
+  await click(page, 'Exit practice');
+  await navigate(page, 'Wordbook');
+  await page.getByLabel('Filter by tag').selectOption('journal');
+  await expect(page.locator('.entry')).toHaveCount(1);
+  await page.locator('.entry').click();
+  await expect(page.getByLabel('Context sentence')).toHaveValue('A lucid explanation helped me.');
+  await page.getByLabel('Tags').clear();
+  await click(page, 'Save changes');
+  await expect(page.locator('.entry')).toHaveCount(2);
+});

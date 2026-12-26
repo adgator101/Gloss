@@ -134,9 +134,12 @@ test('sentence builder uses a real saved sentence including repeated tokens', as
   await page.getByLabel('Definition').fill('Easy to understand.');
   await click(page, 'Save word');
   await click(page, 'Sentence builder');
+  await page.getByLabel('Context sentence').fill('A different word.');
+  await click(page, 'Save and practice');
+  await expect(page.getByRole('alert')).toContainText('Use “lucid”');
+  await expect(page.getByLabel('Context sentence')).toBeFocused();
   await page.getByLabel('Context sentence').fill('That lucid note was very very clear.');
-  await click(page, 'Save changes');
-  await click(page, 'Sentence builder');
+  await click(page, 'Save and practice');
   const bank = page.getByRole('group', { name: 'Word bank' });
   await bank.getByText('That', { exact: true }).click();
   await click(page, 'Start over');

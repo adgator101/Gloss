@@ -264,6 +264,9 @@ function ModeCards({
           <History /> History
         </button>
       </div>
+      {!words.length && (
+        <p className="starter-hint">Choosing a mode adds five starter words to your wordbook.</p>
+      )}
       <div className="mode-grid">
         {modes.map(({ label, sub, Art, action, theme }) => (
           <button
@@ -459,6 +462,7 @@ function DailyWord({
 export function Today(
   props: DashboardProps & {
     review: () => void;
+    addSentence: () => void;
     edit: (item: SavedWord) => void;
     addSamples: () => void;
     add: (item: SavedWord) => void;
@@ -468,7 +472,7 @@ export function Today(
   return (
     <div className="today-layout">
       <Quest {...props} />
-      <ModeCards {...props} addSentence={() => props.edit(props.words[0])} />
+      <ModeCards {...props} />
       <RecentWords {...props} />
       <aside>
         <GoalAndStreak {...props} />

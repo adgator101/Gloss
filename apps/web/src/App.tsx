@@ -37,7 +37,7 @@ import { downloadFile, readImportFile } from '@gloss/backup-ui/files';
 import { DriveControl } from './DriveControl.tsx';
 import { accessLibrary, embedded, starterCollection, type Library } from './library.ts';
 import { Practice, PracticeHistory } from './Practice.tsx';
-import { Modal, Review, WordEditor } from './Dialogs.tsx';
+import { Modal, Review, SentenceSetup, WordEditor } from './Dialogs.tsx';
 
 type Panel =
   | { editor: SavedWord | undefined }
@@ -46,6 +46,7 @@ type Panel =
   | { history: PracticeSession[] }
   | { backup: BackupAction }
   | 'goal'
+  | 'sentence'
   | 'export'
   | null;
 const wordKey = (item: SavedWord) => item.word.trim().toLowerCase();
@@ -86,6 +87,7 @@ export default function App() {
         const mode = location.hash.slice(1);
         if (embedded && (mode === 'typing' || mode === 'daily')) {
           history.replaceState(null, '', location.pathname);
+          if (!result.savedWords.some((item) => !item.deletedAt)) return;
           void decryptPractice(result.practiceVault)
             .then((history) => {
               if (alive) setPanel({ practice: startPractice(result.savedWords, mode, history) });
@@ -349,6 +351,7 @@ export default function App() {
         {page.id === 'today' ? (
           <Today
             {...dashboard}
+            addSentence={() => open('sentence')}
             review={review}
             edit={edit}
             addSamples={addSamples}
@@ -425,6 +428,23 @@ export default function App() {
             </button>
           </form>
         </Modal>
+      ) : panel === 'sentence' ? (
+        <SentenceSetup
+          {...modal}
+          words={words}
+          onSave={(item) =>
+            void run(async () => {
+              const sessions = await decryptPractice(practiceVault);
+              const practice = startPractice([item], 'builder', sessions);
+              await save({
+                savedWords: savedWords.map((word) =>
+                  wordKey(word) === wordKey(item) ? item : word,
+                ),
+              });
+              open({ practice });
+            })
+          }
+        />
       ) : panel === 'export' ? (
         <Modal title="Export wordbook" onClose={modal.onClose}>
           <div className="export-options">

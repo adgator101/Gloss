@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { ArrowUpRight, Trash2, X } from 'lucide-react';
 import {
+  canBuildSentence,
   formatInterval,
   XP_PER_CORRECT,
   isSafeHttpUrl,
@@ -17,7 +18,7 @@ import {
   type SavedWord,
 } from '@gloss/core';
 
-import { Bolt, CardsArt, Medal } from './Artwork.tsx';
+import { Bolt, CardsArt, Medal, PuzzleArt } from './Artwork.tsx';
 
 export function Modal({
   title,
@@ -70,6 +71,81 @@ interface SaveProps {
   onClose: () => void;
   busy: boolean;
   error: string;
+}
+
+export function SentenceSetup({
+  words,
+  onSave,
+  ...props
+}: SaveProps & { words: SavedWord[]; onSave: (word: SavedWord) => void }) {
+  const [index, setIndex] = useState(0);
+  const [invalid, setInvalid] = useState(false);
+  const item = words[index];
+  const input = useRef<HTMLTextAreaElement>(null);
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const contextSentence = input.current!.value.trim();
+    const next = { ...item, contextSentence, updatedAt: Date.now() };
+    if (!canBuildSentence(next)) {
+      setInvalid(true);
+      input.current?.focus();
+      return;
+    }
+    onSave(next);
+  }
+  return (
+    <Modal title="Sentence builder" {...props}>
+      <form className="editor" onSubmit={submit}>
+        <div className="sentence-intro">
+          <PuzzleArt />
+          <p>Write a sentence about something you know. Then rebuild it from shuffled words.</p>
+        </div>
+        {words.length > 1 && (
+          <label>
+            Choose a word
+            <select
+              value={index}
+              onChange={(event) => {
+                setIndex(Number(event.target.value));
+                setInvalid(false);
+              }}
+            >
+              {words.map((word, i) => (
+                <option key={word.word} value={i}>
+                  {word.word}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <p>
+          <strong>{item.word}</strong> · {item.definition}
+        </p>
+        <label>
+          Context sentence
+          <textarea
+            key={item.word}
+            required
+            ref={input}
+            rows={3}
+            maxLength={Math.max(500, item.contextSentence?.length ?? 0)}
+            defaultValue={item.contextSentence}
+            aria-invalid={invalid}
+            aria-describedby="sentence-hint"
+            onChange={() => setInvalid(false)}
+          />
+        </label>
+        <p id="sentence-hint" role={invalid ? 'alert' : undefined}>
+          Use “{item.word}” in a sentence of 3–18 words, up to 500 characters.
+          {item.contextSentence && ' Saving replaces the previous context for this word.'}
+        </p>
+        {props.error && <p role="alert">{props.error}</p>}
+        <button type="submit" className="btn primary" disabled={props.busy}>
+          Save and practice
+        </button>
+      </form>
+    </Modal>
+  );
 }
 
 export function WordEditor({
