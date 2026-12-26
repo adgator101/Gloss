@@ -100,7 +100,9 @@ async function startFixture(store: ApiStore, overrides: Record<string, string | 
                   collocations: ['lucid explanation', 'lucid style'],
                   idioms: [],
                   wordFamily: ['lucid', 'lucidity', 'lucidly'],
-                  speakingPrompt: 'Describe a lucid explanation that helped you recently.',
+                  speakingPrompt: body.messages[1].content.includes('private phrase')
+                    ? 'private phrase'
+                    : 'Describe a lucid explanation that helped you recently.',
                 }),
               },
             },
@@ -444,6 +446,41 @@ export function testApi(name: string, createStore: () => ApiStore) {
         }),
       });
       assert.equal(overQuota.status, 429);
+    });
+
+    it('keeps custom definitions out of public enrichment results and bills each private request', async () => {
+      const alice = await fx.signIn('sub-private', 'private@example.com');
+      const bob = await fx.signIn('sub-public', 'public@example.com');
+      const enrich = (Cookie: string, definition?: string) =>
+        fetch(`${fx.base}/v1/ai/enrich`, {
+          method: 'POST',
+          headers: {
+            Cookie,
+            Origin: 'https://studio.example.com',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ word: 'Lucid', definition }),
+        });
+      await fetch(`${fx.base}/v1/dictionary/lucid`);
+      const personal = await enrich(alice, 'private phrase');
+      assert.equal(personal.headers.get('cache-control'), 'no-store');
+      assert.match(await personal.text(), /private phrase/);
+      assert.equal((await fx.store.getDictionaryCache('lucid'))?.enrichmentJson, null);
+      assert.equal(JSON.parse(String(fx.getLastFetch().init?.body)).store, false);
+      const shared = await enrich(bob);
+      assert.equal(shared.status, 200);
+      assert.doesNotMatch(await shared.text(), /private phrase/);
+      assert.match(String(fx.getLastFetch().init?.body), /Clear and easy to understand/);
+      const personalAgain = await enrich(alice, 'private phrase');
+      assert.match(await personalAgain.text(), /private phrase/);
+      assert.equal((await enrich(alice, 'private phrase')).status, 429);
+      const cached = (await (await enrich(bob)).json()) as {
+        cached: boolean;
+        enrichment: { speakingPrompt: string };
+      };
+      assert.equal(cached.cached, true);
+      assert.doesNotMatch(cached.enrichment.speakingPrompt, /private phrase/);
+      assert.equal((await enrich(alice, '   ')).status, 400);
     });
 
     it('scores pronunciation ephemerally, rejects bad MIME types, and enforces speech seconds quota', async () => {

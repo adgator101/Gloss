@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRemoteJWKSet, EncryptJWT, jwtDecrypt, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import * as z from 'zod/mini';
+import { isLookupCandidate, sanitizeWord } from '@gloss/core/dictionary';
 import type { ApiConfig } from './config.ts';
 import type { ApiStore, RecordType, UserRow } from './store.ts';
 import { lookupLexicalRelations, lookupWordCached } from './services/dictionaryProxy.ts';
@@ -53,7 +54,7 @@ const recordPutSchema = z.strictObject({
 });
 const enrichInputSchema = z.strictObject({
   word: z.string().check(z.minLength(1), z.maxLength(60)),
-  definition: z.string().check(z.minLength(1), z.maxLength(400)),
+  definition: z.optional(z.string().check(z.minLength(1), z.maxLength(400))),
 });
 
 class HttpError extends Error {
@@ -419,27 +420,37 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         return send(200, result);
       }
 
-      // ─── AI Phraseology Enrichment (cached globally once per word) ───
+      // Only a server-sourced public definition is eligible for the shared cache.
       if (method === 'POST' && path === '/v1/ai/enrich') {
         if (!config.ai) return send(503, { configured: false });
         const { user } = await requireAuth(req);
         await enforceRateLimit(`ai:${user.id}`, 20, 60_000);
         const parsed = enrichInputSchema.safeParse(await readJsonBody(req, JSON_BODY_LIMIT));
         if (!parsed.success) throw new HttpError(400, 'Invalid word enrichment request.');
-        const wordKey = parsed.data.word.trim().toLowerCase();
-        const cached = await store.getDictionaryCache(wordKey, now());
-        if (cached?.enrichmentJson) {
-          return send(200, { cached: true, enrichment: cached.enrichmentJson });
+        const word = sanitizeWord(parsed.data.word);
+        if (!isLookupCandidate(word)) throw new HttpError(400, 'Invalid word or phrase.');
+        const wordKey = word.toLowerCase();
+        const publicLookup = parsed.data.definition === undefined;
+        let definition = parsed.data.definition?.trim();
+        if (publicLookup) {
+          const cached = await store.getDictionaryCache(wordKey, now());
+          if (cached?.enrichmentJson) {
+            return send(200, { cached: true, enrichment: cached.enrichmentJson });
+          }
+          const entry = cached?.entryJson ??
+            (await lookupWordCached(wordKey, store, config, fetchFn)).data;
+          definition = Array.isArray(entry)
+            ? entry[0]?.meanings[0]?.definitions[0]?.definition.trim().slice(0, 400)
+            : undefined;
+          if (!definition) throw new HttpError(404, 'No public definition available.');
         }
+        if (!definition) throw new HttpError(400, 'Enter a definition.');
         const quota = await store.consumeAiQuota(user.id, todayKey(now()), config.ai.dailyQuota);
         if (!quota.allowed) throw new HttpError(429, 'Daily AI quota reached.');
         const enrichment = await enrichWordPhraseology(
-          parsed.data.word.trim(),
-          parsed.data.definition.trim(),
-          config.ai,
-          fetchFn,
+          publicLookup ? wordKey : word, definition, config.ai, fetchFn,
         );
-        if (cached) await store.patchDictionaryEnrichment(wordKey, enrichment);
+        if (publicLookup) await store.patchDictionaryEnrichment(wordKey, enrichment);
         return send(200, { cached: false, enrichment });
       }
 

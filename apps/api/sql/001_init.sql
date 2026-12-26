@@ -63,10 +63,13 @@ CREATE TABLE IF NOT EXISTS dictionary_cache (
   source TEXT NOT NULL CHECK (source IN ('free-dictionary', 'wiktionary', 'datamuse', 'not-found')),
   entry_json JSONB NOT NULL,
   lexical_json JSONB,
-  enrichment_json JSONB,
   expires_at TIMESTAMPTZ NOT NULL,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Discard the legacy transient cache. Entries could contain personal definitions.
+ALTER TABLE dictionary_cache ADD COLUMN IF NOT EXISTS public_enrichment_json JSONB;
+ALTER TABLE dictionary_cache DROP COLUMN IF EXISTS enrichment_json;
 
 CREATE INDEX IF NOT EXISTS dictionary_cache_expiry_idx ON dictionary_cache (expires_at);
 

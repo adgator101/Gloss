@@ -642,7 +642,7 @@ export class PostgresApiStore implements ApiStore {
       source: DictionaryCacheRow['source'];
       entry_json: DictionaryResponse;
       lexical_json: LexicalData | null;
-      enrichment_json: PhraseologyEnrichment | null;
+      public_enrichment_json: PhraseologyEnrichment | null;
       expires_at: Date;
     }>(
       'SELECT * FROM dictionary_cache WHERE word_key = $1 AND expires_at > to_timestamp($2 / 1000.0)',
@@ -655,20 +655,20 @@ export class PostgresApiStore implements ApiStore {
       source: r.source,
       entryJson: r.entry_json,
       lexicalJson: r.lexical_json,
-      enrichmentJson: r.enrichment_json,
+      enrichmentJson: r.public_enrichment_json,
       expiresAt: r.expires_at.getTime(),
     };
   }
 
   async putDictionaryCache(row: DictionaryCacheRow): Promise<void> {
     await this.pool.query(
-      `INSERT INTO dictionary_cache (word_key, source, entry_json, lexical_json, enrichment_json, expires_at, updated_at)
+      `INSERT INTO dictionary_cache (word_key, source, entry_json, lexical_json, public_enrichment_json, expires_at, updated_at)
        VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, to_timestamp($6 / 1000.0), NOW())
        ON CONFLICT (word_key) DO UPDATE SET
          source = EXCLUDED.source,
          entry_json = EXCLUDED.entry_json,
          lexical_json = COALESCE(EXCLUDED.lexical_json, dictionary_cache.lexical_json),
-         enrichment_json = COALESCE(EXCLUDED.enrichment_json, dictionary_cache.enrichment_json),
+         public_enrichment_json = EXCLUDED.public_enrichment_json,
          expires_at = EXCLUDED.expires_at,
          updated_at = NOW()`,
       [
@@ -691,7 +691,7 @@ export class PostgresApiStore implements ApiStore {
 
   async patchDictionaryEnrichment(wordKey: string, enrichment: PhraseologyEnrichment): Promise<void> {
     await this.pool.query(
-      'UPDATE dictionary_cache SET enrichment_json = $2::jsonb, updated_at = NOW() WHERE word_key = $1',
+      'UPDATE dictionary_cache SET public_enrichment_json = $2::jsonb, updated_at = NOW() WHERE word_key = $1',
       [wordKey, JSON.stringify(enrichment)],
     );
   }
