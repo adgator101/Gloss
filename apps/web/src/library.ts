@@ -196,3 +196,7 @@ export const samples = [
     tags: ['Starter'],
   }),
 );
+
+export function starterCollection(now = Date.now()) {
+  return samples.map((item) => ({ ...item, savedAt: now, updatedAt: now }));
+}
