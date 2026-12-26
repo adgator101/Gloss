@@ -26,7 +26,7 @@ import {
   getDueWords,
   mergeImport,
   mergeStats,
-  reviewWordSRS,
+  scheduleReview,
   updateStatsAfterReview,
   type ExportFormat,
   type SavedWord,
@@ -492,10 +492,7 @@ export default function App() {
                 const next = {
                   ...item,
                   updatedAt,
-                  srs:
-                    rating !== 'again' && item.srs && item.srs.dueAt > updatedAt
-                      ? { ...item.srs, lastReviewedAt: updatedAt }
-                      : reviewWordSRS(item.srs, rating, updatedAt),
+                  srs: scheduleReview(item.srs, rating, updatedAt),
                 };
                 await save({
                   savedWords: savedWords.map((word) =>

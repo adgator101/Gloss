@@ -43,7 +43,7 @@ import type {
   ThemeMode,
 } from '../types/wordType.ts';
 import { formatSavedWordsCsv as exportFormatSavedWordsCsv } from './exportService.ts';
-import { reviewWordSRS, updateStatsAfterLookup, updateStatsAfterReview } from './srsService.ts';
+import { scheduleReview, updateStatsAfterLookup, updateStatsAfterReview } from './srsService.ts';
 
 const FREE_DICTIONARY_API_URL = 'https://api.dictionaryapi.dev/api/v2/entries/en/';
 const WIKTIONARY_API_URL = 'https://en.wiktionary.org/api/rest_v1/page/definition/';
@@ -981,15 +981,19 @@ const clearSavedWords = async (): Promise<void> => {
 
 /* ─── Learning Stats & SRS Reviews ─── */
 
+function readStats(result: Record<string, unknown>) {
+  const raw = result[LEARNING_STATS_KEY] as Partial<LearningStats> | undefined;
+  return withLegacyGoal(
+    { ...DEFAULT_LEARNING_STATS, ...raw },
+    (result[SETTINGS_KEY] as Partial<ExtensionSettings>)?.dailyReviewGoal,
+  );
+}
+
 export const getLearningStats = async (): Promise<LearningStats> => {
   if (!canUseStorage()) return { ...DEFAULT_LEARNING_STATS };
   try {
     const result = await chrome.storage.local.get([LEARNING_STATS_KEY, SETTINGS_KEY]);
-    const raw = result[LEARNING_STATS_KEY] as Partial<LearningStats> | undefined;
-    return withLegacyGoal(
-      { ...DEFAULT_LEARNING_STATS, ...raw },
-      (result[SETTINGS_KEY] as Partial<ExtensionSettings>)?.dailyReviewGoal,
-    );
+    return readStats(result);
   } catch {
     return { ...DEFAULT_LEARNING_STATS };
   }
@@ -1020,48 +1024,31 @@ export const recordWordReview = async (
   word: string,
   rating: SRSRating,
 ): Promise<{ word: SavedWord | null; stats: LearningStats; list: SavedWord[] }> => {
-  const now = Date.now();
-  const updatedWord = await withStorageLock(SAVED_WORDS_KEY, async () => {
-    if (!canUseStorage()) return { item: null as SavedWord | null, list: [] as SavedWord[] };
-    const raw = await getAllSavedWordsRaw();
-    const key = word.trim().toLowerCase();
-    const idx = raw.findIndex((item) => item.word.trim().toLowerCase() === key && !item.deletedAt);
-    if (idx < 0) {
-      return { item: null as SavedWord | null, list: raw.filter((w) => !w.deletedAt) };
-    }
-    const nextSrs = reviewWordSRS(raw[idx].srs, rating, now);
-    const updatedItem: SavedWord = {
-      ...raw[idx],
-      srs: nextSrs,
-      updatedAt: now,
-    };
-    const nextRaw = raw.map((entry, i) => (i === idx ? updatedItem : entry));
-    const capped = capSavedWordList(nextRaw);
-    await chrome.storage.local.set({ [SAVED_WORDS_KEY]: capped });
-    return {
-      item: updatedItem,
-      list: capped.filter((entry) => !entry.deletedAt),
-    };
-  });
-
-  const stats = await withStorageLock(LEARNING_STATS_KEY, async () => {
-    const current = await getLearningStats();
-    if (!updatedWord.item) return current;
-    const next = {
-      ...updateStatsAfterReview(current, rating, now),
-      updatedAt: now,
-    };
-    if (canUseStorage()) {
-      await chrome.storage.local.set({ [LEARNING_STATS_KEY]: next });
-    }
-    return next;
-  });
-
-  return {
-    word: updatedWord.item,
-    stats,
-    list: updatedWord.list,
-  };
+  return withStorageLock(SAVED_WORDS_KEY, () =>
+    withStorageLock(LEARNING_STATS_KEY, async () => {
+      if (!canUseStorage()) throw new Error('Could not save this review.');
+      const stored = await chrome.storage.local.get([
+        SAVED_WORDS_KEY,
+        LEARNING_STATS_KEY,
+        SETTINGS_KEY,
+      ]);
+      const current = readStats(stored);
+      const raw = stored[SAVED_WORDS_KEY] as SavedWord[] | undefined;
+      if (!Array.isArray(raw)) throw new Error('Could not read your existing wordbook.');
+      const key = word.trim().toLowerCase();
+      const item = raw.find((entry) => entry.word.trim().toLowerCase() === key && !entry.deletedAt);
+      if (!item) {
+        return { word: null, stats: current, list: raw.filter((entry) => !entry.deletedAt) };
+      }
+      const now = Date.now();
+      const updated = { ...item, srs: scheduleReview(item.srs, rating, now), updatedAt: now };
+      const list = capSavedWordList(raw.map((entry) => (entry === item ? updated : entry)));
+      const stats = updateStatsAfterReview(current, rating, now);
+      // One write lets other extension pages observe the schedule and XP together.
+      await chrome.storage.local.set({ [SAVED_WORDS_KEY]: list, [LEARNING_STATS_KEY]: stats });
+      return { word: updated, stats, list: list.filter((entry) => !entry.deletedAt) };
+    }),
+  );
 };
 
 export const incrementLookupStat = async (): Promise<LearningStats> => {

@@ -3,7 +3,7 @@ import {
   getDueWords,
   getWordSRS,
   pickDistinctOptions,
-  reviewWordSRS,
+  scheduleReview,
   shuffle,
   updateStatsAfterReview,
 } from './srsService.ts';
@@ -352,13 +352,7 @@ export function gradePractice(
       if (unseen >= 0) questions.splice(unseen, 1);
     }
   }
-  const next = reviewWordSRS(word.srs, rating, now);
-  // Repeated exposure minutes apart is not a new spacing interval. Keep the
-  // first success or shortened lapse schedule until the next session.
-  const srs =
-    correct && word.srs && (previous.length > 0 || word.srs.dueAt > now)
-      ? { ...word.srs, lastReviewedAt: now }
-      : next;
+  const srs = scheduleReview(word.srs, rating, now, previous.length > 0);
   const savedWords = words.map((w) => (w === word ? { ...w, srs, updatedAt: now } : w));
   const updated: PracticeSession = {
     ...session,

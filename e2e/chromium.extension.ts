@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import test from 'node:test';
+import type { SavedWord } from '@gloss/core';
 import { chromium, expect } from '@playwright/test';
 
 test(
@@ -85,7 +86,7 @@ test(
       await expect(popup.getByText('10 XP', { exact: true })).toBeVisible();
       await expect(popup.getByText(/15 reviews today/)).toBeVisible();
       const local = await worker.evaluate(() =>
-        chrome.storage.local.get(['glossLearningStats', 'glossPracticeVault']),
+        chrome.storage.local.get(['glossLearningStats', 'glossPracticeVault', 'savedWords']),
       );
       expect(local.glossLearningStats).toMatchObject({
         totalReviews: 1,
@@ -93,6 +94,67 @@ test(
         dailyGoal: 15,
       });
       expect(local.glossPracticeVault).not.toContain('crescent');
+
+      // A correct popup quiz answer adds XP without rescheduling a future review.
+      await worker.evaluate(async () => {
+        const { savedWords } = await chrome.storage.local.get('savedWords');
+        await chrome.storage.local.set({
+          savedWords: [
+            ...(savedWords as SavedWord[]),
+            {
+              word: 'sliver',
+              definition: 'A thin slice.',
+              phonetic: null,
+              partOfSpeech: 'noun',
+              savedAt: Date.now(),
+            },
+          ],
+        });
+      });
+      await popup.getByRole('tab', { name: /^Study/ }).click();
+      await popup.getByRole('tab', { name: 'Quiz' }).click();
+      await expect(popup.getByText('Choose the meaning')).toBeVisible();
+      const crescentFirst = await popup.getByText('crescent (noun)').isVisible();
+      await popup
+        .getByRole('button', { name: crescentFirst ? 'A curved shape.' : 'A thin slice.' })
+        .click();
+      await expect(popup.getByRole('status')).toContainText('+10 XP');
+      await popup.getByRole('button', { name: 'Next question' }).click();
+      await popup
+        .getByRole('button', { name: crescentFirst ? 'sliver' : 'crescent', exact: true })
+        .click();
+      await popup.getByRole('button', { name: 'See results' }).click();
+      await expect(popup.getByText('2/2 · +20 XP')).toBeVisible();
+      await expect(studio.getByRole('banner')).toContainText('30 XP');
+      const quiz = await worker.evaluate(() =>
+        chrome.storage.local.get(['glossLearningStats', 'savedWords']),
+      );
+      expect(quiz.glossLearningStats).toMatchObject({
+        totalReviews: 3,
+        correctReviews: 3,
+        todayReviews: 3,
+      });
+      const previous = (local.savedWords as SavedWord[])[0].srs?.dueAt;
+      expect(previous).toBeGreaterThan(Date.now());
+      expect(
+        (quiz.savedWords as SavedWord[]).find((word) => word.word === 'crescent')?.srs?.dueAt,
+      ).toBe(previous);
+
+      await popup.getByRole('tab', { name: /^Flashcards/ }).click();
+      await popup.getByRole('button', { name: 'Practice all (2)' }).click();
+      const flashcard = popup.getByRole('button', { name: /^Flashcard word/ });
+      const first = await flashcard.innerText();
+      await popup.getByRole('button', { name: 'Show answer' }).click();
+      await popup.getByRole('button', { name: 'Good On time · 3' }).click();
+      await expect(flashcard).not.toHaveText(first);
+      await popup.getByRole('button', { name: 'Show answer' }).click();
+      await popup.getByRole('button', { name: 'Again 10m · 1' }).click();
+      await expect(popup.getByText('You reviewed 2 words this session.')).toBeVisible();
+      await expect(studio.getByRole('banner')).toContainText('40 XP');
+      await expect(studio.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
+        'aria-valuenow',
+        '5',
+      );
 
       await worker.evaluate(() =>
         chrome.storage.session.set({

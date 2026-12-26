@@ -741,8 +741,9 @@ const ToolBarUI = () => {
 
   const handleRateWord = useCallback(async (word: string, rating: SRSRating) => {
     const result = await wordService.recordWordReview(word, rating);
-    if (result.list) setSavedWords(result.list);
-    if (result.stats) setStats(result.stats);
+    setSavedWords(result.list);
+    setStats(result.stats);
+    if (!result.word) throw new Error('This word is no longer in your wordbook. Start a new round.');
   }, []);
 
   const handleExportFormat = useCallback(

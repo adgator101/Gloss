@@ -160,6 +160,20 @@ export function reviewWordSRS(
   }
 }
 
+// A correct answer in extra practice still earns XP, but it isn't another
+// spaced review. A miss always starts a short relearning interval.
+export function scheduleReview(
+  srs: SRSState | undefined,
+  rating: SRSRating,
+  now: number,
+  repeatedInSession = false,
+) {
+  if (rating !== 'again' && srs && (repeatedInSession || srs.dueAt > now)) {
+    return { ...srs, lastReviewedAt: now };
+  }
+  return reviewWordSRS(srs, rating, now);
+}
+
 export function isDueForReview(word: SavedWord, now: number = Date.now()): boolean {
   if (!isActiveWord(word)) return false;
   return getWordSRS(word, now).dueAt <= now;
