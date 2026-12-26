@@ -1,3 +1,4 @@
+import { learningProgress, studyDay, XP_PER_LEVEL } from '@gloss/core';
 import { useMemo, useState } from 'react';
 import { Award, BookOpen, Database, Flame, Search, Target, Trash2 } from 'lucide-react';
 import { getWordSRS, isDueForReview } from '../services/srsService';
@@ -8,7 +9,6 @@ interface StatsPanelProps {
   tokens: ThemeTokens;
   savedWords: SavedWord[];
   stats: LearningStats;
-  dailyGoal: number;
   cacheStats: CacheStats | null;
   onClearCache: () => Promise<void> | void;
   onOpenStudy: () => void;
@@ -41,7 +41,6 @@ export const StatsPanel = ({
   tokens,
   savedWords,
   stats,
-  dailyGoal,
   cacheStats,
   onClearCache,
   onOpenStudy,
@@ -73,21 +72,21 @@ export const StatsPanel = ({
     };
   }, [savedWords, now]);
 
-  // Build 7-day / 14-day review activity from savedWords lastReviewedAt timestamps
-  // (plus today's review count fallback if stats.todayReviews is higher).
+  const progress = learningProgress(stats, now);
+  // Older libraries may only have per-word last review dates.
   const activity = useMemo(() => {
     const counts = new Map<string, number>();
     for (const w of savedWords) {
       if (w.deletedAt || !w.srs?.lastReviewedAt) continue;
-      const d = new Date(w.srs.lastReviewedAt);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-        d.getDate(),
-      ).padStart(2, '0')}`;
+      const key = studyDay(w.srs.lastReviewedAt);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
+    for (const row of stats.activity ?? []) {
+      counts.set(row.day, Math.max(counts.get(row.day) ?? 0, row.reviews));
+    }
     const todayKey = getDayKey(0);
-    if (stats.todayReviews > (counts.get(todayKey) ?? 0)) {
-      counts.set(todayKey, stats.todayReviews);
+    if (progress.todayReviewed > (counts.get(todayKey) ?? 0)) {
+      counts.set(todayKey, progress.todayReviewed);
     }
 
     const days = Array.from({ length: rangeDays }, (_, idx) => {
@@ -103,21 +102,22 @@ export const StatsPanel = ({
 
     const max = Math.max(1, ...days.map((d) => d.count));
     return { days, max };
-  }, [savedWords, stats.todayReviews, rangeDays]);
+  }, [savedWords, progress.todayReviewed, rangeDays, stats.activity]);
 
-  const effectiveGoal = Math.max(1, dailyGoal || stats.dailyGoal || 10);
-  const goalPct = Math.min(100, Math.round((stats.todayReviews / effectiveGoal) * 100));
+  const effectiveGoal = Math.max(1, stats.dailyGoal || 10);
+  const goalPct = Math.min(100, Math.round((progress.todayReviewed / effectiveGoal) * 100));
   const accuracy =
-    stats.totalReviews > 0
-      ? Math.round((stats.correctReviews / stats.totalReviews) * 100)
-      : null;
+    stats.totalReviews > 0 ? Math.round((stats.correctReviews / stats.totalReviews) * 100) : null;
 
   const ringRadius = 26;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference - (goalPct / 100) * ringCircumference;
 
   return (
-    <div className="gloss-panel-enter" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div
+      className="gloss-panel-enter"
+      style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+    >
       {/* Streak + Daily Goal Hero */}
       <section
         style={{
@@ -174,14 +174,14 @@ export const StatsPanel = ({
 
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Flame size={15} color={stats.streakDays > 0 ? tokens.warning : tokens.textSubtle} />
+            <Flame size={15} color={progress.streak > 0 ? tokens.warning : tokens.textSubtle} />
             <span style={{ fontSize: 15, fontWeight: 800, color: tokens.text }}>
-              {stats.streakDays} day{stats.streakDays === 1 ? '' : 's'}
+              {progress.streak} day{progress.streak === 1 ? '' : 's'}
             </span>
             <span style={{ fontSize: 11, color: tokens.textSubtle }}>streak</span>
           </div>
           <div style={{ fontSize: 12, color: tokens.textMuted, marginTop: 3 }}>
-            <strong style={{ color: tokens.textSecondary }}>{stats.todayReviews}</strong> /{' '}
+            <strong style={{ color: tokens.textSecondary }}>{progress.todayReviewed}</strong> /{' '}
             {effectiveGoal} reviews today
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
@@ -208,6 +208,42 @@ export const StatsPanel = ({
             </span>
           </div>
         </div>
+      </section>
+
+      <section
+        style={{
+          background: tokens.accentSoft,
+          color: tokens.accentText,
+          borderRadius: 12,
+          padding: '11px 15px',
+        }}
+      >
+        <div
+          style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 800 }}
+        >
+          <Award size={18} /> Level {progress.level}
+          <span style={{ marginLeft: 'auto' }}>{progress.xp} XP</span>
+        </div>
+        <div
+          style={{
+            background: tokens.accentBorder,
+            height: 7,
+            margin: '8px 0 5px',
+            borderRadius: 6,
+          }}
+        >
+          <div
+            style={{
+              background: tokens.accent,
+              borderRadius: 6,
+              height: '100%',
+              width: `${(progress.xpInLevel * 100) / XP_PER_LEVEL}%`,
+            }}
+          />
+        </div>
+        <small>
+          {progress.xpToNext} XP to level {progress.level + 1}
+        </small>
       </section>
 
       {/* Wordbook Breakdown */}
@@ -356,7 +392,8 @@ export const StatsPanel = ({
           }}
         >
           {activity.days.map((day) => {
-            const heightPct = day.count > 0 ? Math.max(12, Math.round((day.count / activity.max) * 100)) : 6;
+            const heightPct =
+              day.count > 0 ? Math.max(12, Math.round((day.count / activity.max) * 100)) : 6;
             return (
               <div
                 key={day.key}

@@ -323,6 +323,7 @@ const ToolBarUI = () => {
 
   const [history, setHistory] = useState<string[]>([]);
   const [savedWords, setSavedWords] = useState<SavedWord[]>([]);
+  const [draftGoal, setDraftGoal] = useState<string>();
   const [stats, setStats] = useState<LearningStats>(DEFAULT_LEARNING_STATS);
   const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
   const [authState, setAuthState] = useState<AuthState>(DEFAULT_AUTH_STATE);
@@ -2122,7 +2123,6 @@ const ToolBarUI = () => {
               tokens={tokens}
               savedWords={activeSavedWords}
               stats={stats}
-              dailyGoal={settings.dailyReviewGoal ?? 10}
               cacheStats={cacheStats}
               onClearCache={handleClearCache}
               onOpenStudy={() => setActiveTab('study')}
@@ -2589,19 +2589,25 @@ const ToolBarUI = () => {
                     Daily review goal
                   </div>
                   <div style={{ fontSize: 11, color: tokens.textMuted }}>
-                    Target flashcards per day
+                    Target reviews per day
                   </div>
                 </div>
                 <input
                   type="number"
                   min={1}
                   max={200}
-                  value={settings.dailyReviewGoal ?? 10}
+                  value={draftGoal ?? stats.dailyGoal}
+                  onBlur={() => setDraftGoal(undefined)}
                   aria-label="Daily review goal"
                   onChange={(e) => {
-                    const parsed = Number.parseInt(e.target.value, 10);
-                    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 200) {
-                      updateSettings({ dailyReviewGoal: parsed });
+                    setDraftGoal(e.target.value);
+                    const parsed = e.target.valueAsNumber;
+                    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 200) {
+                      setStats((current) => ({ ...current, dailyGoal: parsed }));
+                      void wordService.setDailyGoal(parsed).catch(() => {
+                        void refreshCacheAndStats();
+                        showToast('error', 'Could not save the daily goal.');
+                      });
                     }
                   }}
                   style={{

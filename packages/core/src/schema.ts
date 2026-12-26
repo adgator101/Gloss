@@ -1,4 +1,5 @@
 import * as z from 'zod/mini';
+import { ACTIVITY_WINDOW } from './progress.ts';
 import { isSafeHttpUrl } from './dictionary.ts';
 import { practiceSchema } from './practiceLog.ts';
 import { SYNC_SCHEMA_VERSION } from './syncMerge.ts';
@@ -8,12 +9,10 @@ const count = z.int().check(z.nonnegative());
 const timestamp = z.int().check(z.nonnegative(), z.maximum(8_640_000_000_000_000));
 const optionalText = (max = 64_000) => z.optional(z.string().check(z.maxLength(max)));
 const safeUrl = z.optional(
-  z
-    .string()
-    .check(
-      z.maxLength(2048),
-      z.refine((value) => isSafeHttpUrl(value)),
-    ),
+  z.string().check(
+    z.maxLength(2048),
+    z.refine((value) => isSafeHttpUrl(value)),
+  ),
 );
 const requiredText = (max = 64_000) => z.string().check(z.maxLength(max), z.regex(/\S/));
 
@@ -56,6 +55,12 @@ export const statsSchema = z
     dailyGoal: z.int().check(z.positive(), z.maximum(10_000)),
     todayReviews: count,
     todayLookups: count,
+    goalUpdatedAt: z.optional(timestamp),
+    activity: z.optional(
+      z
+        .array(z.strictObject({ day: z.iso.date(), reviews: count }))
+        .check(z.maxLength(ACTIVITY_WINDOW)),
+    ),
     lastStudyDate: z.optional(z.iso.date()),
     lastLookupDate: z.optional(z.iso.date()),
     updatedAt: z.optional(timestamp),

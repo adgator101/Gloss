@@ -14,7 +14,14 @@ import {
   normalizeFreeDictionary,
   normalizeWiktionary,
 } from '@gloss/core/dictionarySources';
-import { decryptPractice, encryptPractice, mergePractice, type PracticeSession } from '@gloss/core';
+import {
+  changeDailyGoal,
+  withLegacyGoal,
+  decryptPractice,
+  encryptPractice,
+  mergePractice,
+  type PracticeSession,
+} from '@gloss/core';
 import { mergeImport, mergeStats } from '@gloss/core/syncMerge';
 export * from '@gloss/core/dictionary';
 import { DEFAULT_LEARNING_STATS, DEFAULT_SETTINGS } from '../types/wordType.ts';
@@ -977,19 +984,23 @@ const clearSavedWords = async (): Promise<void> => {
 export const getLearningStats = async (): Promise<LearningStats> => {
   if (!canUseStorage()) return { ...DEFAULT_LEARNING_STATS };
   try {
-    const result = await chrome.storage.local.get(LEARNING_STATS_KEY);
+    const result = await chrome.storage.local.get([LEARNING_STATS_KEY, SETTINGS_KEY]);
     const raw = result[LEARNING_STATS_KEY] as Partial<LearningStats> | undefined;
-    if (!raw || typeof raw !== 'object') {
-      return { ...DEFAULT_LEARNING_STATS };
-    }
-    return {
-      ...DEFAULT_LEARNING_STATS,
-      ...raw,
-    };
+    return withLegacyGoal(
+      { ...DEFAULT_LEARNING_STATS, ...raw },
+      (result[SETTINGS_KEY] as Partial<ExtensionSettings>)?.dailyReviewGoal,
+    );
   } catch {
     return { ...DEFAULT_LEARNING_STATS };
   }
 };
+
+export const setDailyGoal = (goal: number) =>
+  withStorageLock(LEARNING_STATS_KEY, async () => {
+    const next = changeDailyGoal(await getLearningStats(), goal);
+    if (canUseStorage()) await chrome.storage.local.set({ [LEARNING_STATS_KEY]: next });
+    return next;
+  });
 
 export const saveLearningStats = async (stats: LearningStats): Promise<LearningStats> => {
   return withStorageLock(LEARNING_STATS_KEY, async () => {
@@ -1035,6 +1046,7 @@ export const recordWordReview = async (
 
   const stats = await withStorageLock(LEARNING_STATS_KEY, async () => {
     const current = await getLearningStats();
+    if (!updatedWord.item) return current;
     const next = {
       ...updateStatsAfterReview(current, rating, now),
       updatedAt: now,
@@ -1194,6 +1206,7 @@ export const wordService = {
   clearDictionaryCache,
   getLearningStats,
   saveLearningStats,
+  setDailyGoal,
   recordWordReview,
   incrementLookupStat,
 };

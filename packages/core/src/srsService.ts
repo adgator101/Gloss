@@ -1,3 +1,4 @@
+import { recordActivity, streakAt, studyDay } from './progress.ts';
 import type {
   LearningStats,
   QuizQuestion,
@@ -24,53 +25,6 @@ function clampEase(ease: number): number {
 
 function isActiveWord(word: SavedWord): boolean {
   return word.deletedAt == null;
-}
-
-function toDateKey(timestamp: number): string {
-  return new Date(timestamp).toISOString().slice(0, 10);
-}
-
-function dateKeyToUtcDay(dateKey: string): number | null {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]) - 1;
-  const day = Number(match[3]);
-  return Math.floor(Date.UTC(year, month, day) / DAY_MS);
-}
-
-function diffDays(fromKey: string | undefined, toKey: string): number | null {
-  if (!fromKey) return null;
-  const fromDay = dateKeyToUtcDay(fromKey);
-  const toDay = dateKeyToUtcDay(toKey);
-  if (fromDay === null || toDay === null) return null;
-  return toDay - fromDay;
-}
-
-function getLatestDateKey(a: string | undefined, b: string | undefined): string | undefined {
-  if (!a) return b;
-  if (!b) return a;
-  return a >= b ? a : b;
-}
-
-function computeUpdatedStreak(
-  stats: LearningStats,
-  todayKey: string,
-): { streakDays: number; longestStreakDays: number } {
-  const lastActive = getLatestDateKey(stats.lastStudyDate, stats.lastLookupDate);
-  const delta = diffDays(lastActive, todayKey);
-
-  let streakDays: number;
-  if (delta === 0) {
-    streakDays = Math.max(1, stats.streakDays ?? 0);
-  } else if (delta === 1) {
-    streakDays = Math.max(0, stats.streakDays ?? 0) + 1;
-  } else {
-    streakDays = 1;
-  }
-
-  const longestStreakDays = Math.max(stats.longestStreakDays ?? 0, streakDays);
-  return { streakDays, longestStreakDays };
 }
 
 export function shuffle<T>(items: T[], rng: () => number): T[] {
@@ -331,8 +285,7 @@ export function updateStatsAfterReview(
   rating: SRSRating,
   now: number = Date.now(),
 ): LearningStats {
-  const todayKey = toDateKey(now);
-  const { streakDays, longestStreakDays } = computeUpdatedStreak(stats, todayKey);
+  const todayKey = studyDay(now);
   const todayReviews =
     stats.lastStudyDate === todayKey ? Math.max(0, stats.todayReviews ?? 0) + 1 : 1;
   const todayLookups = stats.lastLookupDate === todayKey ? Math.max(0, stats.todayLookups ?? 0) : 0;
@@ -341,8 +294,7 @@ export function updateStatsAfterReview(
     ...stats,
     totalReviews: Math.max(0, stats.totalReviews ?? 0) + 1,
     correctReviews: Math.max(0, stats.correctReviews ?? 0) + (rating === 'again' ? 0 : 1),
-    streakDays,
-    longestStreakDays,
+    ...recordActivity(stats, todayKey, todayReviews),
     lastStudyDate: todayKey,
     todayReviews,
     todayLookups,
@@ -354,8 +306,7 @@ export function updateStatsAfterLookup(
   stats: LearningStats,
   now: number = Date.now(),
 ): LearningStats {
-  const todayKey = toDateKey(now);
-  const { streakDays, longestStreakDays } = computeUpdatedStreak(stats, todayKey);
+  const todayKey = studyDay(now);
   const todayLookups =
     stats.lastLookupDate === todayKey ? Math.max(0, stats.todayLookups ?? 0) + 1 : 1;
   const todayReviews = stats.lastStudyDate === todayKey ? Math.max(0, stats.todayReviews ?? 0) : 0;
@@ -363,8 +314,7 @@ export function updateStatsAfterLookup(
   return {
     ...stats,
     totalLookups: Math.max(0, stats.totalLookups ?? 0) + 1,
-    streakDays,
-    longestStreakDays,
+    ...recordActivity(stats, todayKey, todayReviews),
     lastLookupDate: todayKey,
     todayReviews,
     todayLookups,
@@ -399,10 +349,8 @@ export function computeWordStats(
     else if (srs.status === 'mastered') mastered += 1;
   }
 
-  const todayKey = toDateKey(now);
-  const lastActive = getLatestDateKey(stats.lastStudyDate, stats.lastLookupDate);
-  const activeDelta = diffDays(lastActive, todayKey);
-  const streak = activeDelta === 0 || activeDelta === 1 ? Math.max(0, stats.streakDays ?? 0) : 0;
+  const todayKey = studyDay(now);
+  const streak = streakAt(stats, todayKey);
   const todayReviewed = stats.lastStudyDate === todayKey ? Math.max(0, stats.todayReviews ?? 0) : 0;
 
   return {

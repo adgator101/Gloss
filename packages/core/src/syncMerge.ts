@@ -1,3 +1,4 @@
+import { mergeActivity, mergedStreak } from './progress.ts';
 import { mergePractice } from './practiceLog.ts';
 import { DEFAULT_LEARNING_STATS, DEFAULT_SETTINGS } from './wordType.ts';
 import type {
@@ -355,20 +356,18 @@ export function mergeStats(local: LearningStats, remote: LearningStats): Learnin
 
   const studyCmp = compareIsoDate(safeLocal.lastStudyDate, safeRemote.lastStudyDate);
   let lastStudyDate: string | undefined;
-  let streakDays: number;
+  const activity = mergeActivity(safeLocal, safeRemote);
+  const streakDays = mergedStreak(safeLocal, safeRemote, activity);
   let todayReviews: number;
 
   if (studyCmp > 0) {
     lastStudyDate = safeLocal.lastStudyDate;
-    streakDays = safeLocal.streakDays;
     todayReviews = safeLocal.todayReviews;
   } else if (studyCmp < 0) {
     lastStudyDate = safeRemote.lastStudyDate;
-    streakDays = safeRemote.streakDays;
     todayReviews = safeRemote.todayReviews;
   } else {
     lastStudyDate = safeLocal.lastStudyDate ?? safeRemote.lastStudyDate;
-    streakDays = Math.max(safeLocal.streakDays, safeRemote.streakDays);
     todayReviews = Math.max(safeLocal.todayReviews, safeRemote.todayReviews);
   }
 
@@ -395,10 +394,12 @@ export function mergeStats(local: LearningStats, remote: LearningStats): Learnin
 
   const localUpdated = safeLocal.updatedAt ?? 0;
   const remoteUpdated = safeRemote.updatedAt ?? 0;
+  const goalUpdatedAt = Math.max(safeLocal.goalUpdatedAt ?? 0, safeRemote.goalUpdatedAt ?? 0);
+  const remoteGoal = goalUpdatedAt
+    ? (safeRemote.goalUpdatedAt ?? 0) > (safeLocal.goalUpdatedAt ?? 0)
+    : remoteUpdated > localUpdated;
   const dailyGoal =
-    remoteUpdated > localUpdated
-      ? safeRemote.dailyGoal || DEFAULT_LEARNING_STATS.dailyGoal
-      : safeLocal.dailyGoal || DEFAULT_LEARNING_STATS.dailyGoal;
+    (remoteGoal ? safeRemote : safeLocal).dailyGoal || DEFAULT_LEARNING_STATS.dailyGoal;
 
   const updatedAt = Math.max(localUpdated, remoteUpdated);
 
@@ -411,6 +412,8 @@ export function mergeStats(local: LearningStats, remote: LearningStats): Learnin
     ...(lastStudyDate ? { lastStudyDate } : {}),
     ...(lastLookupDate ? { lastLookupDate } : {}),
     dailyGoal,
+    ...(goalUpdatedAt ? { goalUpdatedAt } : {}),
+    ...(activity.length ? { activity } : {}),
     todayReviews,
     todayLookups,
     ...(updatedAt > 0 ? { updatedAt } : {}),
