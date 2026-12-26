@@ -106,6 +106,7 @@ test('one word can be learned, recalled and used without storing the answers or 
     ['meaning', 'context', 'phrase'],
   );
   const recall = initial.questions[1];
+  assert.match(initial.questions[2].tip!, /describes a noun/);
   assert.equal(recall.prompt, 'A _____ line, a _____ explanation.');
   assert.equal(recall.hint, 'A _____ account is clear.');
   let round = initial,
@@ -122,7 +123,7 @@ test('one word can be learned, recalled and used without storing the answers or 
   assert.equal(saved[0].srs?.repetitions, 1);
   assert.equal(saved[1], other);
   assert.ok(practiceSchema.safeParse([round.session]).success);
-  assert.doesNotMatch(JSON.stringify(round.session), /explanation|account|prompt|answer/);
+  assert.doesNotMatch(JSON.stringify(round.session), /explanation|account|prompt|answer|tip|noun/);
   assert.deepEqual(wordProgress(saved, [round.session], before).get('lucid'), {
     meaning: 'first',
     recall: 'first',

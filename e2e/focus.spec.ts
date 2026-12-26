@@ -15,6 +15,7 @@ test('a saved word progresses from a reading to independent recall on a later da
   await expect(focus.locator('mark')).toHaveText('lucid');
   await focus.getByRole('button', { name: 'Clear and easy to understand.' }).click();
   await expect(result).toContainText('You found the meaning.');
+  await expect(result).toContainText('Your streak has started');
   await click(page, 'Try from memory');
   await expect(focus).not.toContainText(/lucid/i);
   await expect(recall).toBeFocused();
@@ -26,6 +27,8 @@ test('a saved word progresses from a reading to independent recall on a later da
   expect(await accessibilityIssues(page)).toEqual([]);
   await focus.getByRole('button', { name: 'explanation', exact: true }).click();
   await expect(result).toContainText('+10 XP');
+  await expect(result).toContainText('“Lucid” describes a noun.');
+  await expect(result).not.toContainText('Your streak has started');
   await click(page, 'Write your own');
   const sentence = 'I gave a lucid explanation of <em>rain</em> today.';
   const draft = focus.getByRole('textbox');
@@ -73,10 +76,12 @@ test('a saved word progresses from a reading to independent recall on a later da
   await recall.fill('lucid');
   await click(page, 'Check word');
   await expect(result).toContainText('remembered it on another day');
+  await expect(result).toContainText('2 days in a row');
   await expect(focus.locator('li[data-result=first]')).toHaveCount(4);
   await expect(page.getByRole('banner')).toContainText('40 XP');
   await navigate(page, 'Progress');
   const later = page.locator('.progress-group').filter({ hasText: 'Remembered on another day' });
+  await expect(page.locator('.skill-summary')).toContainText('From your last 2 sessions.');
   await expect(later).toContainText('1 of 5');
   await later.getByRole('button', { name: 'lucid' }).click();
   await expect(focus).toBeVisible();
@@ -164,6 +169,9 @@ test('a private draft can be reviewed, cancelled and explicitly saved for senten
 }) => {
   const sentence = 'We took a walk along the coast.';
   await openStudio(page);
+  await click(page, 'Edit daily goal');
+  await page.getByLabel('Reviews per day').fill('2');
+  await click(page, 'Save goal');
   await click(page, 'Add word');
   await page.getByLabel('Word or phrase').fill('coast');
   await page.getByLabel('Definition').fill('The land near the sea.');
@@ -173,6 +181,7 @@ test('a private draft can be reviewed, cancelled and explicitly saved for senten
   await click(page, 'Try from memory');
   await focus.getByRole('textbox').fill('coast');
   await click(page, 'Check word');
+  await expect(focus.getByRole('status')).toContainText('Daily goal reached');
   await click(page, 'Write your own');
   await focus.getByRole('textbox').fill(sentence);
   await click(page, 'Compare');

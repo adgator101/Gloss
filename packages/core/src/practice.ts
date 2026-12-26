@@ -22,6 +22,7 @@ export interface Drill {
   partOfSpeech?: string;
   retry?: boolean;
   hint?: string;
+  tip?: string;
 }
 
 export interface PracticeRound {
@@ -102,47 +103,147 @@ const families = [
   'write writing writer written',
 ].map((row) => row.split(' '));
 
-const pairs: Record<string, [string, string, string[]]> = {
-  reluctant: [
-    'I was reluctant _____ on more work before the deadline.',
-    'to take',
-    ['taking', 'for taking'],
-  ],
-  lucid: ['She gave a lucid _____ of a difficult idea.', 'explanation', ['explain', 'explaining']],
-  nuance: ['The translator caught every nuance _____ the original text.', 'of', ['at', 'onto']],
-  deft: ['With a deft _____ of the wrist, she turned the key.', 'flick', ['flicks', 'flicked']],
-  vivid: ['I still have a vivid _____ of that day.', 'memory', ['remember', 'memorable']],
-  subtle: ['There’s a subtle difference _____ the two colours.', 'between', ['at', 'on']],
-  persuade: [
-    'I managed to persuade my friends _____ with me.',
-    'to come',
-    ['coming', 'for coming'],
-  ],
-  adapt: ['I had to adapt _____ a new sleep schedule.', 'to', ['at', 'of']],
-  decision: ['We need to _____ a decision today.', 'make', ['do', 'build', 'bring']],
-  attention: ['Please _____ attention to the last line.', 'pay', ['spend', 'give away', 'cost']],
-  progress: ['We can _____ progress with daily practice.', 'make', ['do', 'set', 'give']],
-  evidence: [
-    'The researchers found _____ evidence for the theory.',
-    'strong',
-    ['loud', 'tall', 'wide'],
-  ],
-  responsibility: [
-    'She agreed to _____ responsibility for the project.',
-    'take',
-    ['do', 'make', 'wear'],
-  ],
-  rain: ['The match was cancelled because of _____ rain.', 'heavy', ['strong', 'tall', 'deep']],
-  mistake: ['Anyone can _____ a mistake.', 'make', ['do', 'set', 'hold']],
-  conclusion: ['What conclusion can we _____ from this?', 'draw', ['pull', 'carry', 'collect']],
-  risk: ['Would you _____ the risk?', 'take', ['make', 'do', 'perform']],
-  effort: ['They made a _____ effort to finish on time.', 'real', ['tall', 'wide', 'long']],
-  deadline: ['We worked late to _____ the deadline.', 'meet', ['greet', 'arrive', 'do']],
-  aware: ['She was _____ aware of the danger.', 'fully', ['greatly', 'hard', 'heavily']],
-  advice: ['Could you _____ me some advice?', 'give', ['say', 'tell', 'do']],
-  glean: ['What could you glean _____ the report?', 'from', ['by', 'at', 'toward']],
-  linger: ['The smell of cinnamon can linger _____ the air.', 'in', ['at', 'onto', 'along']],
-};
+const pairs: Record<string, [prompt: string, answer: string, distractors: string[], tip: string]> =
+  {
+    reluctant: [
+      'I was reluctant _____ on more work before the deadline.',
+      'to take',
+      ['taking', 'for taking'],
+      'Use “reluctant to” before a verb when someone hesitates to do something.',
+    ],
+    lucid: [
+      'She gave a lucid _____ of a difficult idea.',
+      'explanation',
+      ['explain', 'explaining'],
+      '“Lucid” describes a noun. A lucid explanation makes a difficult idea clear.',
+    ],
+    nuance: [
+      'The translator caught every nuance _____ the original text.',
+      'of',
+      ['at', 'onto'],
+      'Use “a nuance of” to point out a small detail in someone’s words or tone.',
+    ],
+    deft: [
+      'With a deft _____ of the wrist, she turned the key.',
+      'flick',
+      ['flicks', 'flicked'],
+      'A “deft flick” is a quick, skilful movement. Here “flick” names the movement.',
+    ],
+    vivid: [
+      'I still have a vivid _____ of that day.',
+      'memory',
+      ['remember', 'memorable'],
+      'A “vivid memory” is so clear that you can picture the experience again.',
+    ],
+    subtle: [
+      'There’s a subtle difference _____ the two colours.',
+      'between',
+      ['at', 'on'],
+      'Use “a difference between” when naming the two things you compare.',
+    ],
+    persuade: [
+      'I managed to persuade my friends _____ with me.',
+      'to come',
+      ['coming', 'for coming'],
+      'Put the person after “persuade”, then use “to” and a verb.',
+    ],
+    adapt: [
+      'I had to adapt _____ a new sleep schedule.',
+      'to',
+      ['at', 'of'],
+      'Use “adapt to” before the situation you are getting used to.',
+    ],
+    decision: [
+      'We need to _____ a decision today.',
+      'make',
+      ['do', 'build', 'bring'],
+      'Pair “make” with “a decision” when you choose what to do.',
+    ],
+    attention: [
+      'Please _____ attention to the last line.',
+      'pay',
+      ['spend', 'give away', 'cost'],
+      '“Pay attention to” introduces the thing you should focus on.',
+    ],
+    progress: [
+      'We can _____ progress with daily practice.',
+      'make',
+      ['do', 'set', 'give'],
+      'Use “make progress” to describe improvement. You can make a little progress every day.',
+    ],
+    evidence: [
+      'The researchers found _____ evidence for the theory.',
+      'strong',
+      ['loud', 'tall', 'wide'],
+      '“Strong evidence” gives you good reasons to believe something.',
+    ],
+    responsibility: [
+      'She agreed to _____ responsibility for the project.',
+      'take',
+      ['do', 'make', 'wear'],
+      'Use “take responsibility for” when someone agrees to be in charge of something.',
+    ],
+    rain: [
+      'The match was cancelled because of _____ rain.',
+      'heavy',
+      ['strong', 'tall', 'deep'],
+      '“Heavy rain” means a lot of rain falling in a short time.',
+    ],
+    mistake: [
+      'Anyone can _____ a mistake.',
+      'make',
+      ['do', 'set', 'hold'],
+      'Use “make a mistake” when you do something incorrectly.',
+    ],
+    conclusion: [
+      'What conclusion can we _____ from this?',
+      'draw',
+      ['pull', 'carry', 'collect'],
+      'You “draw a conclusion” when you work out what the evidence means.',
+    ],
+    risk: [
+      'Would you _____ the risk?',
+      'take',
+      ['make', 'do', 'perform'],
+      'To “take a risk” is to act even though something might go wrong.',
+    ],
+    effort: [
+      'They made a _____ effort to finish on time.',
+      'real',
+      ['tall', 'wide', 'long'],
+      'A “real effort” means someone tried hard.',
+    ],
+    deadline: [
+      'We worked late to _____ the deadline.',
+      'meet',
+      ['greet', 'arrive', 'do'],
+      'You “meet a deadline” when you finish by the agreed time.',
+    ],
+    aware: [
+      'She was _____ aware of the danger.',
+      'fully',
+      ['greatly', 'hard', 'heavily'],
+      '“Fully” means completely. Use “aware of” before the thing someone knows about.',
+    ],
+    advice: [
+      'Could you _____ me some advice?',
+      'give',
+      ['say', 'tell', 'do'],
+      'You “give someone advice” when you suggest what they could do.',
+    ],
+    glean: [
+      'What could you glean _____ the report?',
+      'from',
+      ['by', 'at', 'toward'],
+      '“Glean information from” names the source you learned it from.',
+    ],
+    linger: [
+      'The smell of cinnamon can linger _____ the air.',
+      'in',
+      ['at', 'onto', 'along'],
+      'A smell that “lingers in the air” stays there after its source has gone.',
+    ],
+  };
 
 const fillers = [
   { word: 'lantern', definition: 'A portable lamp with a protective case.' },
@@ -228,12 +329,13 @@ function makeDrill(
     };
   }
   if (kind === 'phrase' && Object.hasOwn(pairs, key)) {
-    const [prompt, answer, others] = pairs[key];
+    const [prompt, answer, others, tip] = pairs[key];
     return {
       ...base,
       prompt,
       answer,
       source: 'example',
+      tip,
       choices: pickDistinctOptions(answer, others, 4, rng),
     };
   }

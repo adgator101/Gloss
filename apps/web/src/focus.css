@@ -313,6 +313,12 @@
 .focus-response p {
   font-size: 17px;
 }
+.focus-response .focus-milestone {
+  margin-top: 8px;
+  font-size: 15px;
+  font-weight: 690;
+  color: var(--brand);
+}
 .sentence-check h3 {
   font-size: 15px;
   margin: 18px 0 5px;

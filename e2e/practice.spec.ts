@@ -57,6 +57,7 @@ test('a first session includes every drill, recovers a missed word and keeps XP 
     else await answer(page, question);
     const feedback = page.getByRole('dialog').getByRole('status');
     await expect(feedback).toBeVisible();
+    if (question.tip) await expect(feedback).toContainText(question.tip);
     if (index > 0) await expect(feedback).toContainText(index === 8 ? 'retry' : 'Correct');
     await fits(page);
     await click(page, index === questions.length - 1 ? 'See results' : 'Continue');

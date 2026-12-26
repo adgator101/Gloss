@@ -288,7 +288,7 @@ function Prompt({ drill, answered }: { drill: Drill; answered: boolean }) {
             {label}
             {drill.retry && <span>Retry</span>}
             {drill.source && (
-              <span>{drill.source === 'reading' ? 'From your reading' : 'Example'}</span>
+              <span>{drill.source === 'reading' ? 'Saved sentence' : 'Example'}</span>
             )}
           </div>
           <h2>{title}</h2>
@@ -607,6 +607,7 @@ export function Practice({
                           ? drill.prompt.replaceAll('_____', () => drill.answer)
                           : drill.answer}
                       </p>
+                      {drill.tip && <p>{drill.tip}</p>}
                     </div>
                   </div>
                 ) : (

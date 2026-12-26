@@ -383,15 +383,18 @@ function DailyWord({
   add,
   edit,
   busy,
+  target,
 }: {
   words: SavedWord[];
   now: number;
   add: (word: SavedWord) => void;
   edit: (word: SavedWord) => void;
   busy: boolean;
+  target?: SavedWord;
 }) {
   const index = Math.floor(Date.parse(studyDay(now)) / 86_400_000) % dailyWords.length;
   const [word, partOfSpeech, definition, example] = dailyWords[index];
+  if (target && practiceKey(target.word) === word) return null;
   const existing = words.find((w) => practiceKey(w.word) === word);
   return (
     <section className="panel daily-word">
@@ -596,8 +599,24 @@ export function ProgressPage(
       <div className="progress-main">
         <section className="skill-summary">
           <h2>Your words in practice</h2>
-          <p>From your last 100 sessions. Choose a word to practice it.</p>
           {log &&
+            (!words.length || !skills.size ? (
+              <p>
+                See which words you can recall and use in a sentence.{' '}
+                <a href="#today" className="link-btn">
+                  Practice a word <ArrowRight />
+                </a>
+              </p>
+            ) : (
+              <p>
+                {log.length === 1
+                  ? 'From your first session.'
+                  : 'From your last ' + log.length + ' sessions.'}{' '}
+                Choose a word to practice it.
+              </p>
+            ))}
+          {log &&
+            skills.size > 0 &&
             groups.map(([key, label]) => {
               const group = words.filter((w) => skills.get(practiceKey(w.word))?.[key] === 'first');
               return (

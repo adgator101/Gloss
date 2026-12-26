@@ -169,22 +169,39 @@ function Recall({ drill, review }: { drill: Drill; review: boolean }) {
   );
 }
 
-const outcome = {
+const outcome: Record<Drill['kind'], string> = {
   meaning: 'You found the meaning.',
-  recall: 'You recalled the word.',
-  usage: 'You used it in context.',
+  word: 'You matched the definition.',
+  context: 'You recalled the word.',
+  typing: 'You recalled the word.',
+  phrase: 'You chose the right phrase.',
+  form: 'You chose the right form.',
+  builder: 'You rebuilt the sentence.',
 };
+
+function milestone(previous: FocusProps['progress'], current: FocusProps['progress']) {
+  return [
+    current.level > previous.level && 'Level ' + current.level + ' unlocked!',
+    previous.remaining > 0 && current.remaining === 0 && 'Daily goal reached',
+    current.streak > previous.streak &&
+      (current.streak === 1 ? 'Your streak has started' : current.streak + ' days in a row'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 function Feedback({
   item,
   drill,
   correct,
   later,
+  achievement,
 }: {
   item: SavedWord;
   drill: Drill;
   correct: boolean;
   later: boolean;
+  achievement: string;
 }) {
   const line = drill.prompt.includes('_____')
     ? drill.prompt.replaceAll('_____', () => drill.answer)
@@ -207,13 +224,14 @@ function Feedback({
                 ? 'You got it on the retry.'
                 : later
                   ? 'You remembered it on another day.'
-                  : outcome[drillSkill(drill.kind)]
+                  : outcome[drill.kind]
               : drill.retry
                 ? 'Keep practicing this one.'
                 : 'You’ll try this one again.'}
             {correct && <span>+{XP_PER_CORRECT} XP</span>}
           </h3>
-          <p>{item.definition}</p>
+          <p>{drill.tip ?? item.definition}</p>
+          {achievement && <p className="focus-milestone">{achievement}</p>}
         </div>
       </div>
     </>
@@ -277,7 +295,11 @@ function Exercise({
                 ? 'Saved sentence'
                 : 'In context'}
           </div>
-          <Headword item={item} />
+          {drill.kind === 'form' ? (
+            <h2 className="focus-title">Which form fits?</h2>
+          ) : (
+            <Headword item={item} />
+          )}
           {!building && <p className="focus-prompt">{drill.prompt}</p>}
         </>
       )}
@@ -308,13 +330,7 @@ function Exercise({
           </>
         ) : (
           <>
-            <h3>
-              {meaning
-                ? 'What does it mean?'
-                : drill.kind === 'form'
-                  ? 'Choose the right form'
-                  : 'Complete the sentence'}
-            </h3>
+            <h3>{meaning ? 'What does it mean?' : 'Complete the sentence'}</h3>
             <div className={meaning ? 'focus-options' : 'focus-options phrases'}>
               {drill.choices.map((choice, i) => (
                 <button
@@ -443,8 +459,10 @@ function FocusRound({
   now,
   edit,
   addSentence,
+  progress,
 }: StudyProps) {
   const [round, setRound] = useState(() => startWordPractice(word, words, skills, now));
+  const [previousProgress, setPreviousProgress] = useState(progress);
   const [later] = useState(
     () => skills.readyForLater && drillSkill(round.questions[0].kind) === 'recall',
   );
@@ -481,6 +499,7 @@ function FocusRound({
     try {
       const current = index ? round : { ...round, session: { ...session, startedAt: Date.now() } };
       const updated = await onAnswer(current, value, word);
+      setPreviousProgress(progress);
       setRound(updated);
       setStage('feedback');
     } catch (cause) {
@@ -510,6 +529,7 @@ function FocusRound({
               drill={previous}
               correct={session.attempts[index - 1].correct}
               later={!!later && index === 1 && skills.later === 'first'}
+              achievement={milestone(previousProgress, progress)}
             />
             <div className="focus-actions">
               {next ? (
