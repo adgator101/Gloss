@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  CircleCheck,
   Clock3,
   PencilLine,
   Play,
@@ -15,6 +16,7 @@ import {
   focusWord,
   practiceKey,
   startWordPractice,
+  studyDay,
   XP_PER_CORRECT,
   type Drill,
   type learningProgress,
@@ -31,6 +33,7 @@ import './focus.css';
 
 interface FocusProps {
   word?: SavedWord;
+  caughtUp?: boolean;
   focus?: { last: boolean; advance: (session: PracticeSession) => void };
   words: SavedWord[];
   now: number;
@@ -39,7 +42,7 @@ interface FocusProps {
   activity: ReturnType<typeof useWordProgress>;
   startDaily: () => void;
   edit: (item: SavedWord) => void;
-  addSentence: (item: SavedWord, draft?: string) => void;
+  addSentence: (item: SavedWord, draft?: string, finishedWord?: PracticeSession) => void;
   saveStarter: () => void;
   onAnswer: (round: PracticeRound, answer: string, item: SavedWord) => Promise<PracticeRound>;
   onPick: (item: SavedWord) => void;
@@ -627,7 +630,7 @@ function FocusRound({
             {!word.contextSentence && (line || !word.example) && (
               <button
                 className="link-btn practice-sentence"
-                onClick={() => addSentence(word, line)}
+                onClick={() => addSentence(word, line, focus ? session : undefined)}
               >
                 <PencilLine />
                 {line ? 'Practice my sentence' : 'Add a practice sentence'}
@@ -669,6 +672,64 @@ function FocusRound({
   );
 }
 
+function CaughtUp({ words, now, onPick, word }: FocusProps & { word: SavedWord }) {
+  const today = studyDay(now);
+  const recent = words
+    .filter((item) => item.srs?.lastReviewedAt && studyDay(item.srs.lastReviewedAt) === today)
+    .sort((a, b) => (b.srs?.lastReviewedAt ?? 0) - (a.srs?.lastReviewedAt ?? 0));
+  const date = new Date(word.srs!.dueAt);
+  return (
+    <section className="caught-up" aria-label="Review schedule">
+      <div>
+        <div className="word-origin">
+          <CircleCheck /> No reviews due
+        </div>
+        <h2>You’re caught up.</h2>
+        <p>
+          Next review{' '}
+          <time dateTime={date.toISOString()}>
+            {studyDay(date.getTime()) === today
+              ? 'today'
+              : date.toLocaleDateString(undefined, {
+                  weekday: 'long',
+                  month: 'short',
+                  day: 'numeric',
+                })}{' '}
+            at {date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
+          </time>
+        </p>
+        <div className="focus-actions">
+          <a className="btn primary" href="#progress">
+            See progress <ArrowRight />
+          </a>
+          <button className="link-btn" onClick={() => onPick(word)}>
+            Practice early
+          </button>
+        </div>
+      </div>
+      {recent.length > 0 && (
+        <div className="studied-today">
+          <h3>
+            Practiced today · {recent.length} {recent.length === 1 ? 'word' : 'words'}
+          </h3>
+          <div>
+            {recent.slice(0, 6).map((item) => (
+              <button key={item.word} onClick={() => onPick(item)} title="Practice this word">
+                {item.word}
+              </button>
+            ))}
+          </div>
+          {recent.length > 6 && (
+            <a className="link-btn" href="#wordbook">
+              All words <ArrowRight />
+            </a>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function TodayFocus(props: FocusProps) {
   const { word, activity, busy, startDaily, progress } = props;
   if (!word)
@@ -701,6 +762,8 @@ export function TodayFocus(props: FocusProps) {
     <>
       {activity.error ? (
         <p role="alert">{activity.error}</p>
+      ) : activity.sessions && props.caughtUp ? (
+        <CaughtUp {...props} word={word} />
       ) : activity.sessions ? (
         <FocusRound {...props} word={word} skills={skills} />
       ) : (

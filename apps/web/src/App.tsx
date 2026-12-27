@@ -58,7 +58,7 @@ type Panel =
   | { history: PracticeSession[] }
   | { backup: BackupAction }
   | 'goal'
-  | { sentence: SavedWord[]; draft?: string }
+  | { sentence: SavedWord[]; draft?: string; finishedWord?: PracticeSession }
   | 'export'
   | null;
 const wordKey = (item: SavedWord) => item.word.trim().toLowerCase();
@@ -183,6 +183,13 @@ export default function App() {
   const active = inSet.find((row) => !row.attempts)?.item;
   const focused = inSet.length > 0;
   const target = active ?? words.find((w) => wordKey(w) === selectedWord) ?? focusWord(words, now);
+  const caughtUp =
+    !focused &&
+    !selectedWord &&
+    target?.srs &&
+    target.srs.status !== 'new' &&
+    target.srs.dueAt > now &&
+    (!activity.sessions?.length || !!activity.sessions[0].completedAt);
   const modal = { onClose: () => open(null), busy, error };
 
   function enterFocus(first: SavedWord) {
@@ -404,7 +411,7 @@ export default function App() {
               </span>
             </div>
             <div className="actions">
-              {page.id === 'today' && target && (
+              {page.id === 'today' && target && !caughtUp && (
                 <button
                   className="btn enter-focus"
                   disabled={busy || !activity.sessions}
@@ -461,6 +468,7 @@ export default function App() {
                 target?.example,
               ])}
               word={target}
+              caughtUp={caughtUp}
               words={words}
               now={now}
               busy={busy}
@@ -473,7 +481,9 @@ export default function App() {
               progress={progress}
               onAnswer={answerWord}
               edit={edit}
-              addSentence={(item, draft) => open({ sentence: [item], draft })}
+              addSentence={(item, draft, finishedWord) =>
+                open({ sentence: [item], draft, finishedWord })
+              }
               saveStarter={() =>
                 void run(() =>
                   save({ savedWords: mergeImport(savedWords, [starterCollection()[0]]).merged }),
@@ -485,7 +495,7 @@ export default function App() {
             {!focused && (
               <Today
                 {...dashboard}
-                target={target}
+                target={caughtUp ? undefined : target}
                 addSentence={() => open({ sentence: words })}
                 review={review}
                 edit={edit}
@@ -589,6 +599,7 @@ export default function App() {
                   wordKey(word) === wordKey(item) ? item : word,
                 ),
               });
+              if (panel.finishedWord) advanceFocus(panel.finishedWord);
               open({ practice });
             })
           }

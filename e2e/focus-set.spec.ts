@@ -74,6 +74,21 @@ test('focus sets end with a precise recap and never cycle through future reviews
   await expect(button(page, 'Start next set')).toHaveCount(0);
   await click(page, 'Back to Today');
   await expect(page.getByRole('banner')).toContainText('150 XP');
+  const schedule = page.getByRole('region', { name: 'Review schedule' });
+  await expect(schedule).toContainText('Practiced today · 5 words');
+  await expect(schedule).toContainText('Next review today');
+  await expect(schedule.locator('time')).toHaveAttribute(
+    'datetime',
+    new Date('2026-03-07T11:10:00+05:45').toISOString(),
+  );
+  await expect(page.getByRole('region', { name: 'Word practice' })).toHaveCount(0);
+  await fits(page);
+  expect(await accessibilityIssues(page)).toEqual([]);
+  await page.reload();
+  await expect(schedule).toBeVisible();
+  await click(page, 'Practice early');
+  await expect(page.locator('.word-focus')).toContainText('Recall');
+  await expect(page.locator('.word-focus')).not.toContainText('Due for review');
   const after = await localLibrary(page);
   expect(after?.stats.totalReviews).toBe(16);
   expect(after?.savedWords.find((w) => w.word === 'glean')?.srs?.dueAt).toEqual(
@@ -133,5 +148,35 @@ test('a learner can switch views without losing a typed answer or a private draf
   await page.getByRole('link', { name: 'See progress' }).click();
   await expect(page.locator('h1')).toHaveText('Progress');
   await navigate(page, 'Today');
+  await expect(page.getByRole('region', { name: 'Review schedule' })).toContainText(
+    'Practiced today · 1 word',
+  );
   expect((await localLibrary(page))?.stats.totalReviews).toBe(3);
+});
+
+test('saving an optional sentence leads back to the set recap after the builder closes', async ({
+  page,
+}) => {
+  await openStudio(page);
+  await click(page, 'Save and practice lucid');
+  await click(page, 'Focus');
+  await finishStarter(page, 0);
+  await click(page, 'Write your own');
+  const draft = 'We need a lucid report.';
+  await page.getByRole('textbox').fill(draft);
+  await click(page, 'Compare');
+  await click(page, 'Yes, finish');
+  await click(page, 'Practice my sentence');
+  await expect(page.getByLabel('Context sentence')).toHaveValue(draft);
+  await click(page, 'Save and practice');
+  await expect(page.getByRole('group', { name: 'Word bank' })).toBeVisible();
+  await click(page, 'Exit practice');
+  await expect(page.getByRole('region', { name: 'Focus results' })).toContainText(
+    '1 word practiced',
+  );
+  await click(page, 'Back to Today');
+  await expect(page.getByRole('region', { name: 'Review schedule' })).toBeVisible();
+  const data = await localLibrary(page);
+  expect(data?.savedWords[0].contextSentence).toBe(draft);
+  expect(data?.stats.totalReviews).toBe(3);
 });
