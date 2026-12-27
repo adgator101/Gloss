@@ -72,6 +72,9 @@ test('a retry becomes first-try recall on a later day and opening the history ne
   await expect(recent).toContainText('Last time you needed a retry.');
   await expect(recent).toContainText('remembered it on your first try.');
   await expect(page.locator('.focus-list')).toContainText('No recent misses left');
+  await click(page, 'History');
+  await expect(page.getByRole('dialog')).toContainText('No recent misses left');
+  await click(page, 'Close');
   await expect(page.locator('.progress-words')).toHaveCount(1);
   await page.getByRole('button', { name: /Matched the meaning/ }).click();
   await expect(page.locator('.progress-words')).toHaveCount(1);
@@ -159,6 +162,48 @@ test('removing and re-saving a word leaves no previous misses in its history or 
   await expect(page.getByRole('region', { name: 'Recent practice' })).toHaveCount(0);
   await expect(page.locator('.focus-list')).toContainText('No recent misses left');
   await click(page, 'History');
-  await expect(dialog).toContainText('No missed words in your collection');
+  await expect(dialog).toContainText('No recent misses left');
   await expect(dialog).toContainText('Partial');
+});
+
+test('longer histories expand on a phone without losing the day a later recall needed a retry', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.clock.setFixedTime(day(7));
+  await openStudio(page);
+  await saveHarbour(page);
+  const focus = page.getByRole('region', { name: 'Word practice' });
+  await focus.getByRole('button', { name: meaning }).click();
+  await click(page, 'Try from memory');
+  await focus.getByRole('textbox').fill('harbour');
+  await click(page, 'Check word');
+  await click(page, 'Finish word');
+  for (const date of [8, 10, 20]) {
+    await page.clock.setFixedTime(day(date));
+    await page.reload();
+    await expect(focus).toContainText('Due for review');
+    if (date === 8) {
+      await click(page, 'Show me the answer');
+      await click(page, 'Try again');
+    }
+    await focus.getByRole('textbox').fill('harbour');
+    await click(page, 'Check word');
+    await expect(focus.getByRole('status')).toContainText('+10 XP');
+  }
+  await navigate(page, 'Wordbook');
+  await click(page, 'History for harbour');
+  const dialog = page.getByRole('dialog');
+  const rows = dialog.getByRole('listitem');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.last()).toContainText('After a retry');
+  await expect(rows.last()).toContainText('Missed the first recall of the day');
+  await click(page, 'Show all 4 days');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.last().locator('time')).toHaveAttribute('datetime', '2026-03-07');
+  await fits(page);
+  await click(page, 'Show fewer days');
+  await expect(rows).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'History for harbour')).toBeFocused();
 });

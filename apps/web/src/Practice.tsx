@@ -20,6 +20,7 @@ import {
   formatInterval,
   getWordSRS,
   activePracticeStats,
+  wordActivity,
   XP_PER_CORRECT,
   type learningProgress,
   type Drill,
@@ -48,19 +49,21 @@ const titles = {
 };
 
 export function PracticeHistory({
+  now,
   sessions,
   words,
   onClose,
   start,
   error,
 }: {
+  now: number;
   sessions: PracticeSession[];
   words: SavedWord[];
   onClose: () => void;
   start: Start;
   error: string;
 }) {
-  const weak = activePracticeStats(sessions, words).filter((result) => result.misses);
+  const { revisit: weak } = wordActivity(words, sessions, now);
   return (
     <Modal title="Practice history" onClose={onClose}>
       <div className="session-history">
@@ -75,7 +78,7 @@ export function PracticeHistory({
             <h3>Words to revisit</h3>
             {weak.length ? (
               <>
-                <p>First attempts missed across your recent sessions</p>
+                <p>First tries missed in your last 10 sessions</p>
                 <ul>
                   {weak.slice(0, 8).map((row) => (
                     <li key={row.word}>
@@ -99,7 +102,7 @@ export function PracticeHistory({
                 </button>
               </>
             ) : (
-              <p>No missed words in your collection.</p>
+              <p>No recent misses left to revisit.</p>
             )}
             <h3>Recent sessions</h3>
             <ul>

@@ -1,4 +1,9 @@
-import { practiceKey, type DrillKind, type PracticeSession } from './practiceLog.ts';
+import {
+  activePracticeStats,
+  practiceKey,
+  type DrillKind,
+  type PracticeSession,
+} from './practiceLog.ts';
 import { studyDay } from './progress.ts';
 import { getWordSRS } from './srsService.ts';
 import type { SavedWord } from './wordType.ts';
@@ -37,9 +42,14 @@ export function wordActivity(words: SavedWord[], sessions: PracticeSession[], no
   const skills = new Map<string, WordProgress>();
   const history = new Map<string, WordPracticeDay[]>();
   const learned = new Set<string>();
-  for (const session of sessions.toSorted(
+  const ordered = sessions.toSorted(
     (a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id),
-  )) {
+  );
+  // A retry still needs an independent success. Count missed skills only
+  // within the recommendation window, while using older days for retention.
+  const pending = new Map<string, Set<WordSkill>>();
+  const recent = ordered.slice(-10);
+  for (const [index, session] of ordered.entries()) {
     const day = studyDay(session.startedAt);
     for (const attempt of session.attempts) {
       const key = practiceKey(attempt.word);
@@ -63,9 +73,17 @@ export function wordActivity(words: SavedWord[], sessions: PracticeSession[], no
       entry.skills[skill] = result;
       // Only the first encounter of a later local day can show retention.
       // If a meaning question revealed the word first, this is ordinary recall.
-      if (skill === 'recall' && !attempt.retry && learned.has(key) && firstToday) {
+      const later = skill === 'recall' && !attempt.retry && learned.has(key) && firstToday;
+      if (later) {
         state.later = result;
         entry.skills.later = result;
+      }
+      if (index >= ordered.length - recent.length && !attempt.retry) {
+        const missed = pending.get(key) ?? new Set<WordSkill>();
+        const action = attempt.correct ? 'delete' : 'add';
+        missed[action](skill);
+        if (later) missed[action]('later');
+        pending.set(key, missed);
       }
       if (attempt.correct) {
         entry.correct++;
@@ -78,7 +96,10 @@ export function wordActivity(words: SavedWord[], sessions: PracticeSession[], no
   for (const key of learned) {
     if (history.get(key)!.at(-1)!.day < today) skills.get(key)!.readyForLater = true;
   }
-  return { skills, history };
+  const revisit = activePracticeStats(recent.reverse(), words).filter(
+    (row) => pending.get(practiceKey(row.word))?.size,
+  );
+  return { skills, history, revisit };
 }
 
 // Opening Studio can offer an early review. Advancing from a finished word

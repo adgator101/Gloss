@@ -685,6 +685,7 @@ export default function App() {
           />
         ) : 'history' in panel ? (
           <PracticeHistory
+            now={now}
             sessions={panel.history}
             words={words}
             onClose={modal.onClose}

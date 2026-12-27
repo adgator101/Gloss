@@ -34,14 +34,13 @@ export function useWordProgress(library: Library | undefined, now: number) {
   }, [vault, current]);
   const sessions = vault === undefined ? empty : current?.sessions;
   const words = library?.savedWords;
-  const { skills, history } = useMemo(
+  const activity = useMemo(
     () => wordActivity(words ?? [], sessions ?? [], now),
     [words, sessions, now],
   );
 
   return {
-    skills,
-    history,
+    ...activity,
     sessions,
     error: current?.error,
     updated: (vault: string, sessions: PracticeSession[]) => setLoaded({ vault, sessions }),

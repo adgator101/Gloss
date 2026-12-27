@@ -163,6 +163,22 @@ test('word history combines sessions by local day without carrying over skills o
   assert.equal(log[0], again);
 });
 
+test('revisit suggestions clear per skill, with separate evidence for later recall', () => {
+  const learn = session(before, ['meaning', true], ['typing', false], ['typing', true, true]);
+  const missed = session(after, ['context', false], ['context', true, true]);
+  const sameDay = session(after + 1, ['typing', true]);
+  const next = session(after + day, ['typing', true]);
+  const suggestions = (...log: PracticeSession[]) =>
+    wordActivity([word], log, after).revisit.map((row) => row.item.word);
+  assert.deepEqual(suggestions(learn), ['lucid']);
+  assert.deepEqual(suggestions(missed, learn, sameDay), ['lucid']);
+  assert.deepEqual(suggestions(missed, learn, sameDay, next), []);
+  assert.deepEqual(suggestions(learn, session(before + 1, ['typing', true])), []);
+  const otherSkills = Array.from({ length: 10 }, (_, i) => session(after + i, ['phrase', true]));
+  assert.deepEqual(suggestions(learn, ...otherSkills.slice(1)), ['lucid']);
+  assert.deepEqual(suggestions(learn, ...otherSkills), []);
+});
+
 test('focus selection prioritizes overdue reviews and recent saves without mutating the library', () => {
   const review = { ...word, srs: { ...createInitialSRS(before), status: 'review' as const } };
   const later = { ...review, srs: { ...review.srs, dueAt: after + day } };

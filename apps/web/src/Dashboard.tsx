@@ -20,7 +20,6 @@ import {
   getWordSRS,
   learningProgress,
   practiceKey,
-  activePracticeStats,
   studyDay,
   XP_PER_CORRECT,
   XP_PER_LEVEL,
@@ -553,7 +552,7 @@ export function ProgressPage(
   },
 ) {
   const { stats, progress, overview, words, showHistory, start, busy, activity, onPick } = props;
-  const { sessions: log, error, skills } = activity;
+  const { sessions: log, error, skills, revisit: weak } = activity;
   const [selection, setSelection] = useState<WordSkill | null>();
   const groups = (
     [
@@ -580,14 +579,6 @@ export function ProgressPage(
     selection === undefined
       ? (groups.findLast((g) => g.group.length)?.key ?? 'meaning')
       : selection;
-  const weak = activePracticeStats(log?.slice(0, 10) ?? [], words).filter((row) => {
-    const latest = skills.get(practiceKey(row.word));
-    return (
-      row.misses &&
-      latest &&
-      Object.values(latest).some((result) => result === 'miss' || result === 'retry')
-    );
-  });
   const totals = [
     ['Words saved', overview.total],
     ['Mastered', overview.mastered],
@@ -737,7 +728,7 @@ export function ProgressPage(
             <p>Opening practice history…</p>
           ) : weak.length ? (
             <>
-              <p>Missed recently and still worth another try</p>
+              <p>Skills still to get right on the first try, from your last 10 sessions.</p>
               <ul>
                 {weak.slice(0, 5).map((row) => (
                   <li key={row.word}>
