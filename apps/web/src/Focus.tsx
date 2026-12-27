@@ -28,6 +28,7 @@ import {
 import { samples } from './library.ts';
 import { Builder } from './Practice.tsx';
 import { WordSteps } from './WordSkills.tsx';
+import { SpellingFeedback } from './SpellingFeedback.tsx';
 import type { useWordProgress } from './useWordProgress.ts';
 import './focus.css';
 
@@ -237,7 +238,7 @@ function Feedback({
                 : 'You’ll try this one again.'}
             {correct && <span>+{XP_PER_CORRECT} XP</span>}
           </h3>
-          {typed && <p className="typed-attempt">You typed “{typed}”.</p>}
+          {typed && <SpellingFeedback typed={typed} expected={item.word} />}
           <p>{drill.tip ?? item.definition}</p>
           {achievement && <p className="focus-milestone">{achievement}</p>}
         </div>

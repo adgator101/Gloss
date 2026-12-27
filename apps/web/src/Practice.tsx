@@ -31,7 +31,8 @@ import {
 import { goalReviewWords, recordPractice, type Library } from './library.ts';
 import { Modal } from './Dialogs.tsx';
 import { RevisitList, RevisitRecap } from './Revisit.tsx';
-import { Bolt, CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
+import { SpellingFeedback } from './SpellingFeedback.tsx';
+import { Bolt, Fire, Medal, TargetArt } from './Artwork.tsx';
 import './practice.css';
 
 type Progress = ReturnType<typeof learningProgress>;
@@ -42,8 +43,8 @@ const modeTitle = { daily: 'Daily session', typing: 'Typing recall', builder: 'S
 const titles = {
   meaning: { label: 'Meaning', title: 'What does this word mean?', Icon: BookOpen },
   word: { label: 'Recognition', title: 'Which word fits this definition?', Icon: Focus },
-  context: { label: 'In context', title: 'Fill in the missing word', Icon: WholeWord },
-  typing: { label: 'Typing recall', title: 'Type the word you remember', Icon: Keyboard },
+  context: { label: 'Recall', title: 'Which word fits?', Icon: WholeWord },
+  typing: { label: 'Typing recall', title: 'Which word is it?', Icon: Keyboard },
   builder: { label: 'Sentence builder', title: 'Rebuild the sentence', Icon: Puzzle },
   phrase: { label: 'Word pairs', title: 'Which word completes the phrase?', Icon: Link2 },
   form: { label: 'Word forms', title: 'Choose the right form', Icon: Layers },
@@ -245,38 +246,27 @@ function Summary({
 function Prompt({ drill, answered }: { drill: Drill; answered: boolean }) {
   const { label, title, Icon } = titles[drill.kind];
   const wordPrompt = drill.kind === 'meaning' || drill.kind === 'builder';
-  const Art =
-    drill.kind === 'builder'
-      ? PuzzleArt
-      : drill.kind === 'typing' || drill.kind === 'context'
-        ? KeysArt
-        : CardsArt;
   return (
     <>
-      <div className="question-title">
-        <div>
-          <div className="drill-label">
-            <Icon />
-            {label}
-            {drill.retry && <span>Retry</span>}
-            {drill.source && (
-              <span>{drill.source === 'reading' ? 'Saved sentence' : 'Example'}</span>
-            )}
-          </div>
-          <h2>{title}</h2>
-        </div>
-        <Art />
+      <div className="drill-label">
+        <Icon />
+        {label}
+        {drill.retry && <span>Retry</span>}
+        {drill.source && <span>{drill.source === 'reading' ? 'Saved sentence' : 'Example'}</span>}
       </div>
+      <h2>{title}</h2>
       <div className={'drill-prompt' + (wordPrompt ? ' word-prompt' : '')}>
-        {drill.kind === 'builder' && !answered && <small>Arrange the tiles to use</small>}
         <p>
           {drill.prompt.split('_____').map((part, i) => (
             <span key={i}>
-              {i > 0 && (
-                <span className="blank" aria-label="blank">
-                  _____
-                </span>
-              )}
+              {i > 0 &&
+                (answered ? (
+                  <mark>{drill.answer}</mark>
+                ) : (
+                  <span className="blank" aria-label="blank">
+                    _____
+                  </span>
+                ))}
               {part}
             </span>
           ))}
@@ -415,6 +405,7 @@ export function Practice({
       if (!target) throw new Error('This word changed. Reopen practice to try again.');
       const result = await recordPractice(round, value, target);
       onUpdate(result.library, result.sessions);
+      if (typing) setSelected(value.trim());
       setRound(result.round);
       setFeedback(result.correct);
     } catch (cause) {
@@ -504,7 +495,7 @@ export function Practice({
               aria-label={'Exercise ' + (index + 1)}
             >
               <Prompt drill={drill} answered={answered} />
-              {typing ? (
+              {typing && answered ? null : typing ? (
                 <input
                   className="recall-field"
                   aria-label="Your answer"
@@ -581,11 +572,11 @@ export function Practice({
                         )}
                         {feedback && combo >= 2 && <span className="combo">{combo} in a row!</span>}
                       </strong>
-                      <p>
-                        {drill.prompt.includes('_____')
-                          ? drill.prompt.replaceAll('_____', () => drill.answer)
-                          : drill.answer}
-                      </p>
+                      {typing && !feedback && selected ? (
+                        <SpellingFeedback typed={selected} expected={drill.answer} />
+                      ) : (
+                        <p>{drill.answer}</p>
+                      )}
                       {drill.tip && <p>{drill.tip}</p>}
                     </div>
                   </div>

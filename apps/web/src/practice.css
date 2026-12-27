@@ -76,7 +76,7 @@ dialog.practice {
   appearance: none;
   flex: 1;
   min-width: 30px;
-  height: 13px;
+  height: 7px;
   border: 0;
   border-radius: 10px;
   overflow: hidden;
@@ -124,59 +124,46 @@ dialog.practice {
   padding: 16px 0 40px;
 }
 .exercise,
-.answer-strip,
-.session-summary {
-  width: min(810px, 92%);
+.answer-strip {
+  width: min(760px, 90%);
   margin-inline: auto;
-  background: white;
-  border: 1px solid var(--line);
-}
-.exercise,
-.session-summary {
-  padding: 34px 40px;
-  border-radius: 26px 26px 0 0;
-  box-shadow: 0 -6px 36px #402d7b05;
 }
 .exercise {
   margin-top: auto;
-  border-bottom: none;
+  padding: 12px 0 28px;
 }
 .answer-strip {
   margin-bottom: auto;
-  border-radius: 0 0 26px 26px;
-  box-shadow: 0 8px 24px #402d7b08;
 }
-.question-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-}
-.question-title .mode-art {
-  width: 76px;
-  flex: none;
-  height: 66px;
+.session-summary {
+  width: min(680px, 92%);
+  padding: 24px 40px 34px;
+  background: white;
+  border: 1px solid var(--line);
 }
 .exercise:focus,
 .session-summary h2:focus {
   outline: none;
 }
 .drill-label {
-  color: var(--brand);
+  color: var(--rust);
   flex-wrap: wrap;
   gap: 8px;
   font-size: 15px;
   font-weight: 700;
 }
 .drill-label span {
-  padding: 3px 9px;
-  border-radius: 16px;
-  background: var(--paper);
+  border-left: 1px solid var(--line);
+  padding-left: 9px;
   color: var(--muted);
-  font-size: 14px;
   font-weight: 550;
 }
-.exercise h2,
+.exercise h2 {
+  font: 400 clamp(39px, 4.5vw, 62px)/1.12 var(--serif);
+  letter-spacing: -0.056em;
+  text-wrap: balance;
+  margin: 0.32em 0 0 -0.035em;
+}
 .session-summary h2 {
   font-size: clamp(26px, 2.65vw, 34px);
   line-height: 1.16;
@@ -185,41 +172,55 @@ dialog.practice {
   margin: 10px 0 0;
 }
 .drill-prompt {
-  margin: 25px 0;
-  border-radius: 16px;
-  background: var(--soft);
-  padding: 21px 25px;
-  color: var(--ink);
+  margin: 24px 0 32px;
+}
+.exercise:is(.is-right, .is-wrong) .drill-prompt:last-child {
+  margin-bottom: 0;
 }
 .drill-prompt p {
-  font: clamp(24px, 3vw, 32px)/1.42 var(--serif);
-  letter-spacing: -0.018em;
+  font: 400 clamp(23px, 2.18vw, 31px)/1.43 var(--serif);
+  letter-spacing: -0.03em;
   text-wrap: pretty;
 }
 .drill-prompt.word-prompt {
-  border: none;
-  padding: 20px 25px;
   display: flex;
-  gap: 7px 14px;
+  gap: 8px 20px;
   align-items: baseline;
   flex-wrap: wrap;
 }
+.exercise:has(.word-prompt) h2 {
+  color: var(--muted);
+  font:
+    625 20px/1.45 Figtree,
+    sans-serif;
+  margin: 18px 0 -12px;
+  letter-spacing: -0.025em;
+}
 .word-prompt p {
-  font-size: clamp(39px, 4.2vw, 54px);
-  letter-spacing: -0.035em;
-  line-height: 1.14;
+  font-size: clamp(46px, 6vw, 86px);
+  letter-spacing: -0.06em;
+  line-height: 1.18;
+  background: linear-gradient(transparent 76%, #ffe69b 76% 90%, transparent 90%);
 }
 .drill-prompt em {
   font: italic 18px var(--serif);
   color: var(--muted);
 }
 .drill-prompt small {
+  display: block;
+  padding-left: 13px;
+  border-left: 3px solid var(--gold);
+  margin-top: 15px;
   color: var(--muted);
-  font-size: 16px;
+  font-size: 17px;
 }
 .blank {
   color: var(--brand);
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
+}
+.drill-prompt mark {
+  background: linear-gradient(transparent 50%, #ffe69b 50% 94%, transparent 94%);
+  color: var(--ink);
 }
 .choices {
   display: grid;
@@ -229,8 +230,8 @@ dialog.practice {
 .choices button,
 .builder button:not(.reset-tiles) {
   background: white;
-  border: 2px solid var(--line);
-  border-bottom-width: 4px;
+  border: 1px solid #b7c8bf;
+  border-bottom-width: 2px;
   border-radius: 14px;
   font-size: 17px;
   text-align: left;
@@ -242,8 +243,8 @@ dialog.practice {
   display: flex;
   align-items: center;
   gap: 16px;
-  min-height: 80px;
-  padding: 18px 20px;
+  min-height: 70px;
+  padding: 14px 17px;
 }
 .choices kbd {
   font:
@@ -359,7 +360,7 @@ dialog.practice {
   gap: 7px;
 }
 .answer-strip {
-  padding: 18px 40px 21px;
+  padding: 5px 0 21px;
 }
 .answer-strip > div {
   min-height: 55px;
@@ -378,6 +379,10 @@ dialog.practice {
   border-color: var(--line);
   opacity: 1;
   box-shadow: none;
+}
+.answer-strip:is(.success, .missed) {
+  padding: 22px 24px;
+  border-radius: 16px;
 }
 .answer-strip.success {
   color: #095f45;
@@ -421,15 +426,33 @@ dialog.practice {
   color: #0e7152;
   font-size: 14px;
 }
-.is-right .recall-field {
-  border-color: #2aaa7e;
-  color: #0c6a4b;
-  background: #f4fff9;
+.spelling-feedback > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-block: 7px;
+  gap: 5px 14px;
+  font: 400 clamp(25px, 2.5vw, 34px)/1.4 var(--serif);
+  letter-spacing: -0.028em;
 }
-.is-wrong .recall-field {
-  border-color: #e58c76;
-  color: #96391d;
-  background: #fff9f6;
+.spelling-feedback svg {
+  width: 21px;
+  color: var(--muted);
+}
+.spelling-feedback div > span:first-child {
+  color: #953016;
+}
+.spelling-feedback div > span:last-child {
+  color: var(--ink);
+}
+.spelling-feedback del {
+  background: #ffe0d1;
+  text-decoration-thickness: 2px;
+}
+.spelling-feedback ins {
+  background: #ffe69b;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 2px;
 }
 .answer-note p {
   margin-top: 2px;
@@ -634,16 +657,11 @@ dialog.practice {
   .practice form {
     padding: 0 0 max(24px, env(safe-area-inset-bottom));
   }
-  .exercise,
   .session-summary {
     padding: 24px;
   }
-  .question-title .mode-art {
-    width: 58px;
-    height: 50px;
-  }
-  .answer-strip {
-    padding: 16px 24px 19px;
+  .answer-strip:is(.success, .missed) {
+    padding: 18px;
   }
   .practice-header {
     width: 90%;
@@ -696,8 +714,7 @@ dialog.practice {
     padding-inline: 18px;
   }
   .drill-prompt {
-    margin: 24px 0;
-    padding: 16px 18px;
+    margin: 22px 0;
   }
   .builder button:not(.reset-tiles) {
     padding: 9px 12px;
@@ -745,14 +762,11 @@ dialog.practice {
     height: 33px;
   }
   .exercise {
-    padding: 19px 16px 22px;
-    border-radius: 21px 21px 0 0;
+    padding-block: 20px 22px;
+    margin-top: min(6vh, 45px);
   }
   .exercise h2 {
-    font-size: 24px;
-  }
-  .question-title .mode-art {
-    display: none;
+    font-size: clamp(34px, 9vw, 44px);
   }
   .drill-label {
     font-size: 14px;
@@ -760,18 +774,16 @@ dialog.practice {
   }
   .drill-label span {
     font-size: 12px;
-    padding: 2px 7px;
+    padding-left: 8px;
   }
-  .drill-prompt,
-  .drill-prompt.word-prompt {
-    margin: 17px 0;
-    padding: 14px;
+  .drill-prompt {
+    margin-block: 20px 26px;
   }
   .drill-prompt p {
     font-size: 22px;
   }
   .word-prompt p {
-    font-size: 36px;
+    font-size: 48px;
   }
   .word-prompt em {
     font-size: 16px;
@@ -786,9 +798,8 @@ dialog.practice {
     padding: 14px;
     font-size: 18px;
   }
-  .answer-strip {
-    padding: 14px 16px 17px;
-    border-radius: 0 0 21px 21px;
+  .answer-strip:is(.success, .missed) {
+    padding: 15px;
   }
   .answer-strip > div {
     gap: 10px;
@@ -848,7 +859,7 @@ dialog.practice {
     font-size: 14px;
     padding-inline: 11px;
   }
-  .answer-strip {
+  .answer-strip:is(.success, .missed) {
     padding-inline: 12px;
   }
   .session-summary {
