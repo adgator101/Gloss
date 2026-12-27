@@ -51,7 +51,11 @@ Choose **Focus** to hide the dashboard and practice up to three words. The set k
 
 **See recap** shows each word, first-try results, retries and XP. Each answer already counts when you submit it. The recap adds no extra points. Once you’ve finished your scheduled words, Today shows the next review time and the words you practiced today. Choose **Practice early** for an extra review.
 
-**Wordbook** shows the latest result for each skill, distinguishes first tries from retries and lets you filter by **Need recall**. Use the arrow next to a word to practice it. **Progress** shows which words you recalled, used in context or remembered later, along with the week, milestones and words to revisit. Skill results use the last 100 recorded Studio sessions, including unfinished rounds. Flashcards and popup quizzes contribute to review totals and XP separately.
+**Wordbook** shows the latest result for each skill. Choose **Need recall** to find words you haven’t practiced from memory and words you missed on your most recent first try. Use the arrow to practice a word, or the clock icon to open **Word history**. The timeline shows your latest result for each skill that day, the number of correct answers, XP and the next review. Opening it leaves your schedule and scores unchanged.
+
+**Progress** opens with words from your most recent practice day. For example, if you needed a retry yesterday and remembered the word on your first try today, you’ll see that change here. Use **View word history** to compare days. Expand a skill to see the words you got right on the first try, then select a word to practice it.
+
+Skill results and per-word XP come from up to 100 recorded Studio sessions, including unfinished rounds. Flashcards and popup quizzes contribute to review totals and XP separately. **Words to revisit** looks at misses in the last 10 sessions. A correct retry earns XP. When you next get that skill right on the first try, it drops off the list.
 
 | Activity | Daily reviews | XP | Counts toward streak |
 | --- | ---: | ---: | --- |
