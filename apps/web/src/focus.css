@@ -517,7 +517,8 @@
     font-size: 12px;
   }
   .word-steps {
-    margin-top: 28px;
+    margin-top: 20px;
+    padding-top: 14px;
   }
   .lesson-prompt {
     margin-bottom: 23px;

@@ -148,7 +148,7 @@
 .page-today:not(.focus-view) {
   max-width: 826px;
 }
-.studio.studying {
+.studio.studying:not(.focus-view) {
   padding-top: 32px;
 }
 .queue {
@@ -463,6 +463,15 @@
   .studio {
     width: calc(100% - 40px);
     padding-block: 28px calc(106px + env(safe-area-inset-bottom));
+  }
+  .studio.studying:not(.focus-view) {
+    padding-top: 12px;
+  }
+  .lesson-bar {
+    padding-bottom: 12px;
+  }
+  .studying:not(.focus-view) .word-focus {
+    margin-top: 22px;
   }
   .queue-words {
     margin-top: 32px;
