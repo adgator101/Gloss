@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Today, ProgressPage, RecentWords } from './Dashboard.tsx';
 import { Wordbook } from './Wordbook.tsx';
+import { WordHistory } from './WordHistory.tsx';
 import { Fire, Bolt } from './Artwork.tsx';
 import {
   changeDailyGoal,
@@ -56,6 +57,7 @@ type Panel =
   | { queue: SavedWord[] }
   | { practice: PracticeRound }
   | { history: PracticeSession[] }
+  | { wordHistory: string; savedAt: number }
   | { backup: BackupAction }
   | 'goal'
   | { sentence: SavedWord[]; draft?: string; finishedWord?: PracticeSession }
@@ -342,6 +344,8 @@ export default function App() {
   }
 
   const edit = (editor: SavedWord) => open({ editor });
+  const viewHistory = (item: SavedWord) =>
+    open({ wordHistory: wordKey(item), savedAt: item.savedAt });
   const addSamples = () => void run(() => starterWords('5 starter words added.'));
   const dashboard = {
     progress,
@@ -521,7 +525,13 @@ export default function App() {
             )}
           </>
         ) : page.id === 'progress' ? (
-          <ProgressPage {...dashboard} activity={activity} onPick={studyWord} />
+          <ProgressPage
+            {...dashboard}
+            activity={activity}
+            onPick={studyWord}
+            onHistory={viewHistory}
+            now={now}
+          />
         ) : empty ? (
           <>
             <div className="empty-book panel">
@@ -546,6 +556,7 @@ export default function App() {
             overview={overview}
             activity={activity}
             onPick={studyWord}
+            onHistory={viewHistory}
             busy={busy}
           />
         )}
@@ -658,6 +669,19 @@ export default function App() {
             onClose={modal.onClose}
             start={start}
             onUpdate={updatePractice}
+          />
+        ) : 'wordHistory' in panel ? (
+          <WordHistory
+            item={words.find(
+              (w) => wordKey(w) === panel.wordHistory && w.savedAt === panel.savedAt,
+            )}
+            activity={activity}
+            now={now}
+            onClose={modal.onClose}
+            onPick={(item) => {
+              open(null);
+              studyWord(item);
+            }}
           />
         ) : 'history' in panel ? (
           <PracticeHistory

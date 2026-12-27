@@ -48,7 +48,7 @@ interface FocusProps {
   onPick: (item: SavedWord) => void;
 }
 
-function Sentence({ word, text }: { word: string; text: string }) {
+export function Sentence({ word, text }: { word: string; text: string }) {
   const sentence = text.trim();
   const at = sentence.includes('_____')
     ? -1

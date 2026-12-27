@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import type { useWordProgress } from './useWordProgress.ts';
+import { RecentPractice } from './WordHistory.tsx';
 import {
   ArrowRight,
   BookMarked,
+  ChevronDown,
   ChevronRight,
   CircleCheck,
   History,
@@ -24,6 +27,7 @@ import {
   type LearningStats,
   type PracticeSession,
   type SavedWord,
+  type WordSkill,
 } from '@gloss/core';
 import { goalReviewWords, samples } from './library.ts';
 import { Bolt, CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
@@ -544,16 +548,46 @@ export function ProgressPage(
   props: DashboardProps & {
     activity: ReturnType<typeof useWordProgress>;
     onPick: (word: SavedWord) => void;
+    onHistory: (word: SavedWord) => void;
+    now: number;
   },
 ) {
   const { stats, progress, overview, words, showHistory, start, busy, activity, onPick } = props;
   const { sessions: log, error, skills } = activity;
-  const groups = [
-    ['recall', 'Recalled on the first try'],
-    ['usage', 'Used in context'],
-    ['later', 'Remembered on another day'],
-  ] as const;
-  const weak = activePracticeStats(log?.slice(0, 10) ?? [], words).filter((row) => row.misses);
+  const [selection, setSelection] = useState<WordSkill | null>();
+  const groups = (
+    [
+      ['meaning', 'Matched the meaning', 'Match a saved word with its definition.'],
+      [
+        'recall',
+        'Recalled on the first try',
+        'Type a word from its meaning or a gap in a sentence.',
+      ],
+      ['usage', 'Used in context', 'Build a sentence or choose a phrase or word form.'],
+      [
+        'later',
+        'Remembered on another day',
+        'Recall a word on a later day before seeing it in another exercise.',
+      ],
+    ] as const
+  ).map(([key, label, hint]) => ({
+    key,
+    label,
+    hint,
+    group: words.filter((w) => skills.get(practiceKey(w.word))?.[key] === 'first'),
+  }));
+  const expanded =
+    selection === undefined
+      ? (groups.findLast((g) => g.group.length)?.key ?? 'meaning')
+      : selection;
+  const weak = activePracticeStats(log?.slice(0, 10) ?? [], words).filter((row) => {
+    const latest = skills.get(practiceKey(row.word));
+    return (
+      row.misses &&
+      latest &&
+      Object.values(latest).some((result) => result === 'miss' || result === 'retry')
+    );
+  });
   const totals = [
     ['Words saved', overview.total],
     ['Mastered', overview.mastered],
@@ -594,6 +628,13 @@ export function ProgressPage(
     <div className="progress-layout">
       <div className="progress-main">
         <section className="skill-summary">
+          <RecentPractice
+            words={words}
+            history={activity.history}
+            now={props.now}
+            onHistory={props.onHistory}
+            busy={busy}
+          />
           <h2>Your words in practice</h2>
           {log &&
             (!words.length || !skills.size ? (
@@ -608,43 +649,42 @@ export function ProgressPage(
                 {log.length === 1
                   ? 'From your first session.'
                   : 'From your last ' + log.length + ' sessions.'}{' '}
-                Choose a word to practice it.
+                First-try results by skill. Select a word to practice it.
               </p>
             ))}
           {log &&
             skills.size > 0 &&
-            groups.map(([key, label]) => {
-              const group = words.filter((w) => skills.get(practiceKey(w.word))?.[key] === 'first');
+            groups.map(({ key, label, hint, group }) => {
+              const open = expanded === key;
               return (
                 <div key={key} className="progress-group">
                   <h3>
-                    {label}
-                    <span>
-                      {group.length} of {words.length}
-                    </span>
+                    <button aria-expanded={open} onClick={() => setSelection(open ? null : key)}>
+                      {label}
+                      <progress aria-hidden="true" max={words.length} value={group.length} />
+                      <span>
+                        {group.length} of {words.length}
+                      </span>
+                      <ChevronDown />
+                    </button>
                   </h3>
-                  {group.length ? (
-                    <div className="progress-words">
-                      {group.slice(0, 8).map((w) => (
-                        <button disabled={busy} key={w.word} onClick={() => onPick(w)}>
-                          {w.word}
-                        </button>
-                      ))}
-                      {group.length > 8 && (
-                        <a className="link-btn" href="#wordbook">
-                          All words <ArrowRight />
-                        </a>
-                      )}
-                    </div>
-                  ) : (
-                    <p>
-                      {key === 'recall'
-                        ? 'Type a word from its meaning or a missing word in a sentence.'
-                        : key === 'usage'
-                          ? 'Build a sentence or choose a phrase or word form.'
-                          : 'Try a word on a later day before seeing it in another exercise.'}
-                    </p>
-                  )}
+                  {open &&
+                    (group.length ? (
+                      <div className="progress-words">
+                        {group.slice(0, 8).map((w) => (
+                          <button disabled={busy} key={w.word} onClick={() => onPick(w)}>
+                            {w.word}
+                          </button>
+                        ))}
+                        {group.length > 8 && (
+                          <a className="link-btn" href="#wordbook">
+                            All words <ArrowRight />
+                          </a>
+                        )}
+                      </div>
+                    ) : (
+                      <p>{hint}</p>
+                    ))}
                 </div>
               );
             })}
@@ -697,11 +737,18 @@ export function ProgressPage(
             <p>Opening practice history…</p>
           ) : weak.length ? (
             <>
-              <p>Missed on the first try in your last 10 sessions</p>
+              <p>Missed recently and still worth another try</p>
               <ul>
                 {weak.slice(0, 5).map((row) => (
                   <li key={row.word}>
-                    <strong>{row.item.word}</strong>
+                    <button
+                      className="link-btn"
+                      aria-label={'History for ' + row.item.word}
+                      onClick={() => props.onHistory(row.item)}
+                      disabled={busy}
+                    >
+                      <History /> {row.item.word}
+                    </button>
                     <span>
                       {row.misses} of {row.attempts} missed
                     </span>
@@ -725,7 +772,7 @@ export function ProgressPage(
             <>
               <p>
                 {log.length
-                  ? 'No missed words in your recent sessions.'
+                  ? 'No recent misses left to revisit.'
                   : 'Finish a practice exercise to see which words could use another try.'}
               </p>
               <button className="btn primary" disabled={busy} onClick={() => start('daily')}>

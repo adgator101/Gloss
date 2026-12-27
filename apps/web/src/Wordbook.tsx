@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, ChevronDown, Search, Tag } from 'lucide-react';
+import { ArrowRight, ChevronDown, History, Search, Tag } from 'lucide-react';
 import {
   getWordSRS,
   isDueForReview,
@@ -14,6 +14,7 @@ import type { useWordProgress } from './useWordProgress.ts';
 export function Wordbook({
   activity,
   onPick,
+  onHistory,
   busy,
   words,
   now,
@@ -22,6 +23,7 @@ export function Wordbook({
 }: {
   activity: ReturnType<typeof useWordProgress>;
   onPick: (item: SavedWord) => void;
+  onHistory: (item: SavedWord) => void;
   busy: boolean;
   words: SavedWord[];
   now: number;
@@ -131,7 +133,7 @@ export function Wordbook({
                 <span>Later</span>
               </span>
             </div>
-            <span>Study</span>
+            <span>Actions</span>
           </div>
           {visible.map((item) => {
             const status = getWordSRS(item, now).status;
@@ -155,15 +157,25 @@ export function Wordbook({
                     <span>—</span>
                   )}
                 </button>
-                <button
-                  className="practice-word"
-                  aria-label={'Practice ' + item.word}
-                  title="Practice this word"
-                  disabled={busy || !activity.sessions}
-                  onClick={() => onPick(item)}
-                >
-                  <ArrowRight />
-                </button>
+                <div className="word-actions">
+                  <button
+                    aria-label={'History for ' + item.word}
+                    title="View word history"
+                    disabled={busy || !activity.sessions}
+                    onClick={() => onHistory(item)}
+                  >
+                    <History />
+                  </button>
+                  <button
+                    className="practice-word"
+                    aria-label={'Practice ' + item.word}
+                    title="Practice this word"
+                    disabled={busy || !activity.sessions}
+                    onClick={() => onPick(item)}
+                  >
+                    <ArrowRight />
+                  </button>
+                </div>
               </div>
             );
           })}

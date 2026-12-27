@@ -526,8 +526,7 @@
 /* Wordbook */
 .skill-key,
 .skill-key span,
-.progress-words,
-.progress-group h3 {
+.progress-words {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -555,7 +554,7 @@
 }
 .word-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 62px;
+  grid-template-columns: minmax(0, 1fr) 96px;
   align-items: center;
   border-top: 1px solid var(--line);
 }
@@ -594,7 +593,7 @@
   background: var(--soft);
 }
 .word-row .entry:focus-visible,
-.practice-word:focus-visible {
+.word-actions button:focus-visible {
   outline-offset: -3px;
 }
 .word-row.table-head:hover {
@@ -613,17 +612,25 @@
 .skill-dots i {
   --d: 25px;
 }
-.practice-word {
+.word-actions {
+  display: flex;
+  color: var(--muted);
+}
+.word-actions button {
   display: grid;
+  flex: 1;
   place-items: center;
-  min-height: 48px;
+  min-height: 44px;
   border-radius: 10px;
+}
+.practice-word {
   color: var(--brand);
 }
-.practice-word:hover {
+.word-actions button:hover {
+  background: var(--paper);
   color: var(--rust);
 }
-.practice-word svg {
+.word-actions svg {
   width: 21px;
 }
 .practice-word:hover svg {
@@ -637,27 +644,60 @@
   font-size: 15px;
 }
 .skill-summary .progress-group {
-  padding: 20px 0;
   border-bottom: 1px solid var(--line);
 }
-.progress-group h3 {
-  justify-content: space-between;
+.progress-group h3 button {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(218px, 1fr) minmax(0, 1.2fr) auto 20px;
+  min-height: 58px;
+  text-align: left;
+  width: 100%;
   font-size: 16px;
   font-weight: 660;
-  gap: 8px;
+  gap: 16px;
   letter-spacing: -0.015em;
 }
+.progress-group h3 button:hover {
+  color: var(--rust);
+}
+.progress-group h3 svg {
+  width: 20px;
+}
+.progress-group h3 [aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.progress-group progress {
+  height: 6px;
+  width: 100%;
+  min-width: 0;
+  appearance: none;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--line);
+}
+.progress-group progress::-webkit-progress-bar {
+  background: transparent;
+}
+.progress-group progress::-webkit-progress-value {
+  background: var(--brand);
+}
+.progress-group progress::-moz-progress-bar {
+  background: var(--brand);
+}
 .progress-group h3 span {
+  font-variant-numeric: tabular-nums;
   font-size: 15px;
   color: var(--rust);
 }
 .progress-group p {
   font-size: 15px;
-  margin-top: 5px;
+  margin-bottom: 16px;
 }
 .progress-words {
   gap: 4px 19px;
-  margin-top: 7px;
+  padding-bottom: 13px;
 }
 .progress-words button {
   font: 400 26px/1.4 var(--serif);
@@ -770,14 +810,17 @@
     min-height: 0;
     margin-bottom: 28px;
   }
-  .word-row {
-    grid-template-columns: minmax(0, 1fr) 44px;
-  }
   .word-row .entry {
     padding: 14px 8px;
   }
 }
 @media (max-width: 800px) {
+  .word-row {
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+  .word-actions {
+    flex-direction: column;
+  }
   .word-row .columns {
     grid-template-columns: minmax(94px, 1.25fr) 82px minmax(196px, 2.25fr);
   }
@@ -983,8 +1026,16 @@
   .using-word .focus-options button {
     justify-content: flex-start;
   }
-  .progress-group h3 {
+  .progress-group h3 button {
+    grid-template-columns: 1fr auto 18px;
+    gap: 9px;
+    padding-block: 13px;
     font-size: 15px;
+  }
+  .progress-group progress {
+    grid-row: 2;
+    grid-column: 1/-1;
+    height: 4px;
   }
   .progress-words button {
     font-size: 22px;
