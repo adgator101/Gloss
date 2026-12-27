@@ -5,6 +5,7 @@ import {
   Download,
   HardDrive,
   Import,
+  Maximize2,
   LockKeyhole,
   Plus,
   Sun,
@@ -23,6 +24,7 @@ import {
   type PracticeRound,
   type PracticeSession,
   exportSavedWords,
+  focusSet,
   focusWord,
   getDueWords,
   mergeImport,
@@ -44,6 +46,7 @@ import {
   type Library,
 } from './library.ts';
 import { TodayFocus } from './Focus.tsx';
+import { FocusBar, FocusRecap, type FocusSlot } from './FocusSet.tsx';
 import { useWordProgress } from './useWordProgress.ts';
 import { Practice, PracticeHistory } from './Practice.tsx';
 import { Modal, Review, SentenceSetup, WordEditor } from './Dialogs.tsx';
@@ -71,6 +74,7 @@ export default function App() {
   const [page, setPage] = useState(currentPage);
   const [library, setLibrary] = useState<Library>();
   const [selectedWord, setSelectedWord] = useState<string>();
+  const [focusSlots, setFocusSlots] = useState<FocusSlot[]>([]);
   const [now, setNow] = useState(Date.now);
   const activity = useWordProgress(library, now);
   const [panel, setPanel] = useState<Panel>(null);
@@ -83,7 +87,10 @@ export default function App() {
   useEffect(() => {
     const navigate = () => {
       setPage(currentPage());
-      if (currentPage().id !== 'today') setSelectedWord(undefined);
+      if (currentPage().id !== 'today') {
+        setSelectedWord(undefined);
+        setFocusSlots([]);
+      }
       window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', navigate);
@@ -166,8 +173,42 @@ export default function App() {
   const overview = computeWordStats(words, stats, now);
   const progress = learningProgress(stats, now);
   const empty = !words.length;
-  const target = words.find((w) => wordKey(w) === selectedWord) ?? focusWord(words, now);
+  // Store only identities and completed outcomes for this view. Always read
+  // the actual word and its schedule from the current library.
+  const inSet = focusSlots.flatMap((slot) => {
+    const item = words.find((w) => w.word === slot.word && w.savedAt === slot.savedAt);
+    return item ? [{ item, attempts: slot.attempts }] : [];
+  });
+  const finished = inSet.flatMap(({ item, attempts }) => (attempts ? [{ item, attempts }] : []));
+  const active = inSet.find((row) => !row.attempts)?.item;
+  const focused = inSet.length > 0;
+  const target = active ?? words.find((w) => wordKey(w) === selectedWord) ?? focusWord(words, now);
   const modal = { onClose: () => open(null), busy, error };
+
+  function enterFocus(first: SavedWord) {
+    setFocusSlots(focusSet(words, first, now).map(({ word, savedAt }) => ({ word, savedAt })));
+    setNotice('');
+    window.scrollTo(0, 0);
+  }
+
+  function exitFocus() {
+    setSelectedWord(active ? wordKey(active) : undefined);
+    setFocusSlots([]);
+    window.scrollTo(0, 0);
+  }
+
+  function advanceFocus(session: PracticeSession) {
+    if (!active || !session.completedAt) return;
+    setFocusSlots((slots) =>
+      slots.map((slot) =>
+        slot.word === active.word && slot.savedAt === active.savedAt
+          ? { ...slot, attempts: session.attempts }
+          : slot,
+      ),
+    );
+    setSelectedWord(undefined);
+    window.scrollTo(0, 0);
+  }
 
   function studyWord(item: SavedWord) {
     setSelectedWord(wordKey(item));
@@ -297,7 +338,7 @@ export default function App() {
 
   return (
     <>
-      <header className="top">
+      <header className="top" hidden={focused}>
         <div className="wrap">
           <a href="#today" className="brand" title="Gloss Studio home">
             <img src="./favicon.svg" alt="" width="38" height="38" />
@@ -332,7 +373,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className={'studio wrap page-' + page.id}>
+      <main className={'studio wrap page-' + page.id + (focused ? ' focus-view' : '')}>
         <input
           ref={file}
           type="file"
@@ -344,51 +385,72 @@ export default function App() {
             if (selected) void run(() => importFile(selected));
           }}
         />
-        <div className="page-heading">
-          <div>
-            <h1>{page.title}</h1>
-            <span>
-              {page.id === 'today'
-                ? new Date(now).toLocaleDateString(undefined, {
-                    weekday: 'long',
-                    month: 'long',
-                    day: 'numeric',
-                  })
-                : page.id === 'wordbook'
-                  ? `${overview.total} saved ${overview.total === 1 ? 'word' : 'words'}`
-                  : 'Your learning activity'}
-            </span>
-          </div>
-          <div className="actions">
-            {page.id === 'wordbook' && !empty && (
-              <button className="btn" disabled={busy} onClick={() => open('export')}>
-                <Download />
-                Export
+        {focused ? (
+          <FocusBar position={finished.length} size={inSet.length} onExit={exitFocus} busy={busy} />
+        ) : (
+          <div className="page-heading">
+            <div>
+              <h1>{page.title}</h1>
+              <span>
+                {page.id === 'today'
+                  ? new Date(now).toLocaleDateString(undefined, {
+                      weekday: 'long',
+                      month: 'long',
+                      day: 'numeric',
+                    })
+                  : page.id === 'wordbook'
+                    ? `${overview.total} saved ${overview.total === 1 ? 'word' : 'words'}`
+                    : 'Your learning activity'}
+              </span>
+            </div>
+            <div className="actions">
+              {page.id === 'today' && target && (
+                <button
+                  className="btn enter-focus"
+                  disabled={busy || !activity.sessions}
+                  title="Practice up to three words without the dashboard"
+                  onClick={() => enterFocus(target)}
+                >
+                  <Maximize2 /> Focus
+                </button>
+              )}
+              {page.id === 'wordbook' && !empty && (
+                <button className="btn" disabled={busy} onClick={() => open('export')}>
+                  <Download />
+                  Export
+                </button>
+              )}
+              {(page.id === 'wordbook' || (page.id === 'today' && empty)) && (
+                <button className="btn" disabled={busy} onClick={() => file.current?.click()}>
+                  <Import />
+                  Import
+                </button>
+              )}
+              <button
+                className="btn primary"
+                disabled={busy}
+                onClick={() => open({ editor: undefined })}
+              >
+                <Plus />
+                Add word
               </button>
-            )}
-            {(page.id === 'wordbook' || (page.id === 'today' && empty)) && (
-              <button className="btn" disabled={busy} onClick={() => file.current?.click()}>
-                <Import />
-                Import
-              </button>
-            )}
-            <button
-              className="btn primary"
-              disabled={busy}
-              onClick={() => open({ editor: undefined })}
-            >
-              <Plus />
-              Add word
-            </button>
+            </div>
           </div>
-        </div>
+        )}
         {!panel && error && <p role="alert">{error}</p>}
         {notice && (
           <p className="toast" role="status">
             {notice}
           </p>
         )}
-        {page.id === 'today' ? (
+        {focused && !active ? (
+          <FocusRecap
+            finished={finished}
+            next={focusWord(words, now, new Set(finished.map((row) => wordKey(row.item))))}
+            onContinue={enterFocus}
+            onExit={exitFocus}
+          />
+        ) : page.id === 'today' ? (
           <>
             <TodayFocus
               key={JSON.stringify([
@@ -403,6 +465,11 @@ export default function App() {
               now={now}
               busy={busy}
               activity={activity}
+              focus={
+                focused
+                  ? { last: finished.length + 1 === inSet.length, advance: advanceFocus }
+                  : undefined
+              }
               progress={progress}
               onAnswer={answerWord}
               edit={edit}
@@ -415,20 +482,22 @@ export default function App() {
               onPick={studyWord}
               startDaily={() => start('daily')}
             />
-            <Today
-              {...dashboard}
-              target={target}
-              addSentence={() => open({ sentence: words })}
-              review={review}
-              edit={edit}
-              addSamples={addSamples}
-              now={now}
-              add={(item) =>
-                void run(() =>
-                  save({ savedWords: mergeImport(savedWords, [item]).merged }, 'Word saved.'),
-                )
-              }
-            />
+            {!focused && (
+              <Today
+                {...dashboard}
+                target={target}
+                addSentence={() => open({ sentence: words })}
+                review={review}
+                edit={edit}
+                addSamples={addSamples}
+                now={now}
+                add={(item) =>
+                  void run(() =>
+                    save({ savedWords: mergeImport(savedWords, [item]).merged }, 'Word saved.'),
+                  )
+                }
+              />
+            )}
           </>
         ) : page.id === 'progress' ? (
           <ProgressPage {...dashboard} activity={activity} onPick={studyWord} />
@@ -459,12 +528,14 @@ export default function App() {
             busy={busy}
           />
         )}
-        <p className="footnote">
-          <HardDrive />
-          {embedded
-            ? 'Shared with the Gloss extension in this browser.'
-            : 'Saved in this browser. Keep a backup before clearing site data.'}
-        </p>
+        {!focused && (
+          <p className="footnote">
+            <HardDrive />
+            {embedded
+              ? 'Shared with the Gloss extension in this browser.'
+              : 'Saved in this browser. Keep a backup before clearing site data.'}
+          </p>
+        )}
       </main>
 
       {panel === 'goal' ? (

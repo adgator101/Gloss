@@ -19,6 +19,7 @@ import {
   type Drill,
   type learningProgress,
   type PracticeRound,
+  type PracticeSession,
   type SavedWord,
   type WordProgress,
 } from '@gloss/core';
@@ -30,6 +31,7 @@ import './focus.css';
 
 interface FocusProps {
   word?: SavedWord;
+  focus?: { last: boolean; advance: (session: PracticeSession) => void };
   words: SavedWord[];
   now: number;
   busy: boolean;
@@ -457,6 +459,7 @@ function FocusRound({
   edit,
   addSentence,
   progress,
+  focus,
 }: StudyProps) {
   const [round, setRound] = useState(() => startWordPractice(word, words, skills, now));
   const [later] = useState(
@@ -471,17 +474,24 @@ function FocusRound({
   const index = session.attempts.length;
   const previous = questions[index - 1];
   const next = questions[index];
-  const another = focusWord(words, now, practiceKey(word.word));
+  const another =
+    stage === 'done' && !focus ? focusWord(words, now, practiceKey(word.word)) : undefined;
+  const advance = focus && (
+    <button className="btn primary" onClick={() => focus.advance(session)}>
+      {focus.last ? 'See recap' : 'Next word'} <ArrowRight />
+    </button>
+  );
   const reference = questions.find((q) => q.kind === 'phrase');
   const example = reference?.prompt.replaceAll('_____', () => reference.answer);
   const usage = stage === 'write' || (stage === 'exercise' && drillSkill(next.kind) === 'usage');
   const active =
     stage === 'exercise' ? (later && index === 0 ? 'later' : drillSkill(next.kind)) : undefined;
   const due = !!word.srs && word.srs.status !== 'new' && word.srs.dueAt <= now;
+  const focused = !!focus;
   useEffect(() => {
     const el = article.current;
     if (!el || document.querySelector('dialog[open]')) return;
-    if (!index) {
+    if (!index && !focused) {
       // Scope number shortcuts to the exercise without preselecting an answer.
       if (document.activeElement === document.body) el.focus({ preventScroll: true });
       return;
@@ -490,8 +500,8 @@ function FocusRound({
       'input,textarea,.focus-options button,.tile-bank button,.focus-actions .primary',
     );
     (target ?? el).focus({ preventScroll: true });
-    el.scrollIntoView({ block: 'nearest' });
-  }, [index, stage]);
+    if (index) el.scrollIntoView({ block: 'nearest' });
+  }, [index, stage, focused]);
 
   async function submit(value: string) {
     if (saving.current || busy || stage !== 'exercise') return;
@@ -565,6 +575,13 @@ function FocusRound({
                 <button className="btn primary" onClick={() => setStage('exercise')}>
                   {nextLabel(next)} <ArrowRight />
                 </button>
+              ) : focus ? (
+                <>
+                  {advance}
+                  <button className="link-btn" onClick={() => setStage('write')}>
+                    Write your own <PencilLine />
+                  </button>
+                </>
               ) : (
                 <>
                   <button className="btn primary" onClick={() => setStage('write')}>
@@ -631,14 +648,17 @@ function FocusRound({
               </p>
             )}
             <div className="focus-actions">
+              {advance}
               {another && (
                 <button className="btn primary" onClick={() => onPick(another)}>
                   Next word <ArrowRight />
                 </button>
               )}
-              <a href="#progress" className="link-btn">
-                See progress <ArrowRight />
-              </a>
+              {!focus && (
+                <a href="#progress" className={another ? 'link-btn' : 'btn primary'}>
+                  See progress <ArrowRight />
+                </a>
+              )}
             </div>
           </>
         )}
@@ -686,22 +706,24 @@ export function TodayFocus(props: FocusProps) {
       ) : (
         <p role="status">Opening practice history…</p>
       )}
-      <section className="daily-link" aria-label="Daily session">
-        <div>
-          <strong>Daily session</strong>
-          <p>
-            8 mixed exercises ·{' '}
-            {progress.remaining
-              ? progress.remaining +
-                (progress.remaining === 1 ? ' review' : ' reviews') +
-                ' to reach your goal'
-              : 'Daily goal reached'}
-          </p>
-        </div>
-        <button className="btn primary" disabled={busy || !!activity.error} onClick={startDaily}>
-          <Play /> {progress.remaining ? 'Start daily session' : 'Practice again'}
-        </button>
-      </section>
+      {!props.focus && (
+        <section className="daily-link" aria-label="Daily session">
+          <div>
+            <strong>Daily session</strong>
+            <p>
+              8 mixed exercises ·{' '}
+              {progress.remaining
+                ? progress.remaining +
+                  (progress.remaining === 1 ? ' review' : ' reviews') +
+                  ' to reach your goal'
+                : 'Daily goal reached'}
+            </p>
+          </div>
+          <button className="btn primary" disabled={busy || !!activity.error} onClick={startDaily}>
+            <Play /> {progress.remaining ? 'Start daily session' : 'Practice again'}
+          </button>
+        </section>
+      )}
     </>
   );
 }
