@@ -22,15 +22,15 @@ export default function App() {
     <>
       <Header count={saved.length} install={getGloss} info={info} />
       <main>
-        <Hero install={install} saved={saved} toggle={toggle} />
+        <Hero lookup={lookup} install={install} saved={saved} toggle={toggle} />
         <Subtitles saved={saved} toggle={toggle} select={select} />
         <Remember selected={selected} saved={saved} openBook={() => info('wordbook')} />
         <section className="finish wrap" id="install">
           <img src="/favicon.svg" alt="" width="78" height="78" />
-          <h2>Make Gloss yours.</h2>
+          <h2>Start with your next word.</h2>
           <p>
-            Your wordbook stays in your browser unless you choose to sync with Google Drive. No account
-            required.
+            Your wordbook stays in your browser unless you choose to sync with Google Drive. No
+            account required.
           </p>
           <InstallActions install={install} />
           <button className="text-link" onClick={() => info('privacy')}>
