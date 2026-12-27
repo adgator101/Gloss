@@ -29,9 +29,20 @@ Gloss uses npm workspaces, React 19, TypeScript 6, Vite 8, Tailwind CSS 4 and Lu
 - **Studio** uses IndexedDB as a standalone app and extension storage when opened from the popup. Optional standalone Google Drive sign-in uses a same-origin Node.js route with JOSE at [`/api/drive`](apps/web/api/drive.ts).
 - **The [Phase 4 API](apps/api/README.md)** is a separate Node.js service. It uses PostgreSQL 15+, row-level security, OAuth with PKCE, revocable sessions and versioned encrypted records. It also provides dictionary, sentence coaching and pronunciation endpoints. The clients do not yet call `/v1`. Phase 3 was skipped. Normal practice requires no microphone, sign-in or AI service.
 
+## Where words and progress live
+
+| Surface | Storage today | How a word gets there |
+| --- | --- | --- |
+| Extension and the Studio tab opened by the popup | Shared extension storage in that browser profile | Save a word on a page or in subtitles, then open Studio. |
+| Standalone Studio | IndexedDB for the current website and browser profile | Add a word, import a backup or connect and unlock the same encrypted Drive vault. |
+| Public website preview | Temporary React state | Try the sample lesson. Reloading clears the demo. |
+| Phase 4 API | PostgreSQL when configured | The API can store encrypted records. The clients still need to be connected to it. |
+
+Signing in to the extension alone does not populate standalone Studio. See [encrypted Drive sync](#optional-encrypted-drive-sync) for the optional cross-device path in development builds.
+
 ## Try Gloss Studio locally
 
-Use Node.js 24 or newer from the workspace root. Studio is a React and Vite SPA that runs without an account. Run `npm ci` and `npm run dev:web`, then open the localhost URL. Select **Add all five** to try the sample collection or **Add word** to start your own.
+Use Node.js 24 or newer from the workspace root. Studio is a React and Vite SPA that runs without an account. Run `npm ci` and `npm run dev:web`, then open the localhost URL. Select **Save and practice lucid** to try one word, **More practice → Add all five** to try the sample collection or **Add word** to start your own.
 
 ### Use captured words in Studio
 
@@ -53,7 +64,7 @@ Choose **Focus** to hide the dashboard and practice up to three words. The set k
 
 **Wordbook** shows the latest result for each skill. Choose **Need recall** to find words you haven’t practiced from memory and words you missed on your most recent first try. Use the arrow to practice a word, or the clock icon to open **Word history**. The timeline shows your latest result for each skill that day, the number of correct answers, XP and the next review. Opening it leaves your schedule and scores unchanged.
 
-**Progress** opens with words from your most recent practice day. For example, if you needed a retry yesterday and remembered the word on your first try today, you’ll see that change here. Use **View word history** to compare days. Expand a skill to see the words you got right on the first try, then select a word to practice it.
+**Progress** shows your next review, recent practice, daily goal, streak and how many more correct answers will take you to the next level. For example, if you needed a retry yesterday and remembered the word on your first try today, you’ll see that change here. Use **View word history** to compare days. Expand a skill to see the words you got right on the first try, then select a word to practice it.
 
 Skill results and per-word XP come from up to 100 recorded Studio sessions, including unfinished rounds. Flashcards and popup quizzes contribute to review totals and XP separately. **Words to revisit** looks at misses in the last 10 sessions. A correct retry earns XP. When you next get that skill right on the first try, it drops off the list.
 
@@ -66,6 +77,8 @@ Skill results and per-word XP come from up to 100 recorded Studio sessions, incl
 Each 100 XP earns a level, starting at level 1. XP comes from the existing correct-review count. The default goal is 10 reviews. Change it to 1–200 with the pencil beside **Daily goal**. A local calendar day with no activity breaks the streak. Re-importing a backup does not award extra XP. When merging independent offline copies, Gloss keeps the higher counter for each total, so overlapping work on separate devices can be undercounted.
 
 ### Practice with your wordbook
+
+Expand **More practice** on Today for Flashcards, Typing recall, Sentence builder and the word of the day. For the reasoning behind the lesson and progress displays, see the [learning design notes](LEARNING.md).
 
 Choose **Start daily session** in Studio or **Daily session** from the extension’s study tab. Each session starts with eight exercises, prioritizing due words and recent trouble spots. Exercises use saved definitions, reading context, examples and a small offline collection of word families and common pairings. When a sentence or a word family is unavailable, Studio substitutes another exercise.
 
@@ -126,7 +139,7 @@ Run these from the repository root. Use Node.js 24+ and build both extensions be
 
 ```bash
 npx playwright install chromium
-npm run test:e2e         # Build Studio, serve on 127.0.0.1:4397 and run Playwright + axe
+npm run test:e2e         # Build Studio and landing, serve locally on ports 4397 and 4398 and run Playwright + axe
 npm run build:firefox    # Also builds the unpacked Chromium extension and bundled Studio
 npm run test:extension   # Load the Chromium build in a disposable browser profile
 npm run test:firefox     # Requires a recent Firefox executable named firefox on PATH

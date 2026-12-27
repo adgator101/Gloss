@@ -183,7 +183,7 @@ word-explainer/
 
 ### Baseline (Done)
 - Extension `v0.0.1-beta` shipped in `apps/extension` (lookup, subtitles, wordbook, SM-2 popup, optional Drive sync).
-- Marketing website consolidated into `apps/landing` (interactive lookup, subtitle demo, sample flashcard flow, beta install guides, `.vercel/` preserved).
+- The public site in `apps/landing` offers a temporary Studio preview with a sample word, typed recall and a sentence, alongside interactive lookups, subtitle practice, flashcards and beta install guides. Reloading clears the demo.
 - Monorepo scaffolded with `packages/core` (`@gloss/core`) extracting shared types, SM-2 scheduler, and export/import service.
 - `apps/web` (`@gloss/web`) scaffolded and wired to `@gloss/core`.
 - Product vision, API flow map, and security/encryption baseline documented here.
@@ -210,7 +210,7 @@ word-explainer/
 
 **Development status (unreleased)**
 
-- **Today** opens with a single saved word, prioritizing overdue reviews and then recent captures. Daily sessions, goals, streaks, levels, recent words and the word of the day remain available below. **Wordbook** shows meaning, recall, use in context and later recall for each word. **Progress** links practiced words to another exercise alongside the weekly review totals, milestones and missed words. The popup shares progress with bundled Studio. Fonts and illustrations ship locally.
+- **Today** opens with a single saved word, prioritizing overdue reviews and then recent captures. The word stays in place as the learner answers, with the current skill and a separate indicator for later recall. Level, daily goal and streak follow the lesson. **More practice** holds the optional modes, starter collection and word of the day. See the [learning design notes](LEARNING.md). **Wordbook** shows meaning, recall, use in context and later recall for each word. **Progress** links practiced words to another exercise alongside the weekly review totals, milestones and missed words. The popup shares progress with bundled Studio. Fonts and illustrations ship locally.
 - The bundled Studio opens from the popup and shares captured words, edits and review statistics with the extension. Standalone Studio stores its own IndexedDB library. Both support search, tags, mastery filters, manual entry, context, notes, source links, file import and export.
 - Both clients support optional encrypted Drive sync with a local key, passphrase and recovery key. Migrate readable beta files in the extension. Standalone Studio uses a same-origin OAuth code + PKCE route and short-lived secure sessions. See [setup](README.md) and [security boundaries](SECURITY.md).
 - Automated tests exercise simulated Google responses. Live cross-client OAuth and Drive verification remains a release task. Remaining UI work includes decks, bulk actions, expanded lexical details, accent audio and passage import.
@@ -284,6 +284,7 @@ Skipped in favor of cloud-backed phoneme-level assessment in Phase 4 (`apps/api/
   - **AI sentence coach and phraseology enrichment** (`/v1/ai/evaluate-sentence`, `/v1/ai/enrich`) with private inputs excluded from the shared cache. **Azure AI Speech assessment** (`/v1/speech/assess`) accepts up to 30 seconds of canonical PCM16 mono 16 kHz WAV, verifies duration and charges daily quotas based on sample counts.
 - Production requires explicit HTTPS API and web origins. Login and cookie writes check the request origin. Direct peers share IP limits behind a reverse proxy.
 - [Local and CI checks](README.md#browser-and-database-tests) cover the API, a disposable PostgreSQL cluster with a restricted runtime account, standalone Studio, and the Chromium and Firefox extension builds. Provider responses are simulated.
+- **Intended account flow.** A learner signs in through the extension, saves a word with its sentence and opens the hosted Studio with the same Gloss account. Both clients authenticate with the API. Each device unlocks the same encrypted vault, keeps a local offline copy and reconciles versioned changes through PostgreSQL. Practice on the website must reach the extension, including review dates, XP and streaks. Verify with two independent profiles, an offline edit, a stale update and an account switch before release.
 - Remaining release work includes deploying the service, connecting clients to `/v1/*`, adding informed opt-in and updated privacy disclosures, verifying provider retention settings and running live Google, model and speech checks. Standalone Studio still uses `/api/drive`. Extension lookups continue to go directly to dictionary services.
 
 **What we are planning to do:**
