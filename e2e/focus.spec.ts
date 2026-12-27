@@ -83,6 +83,7 @@ test('a saved word progresses from a reading to independent recall on a later da
   await expect(page.getByRole('main')).not.toContainText(/lucid/i);
   await click(page, 'Start practice');
   await expect(focus).toContainText('Due for review');
+  await expect(recall).toBeFocused();
   await expect(focus.locator('li[aria-current=step]')).toContainText('Remember it later');
   await expect(focus).not.toContainText(/lucid/i);
   await expect(focus).toContainText('Clear and easy to understand.');

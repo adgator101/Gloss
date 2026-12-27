@@ -485,7 +485,9 @@ function FocusRound({
     if (!el || document.querySelector('dialog[open]')) return;
     if (!index && !focused) {
       // Scope number shortcuts to the exercise without preselecting an answer.
-      if (document.activeElement === document.body) el.focus({ preventScroll: true });
+      if (document.activeElement === document.body) {
+        (el.querySelector('input') ?? el).focus({ preventScroll: true });
+      }
       return;
     }
     const target = el.querySelector<HTMLElement>(

@@ -77,7 +77,11 @@ test('a narrow screen can set up a sentence for a chosen word and edit its last 
     await click(page, 'Add word');
     await page.getByLabel('Word or phrase').fill(word);
     await page.getByLabel('Definition').fill(definition);
-    if (word === 'lucid') await page.getByLabel('Tags').fill('journal');
+    if (word === 'lucid') {
+      await page.getByText('Part of speech, tags and notes').click();
+      await page.getByLabel('Tags').fill('journal');
+      await page.getByText('Part of speech, tags and notes').click();
+    }
     await click(page, 'Save word');
     await expect(page.getByRole('dialog')).toHaveCount(0);
   }
@@ -104,6 +108,8 @@ test('Today shows a capture in context and waits for the learner to start', asyn
   const sentence = 'The router verifies services and routes traffic.';
   await openStudio(page);
   await click(page, 'Add word');
+  await expect(page.getByLabel('Word or phrase')).toBeFocused();
+  await expect(page.getByLabel('Notes')).toBeHidden();
   await page.getByLabel('Word or phrase').fill('routes');
   await page.getByLabel('Definition').fill('Directs something along a path.');
   await page.getByLabel('Context sentence').fill(sentence);

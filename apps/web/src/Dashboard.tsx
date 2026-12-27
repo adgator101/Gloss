@@ -128,9 +128,6 @@ function ModeCards({
   return (
     <section className="modes">
       <h2>Practice modes</h2>
-      {!words.length && (
-        <p className="starter-hint">Choosing a mode adds five starter words to your wordbook.</p>
-      )}
       <div className="mode-grid">
         {modes.map(({ label, sub, Art, action }) => (
           <button
@@ -311,6 +308,11 @@ export function MorePractice(
               Save and practice lucid <ArrowRight />
             </button>
           </section>
+        )}
+        {!props.words.length && (
+          <p className="starter-hint">
+            Starting a session or choosing a practice mode adds five starter words to your wordbook.
+          </p>
         )}
         <button
           className="btn"

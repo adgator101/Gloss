@@ -551,3 +551,20 @@ h1 {
     scroll-behavior: auto !important;
   }
 }
+
+.word-details summary {
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--brand);
+  padding: 6px 0;
+}
+.word-details label {
+  margin-top: 12px;
+}
+.editor label small {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 450;
+  margin-left: 4px;
+}
