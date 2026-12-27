@@ -120,8 +120,8 @@ export const DICTIONARY: Record<string, DictionaryEntry> = {
     source: 'Free Dictionary API',
     definitions: [
       {
-        meaning: 'Clear and easy to understand.',
-        example: 'Her lucid explanation made the idea click.',
+        meaning: 'Expressed clearly and effortlessly easy to understand.',
+        example: 'A lucid footnote turns a dense chapter into a genuine pleasure.',
       },
       {
         meaning: 'Bright, luminous, or translucent; showing clear, calm perception.',

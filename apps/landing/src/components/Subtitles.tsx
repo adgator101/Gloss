@@ -1,6 +1,7 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Captions, Pause, Play } from 'lucide-react';
 import { DICTIONARY } from '../data/dictionary';
+import { useScene } from '../hooks/useScene';
 import { FloatingCard, type Wordbook } from './FloatingCard';
 import { Dialog } from './Info';
 
@@ -15,7 +16,7 @@ const duration = captions.length * seconds;
 const time = (value: number) => '0:' + String(Math.floor(value)).padStart(2, '0');
 
 export function Subtitles({ select, ...book }: Wordbook & { select: (id: string) => void }) {
-  const scene = useRef<HTMLElement>(null);
+  const scene = useScene();
   const [position, seek] = useState(0);
   const [playing, play] = useState(false);
   const [active, lookup] = useState<string | null>(null);
@@ -39,8 +40,8 @@ export function Subtitles({ select, ...book }: Wordbook & { select: (id: string)
   }, [playing, active]);
 
   return (
-    <section className="watch wrap" ref={scene} id="subtitles" aria-label="Subtitle lookup">
-      <div className="film">
+    <section className="watch" ref={scene} id="subtitles" aria-label="Subtitle lookup">
+      <div className="stage film">
         <div className="screen">
           <h2>
             <Captions size={24} /> Subtitle mode

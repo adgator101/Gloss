@@ -1,4 +1,5 @@
-import { ArrowDown, Bookmark } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, Bookmark } from 'lucide-react';
+import { repo } from '../data/content';
 
 export type InfoPage = 'privacy' | 'faq' | 'credits' | 'wordbook';
 
@@ -28,8 +29,10 @@ export function Header({
             <span>Wordbook</span>
             {count > 0 && <b>{count}</b>}
           </button>
-          <a href="#subtitles">Subtitles</a>
-          <a href="#flashcards">Practice</a>
+          <button onClick={() => info('faq')}>FAQ</button>
+          <a href={repo}>
+            GitHub <ArrowUpRight size={15} />
+          </a>
         </nav>
         <button className="btn small" onClick={install}>
           Get Gloss <ArrowDown size={16} />

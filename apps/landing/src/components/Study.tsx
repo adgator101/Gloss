@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, Bookmark, Layers, RotateCcw } from 'lucide-react';
 import { DICTIONARY } from '../data/dictionary';
 import { computeSM2Next, type FlashcardItem, type SRSRating } from '../data/flashcards';
+import { useScene } from '../hooks/useScene';
 import type { Wordbook } from './FloatingCard';
 
 const ratings: SRSRating[] = ['again', 'hard', 'good', 'easy'];
@@ -16,33 +17,35 @@ export function Remember({
   selected: string;
   openBook: () => void;
 }) {
+  const scene = useScene();
   const samples = [...new Set([selected, 'opportunity', 'ephemeral', 'twilight'])].slice(0, 3);
   const deck = saved.length ? saved : samples;
   const [reviews, setReviews] = useState<Record<string, FlashcardItem>>({});
   return (
-    <section className="remember" id="flashcards">
-      <div className="practice wrap">
-        <div className="practice-copy">
-          <h2>See what sticks.</h2>
-          <p>
-            Try the flashcards with your saved words. Rate each one to see when Gloss will bring it
-            back.
-          </p>
-          <p>
-            The Studio preview adds daily goals, 10 XP per correct answer and a record of words you
-            remember on another day. Studio is in development.
-          </p>
-          <button className="text-link" onClick={openBook}>
-            <Bookmark size={17} /> Open wordbook <ArrowRight size={16} />
-          </button>
+    <section className="remember" ref={scene} id="flashcards">
+      <div className="stage">
+        <div className="practice wrap">
+          <div className="practice-copy">
+            <h2>
+              Remember
+              <br /> what you read.
+            </h2>
+            <p>
+              Every bookmark becomes a flashcard. Rate how well you knew the word and Gloss schedules your
+              next review.
+            </p>
+            <button className="text-link" onClick={openBook}>
+              <Bookmark size={17} /> Open wordbook <ArrowRight size={16} />
+            </button>
+          </div>
+          <Study
+            key={deck.join()}
+            deck={deck}
+            sample={!saved.length}
+            reviews={reviews}
+            update={(key, next) => setReviews({ ...reviews, [key]: next })}
+          />
         </div>
-        <Study
-          key={deck.join()}
-          deck={deck}
-          sample={!saved.length}
-          reviews={reviews}
-          update={(key, next) => setReviews({ ...reviews, [key]: next })}
-        />
       </div>
     </section>
   );
@@ -147,11 +150,7 @@ export function Book({ saved, toggle, lookup }: Wordbook & Lookup) {
       {saved.map((id) => (
         <li key={id}>
           <button onClick={() => lookup(id)}>{DICTIONARY[id].word}</button>
-          <button
-            className="icon"
-            aria-label={`Remove ${DICTIONARY[id].word}`}
-            onClick={() => toggle(id)}
-          >
+          <button className="icon" aria-label={`Remove ${DICTIONARY[id].word}`} onClick={() => toggle(id)}>
             <Bookmark fill="currentColor" />
           </button>
         </li>
@@ -160,8 +159,8 @@ export function Book({ saved, toggle, lookup }: Wordbook & Lookup) {
   ) : (
     <>
       <p>
-        Bookmark a word in a definition to add it to this session’s practice deck. In the extension
-        you can keep the original sentence, add notes and tags, and export your words.
+        Bookmark a word in a definition to add it to this session’s practice deck. In the extension you can
+        keep the original sentence, add notes and tags, and export your words.
       </p>
       <button className="btn small" onClick={() => lookup('opportunity')}>
         Look up “opportunity” <ArrowRight size={16} />

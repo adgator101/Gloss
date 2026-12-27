@@ -21,7 +21,7 @@
     "typecheck": "npm run typecheck --workspace @gloss/core && npm run typecheck --workspace @gloss/api && npm run typecheck --workspace @gloss/extension && npm run typecheck --workspace @gloss/landing && npm run typecheck --workspace @gloss/web && tsc -p e2e",
     "lint": "eslint .",
     "test": "npm run test --workspaces --if-present",
-    "test:e2e": "npm run build:web && npm run build:landing && playwright test",
+    "test:e2e": "npm run build:web && playwright test",
     "test:extension": "node --test e2e/chromium.extension.ts",
     "test:firefox": "node e2e/firefox/run.mjs",
     "test:postgres": "npm run test:postgres --workspace @gloss/api",
