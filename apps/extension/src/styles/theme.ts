@@ -165,14 +165,14 @@ export function getPopupTokens(mode: ResolvedTheme): ThemeTokens {
       }
     : {
         ...LIGHT_THEME,
-        bg: '#f6f7fd',
+        bg: '#f8f8fd',
         surfaceAlt: '#f3f2fb',
-        text: '#1c2046',
-        border: '#dfe1f1',
-        accent: '#5141d8',
-        accentHover: '#382cae',
-        accentSoft: '#efedff',
+        text: '#211f3c',
+        border: '#e5e5f0',
+        accent: '#6243d8',
+        accentHover: '#4528b6',
+        accentSoft: '#f1edff',
         accentBorder: '#dcd4ff',
-        accentText: '#5141d8',
+        accentText: '#5636c9',
       };
 }
