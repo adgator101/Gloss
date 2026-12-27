@@ -29,6 +29,7 @@ test('a retry becomes first-try recall on a later day and opening the history ne
   await page.clock.setFixedTime(day(7));
   await openStudio(page);
   await saveHarbour(page);
+  await click(page, 'Start practice');
   const focus = page.getByRole('region', { name: 'Word practice' });
   const dialog = page.getByRole('dialog', { name: 'Word history' });
   await focus.getByRole('button', { name: meaning }).click();
@@ -62,6 +63,7 @@ test('a retry becomes first-try recall on a later day and opening the history ne
   await page.clock.setFixedTime(day(8));
   await page.goto('/#today');
   await page.reload();
+  await click(page, 'Start practice');
   await expect(focus).not.toContainText(/harbour/i);
   await focus.getByRole('textbox').fill('harbour');
   await click(page, 'Check word');
@@ -107,6 +109,7 @@ test('recent practice includes partial rounds and keeps each word and example se
   await page.clock.setFixedTime(day(7));
   await openStudio(page);
   await click(page, 'Add all five');
+  await click(page, 'Start practice');
   const focus = page.getByRole('region', { name: 'Word practice' });
   await focus.getByRole('button', { name: 'Clear and easy to understand.' }).click();
   await click(page, 'Try from memory');
@@ -137,6 +140,7 @@ test('removing and re-saving a word leaves no previous misses in its history or 
   await page.clock.setFixedTime(day(7));
   await openStudio(page);
   await saveHarbour(page);
+  await click(page, 'Start practice');
   const focus = page.getByRole('region', { name: 'Word practice' });
   await focus.getByRole('button', { name: meaning }).click();
   await click(page, 'Try from memory');
@@ -173,6 +177,7 @@ test('longer histories expand on a phone without losing the day a later recall n
   await page.clock.setFixedTime(day(7));
   await openStudio(page);
   await saveHarbour(page);
+  await click(page, 'Start practice');
   const focus = page.getByRole('region', { name: 'Word practice' });
   await focus.getByRole('button', { name: meaning }).click();
   await click(page, 'Try from memory');
@@ -182,6 +187,7 @@ test('longer histories expand on a phone without losing the day a later recall n
   for (const date of [8, 10, 20]) {
     await page.clock.setFixedTime(day(date));
     await page.reload();
+    await click(page, 'Start practice');
     await expect(focus).toContainText('Due for review');
     if (date === 8) {
       await click(page, 'Show me the answer');

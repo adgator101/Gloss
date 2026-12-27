@@ -39,7 +39,7 @@ type Start = (mode: PracticeSession['mode'], pool?: SavedWord[]) => void;
 type Progress = ReturnType<typeof learningProgress>;
 type Overview = ReturnType<typeof computeWordStats>;
 
-interface DashboardProps {
+export interface DashboardProps {
   stats: LearningStats;
   progress: Progress;
   overview: Overview;
@@ -342,18 +342,16 @@ function DailyWord({
   add,
   edit,
   busy,
-  target,
 }: {
   words: SavedWord[];
   now: number;
   add: (word: SavedWord) => void;
   edit: (word: SavedWord) => void;
   busy: boolean;
-  target?: SavedWord;
 }) {
   const index = Math.floor(Date.parse(studyDay(now)) / 86_400_000) % dailyWords.length;
   const [word, partOfSpeech, definition, example] = dailyWords[index];
-  if (target && practiceKey(target.word) === word) return null;
+
   const existing = words.find((w) => practiceKey(w.word) === word);
   return (
     <section className="panel daily-word">
@@ -387,9 +385,9 @@ function DailyWord({
   );
 }
 
-export function Today(
+export function MorePractice(
   props: DashboardProps & {
-    target?: SavedWord;
+    saveStarter: () => void;
     unavailable: boolean;
     review: () => void;
     addSentence: () => void;
@@ -400,43 +398,31 @@ export function Today(
   },
 ) {
   return (
-    <div className="today-layout">
-      <div className="habit">
-        <Level progress={props.progress} />
-        <GoalAndStreak {...props} />
+    <details className="lesson-tools" key={props.words.length ? 'saved' : 'new'}>
+      <summary>
+        <Layers3 /> More practice <ChevronDown />
+      </summary>
+      <div className="more-practice">
+        {!props.words.length && (
+          <section className="sample-option">
+            <h2>Try one word</h2>
+            <button className="link-btn" disabled={props.busy} onClick={props.saveStarter}>
+              Save and practice lucid <ArrowRight />
+            </button>
+          </section>
+        )}
+        <button
+          className="btn"
+          disabled={props.busy || props.unavailable}
+          onClick={() => props.start('daily')}
+        >
+          <Play /> Start daily session
+        </button>
+        <ModeCards {...props} />
+        {!props.words.length && <StarterWords {...props} />}
+        <DailyWord {...props} />
       </div>
-      <div className="lesson-tools">
-        <details key={props.words.length ? 'saved' : 'empty'}>
-          <summary>
-            <Layers3 /> More practice <ChevronDown />
-          </summary>
-          <div className="more-practice">
-            <ModeCards {...props} />
-            {!props.words.length && <StarterWords {...props} />}
-            <DailyWord {...props} />
-          </div>
-        </details>
-        <div className="shortcuts">
-          {props.words.length > 0 && (
-            <>
-              <button
-                className="link-btn"
-                disabled={props.busy || props.unavailable}
-                onClick={() => props.start('daily')}
-              >
-                <Play /> {props.progress.remaining ? 'Start daily session' : 'Practice again'}
-              </button>
-              <a className="link-btn recent-link" href="#wordbook">
-                <BookMarked /> Recent words
-              </a>
-            </>
-          )}
-          <button className="link-btn" onClick={props.showHistory} disabled={props.busy}>
-            <History /> History
-          </button>
-        </div>
-      </div>
-    </div>
+    </details>
   );
 }
 

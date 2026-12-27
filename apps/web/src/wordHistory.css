@@ -1,5 +1,5 @@
 .skill-summary .recent-practice {
-  background: linear-gradient(120deg, #262655, #433da3);
+  background: #174a3f;
   color: var(--paper);
   padding: 22px clamp(20px, 3vw, 36px) 23px;
   border-radius: 18px;
@@ -22,7 +22,7 @@
   flex-wrap: wrap;
 }
 .recent-date {
-  color: #e1dbff;
+  color: #d7ebe1;
   font-weight: 620;
   font-size: 14px;
 }

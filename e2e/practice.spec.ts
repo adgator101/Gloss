@@ -72,7 +72,7 @@ test('a first session includes every drill, recovers a missed word and keeps XP 
   await expect(page.getByText('80 XP', { exact: true })).toBeVisible();
   await expect(page.getByText('1-day streak', { exact: true })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
-    'aria-valuenow',
+    'value',
     '9',
   );
   await click(page, 'History');
@@ -110,7 +110,7 @@ test('flashcards and typing share progress and roll over at local midnight', asy
   await page.clock.setFixedTime(new Date('2026-03-08T00:01:00+05:45'));
   await page.reload();
   await expect(page.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
-    'aria-valuenow',
+    'value',
     '0',
   );
   await click(page, 'Typing recall');
@@ -125,6 +125,7 @@ test('flashcards and typing share progress and roll over at local midnight', asy
   await page.clock.setFixedTime(new Date('2026-03-10T00:01:00+05:45'));
   await page.reload();
   await expect(page.getByText('0-day streak', { exact: true })).toBeVisible();
+  await navigate(page, 'Progress');
   await expect(page.getByText('Best 2')).toBeVisible();
 });
 
@@ -182,8 +183,9 @@ test('a perfect session and the two remaining reviews unlock the next level exac
   await click(page, 'Done');
   await expect(page.getByRole('banner').getByText('100 XP', { exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Level 2' })).toBeVisible();
+  await expect(page.getByRole('banner')).toContainText('Level 2');
   await navigate(page, 'Progress');
+  await expect(page.getByRole('heading', { name: 'Level 2' })).toBeVisible();
   await expect(page.getByText('2 of 4 earned')).toBeVisible();
   await expect(page.getByText('10 reviews since Monday')).toBeVisible();
 });
@@ -207,7 +209,7 @@ test('flashcards are fully keyboard operable and distinguish missed and recalled
   await click(page, 'Done');
   await expect(page.getByText('40 XP', { exact: true })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
-    'aria-valuenow',
+    'value',
     '5',
   );
   await click(page, 'Finish your goal · 5 reviews');

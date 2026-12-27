@@ -19,7 +19,7 @@ async function saveWord(page: Page) {
   await page.getByLabel('Word or phrase').fill('harbour');
   await page.getByLabel('Definition').fill(meaning);
   await click(page, 'Save word');
-  await expect(page.locator('.headword')).toHaveText('harbour');
+  await expect(page.getByRole('button', { name: 'Practice harbour' })).toBeVisible();
 }
 
 test('the follow-up only tests missed recall and a later-day miss waits for a new study day', async ({
@@ -27,6 +27,7 @@ test('the follow-up only tests missed recall and a later-day miss waits for a ne
 }) => {
   await page.clock.setFixedTime(new Date('2026-03-07T11:00:00+05:45'));
   await saveWord(page);
+  await click(page, 'Start practice');
   const focus = page.locator('.word-focus');
   await focus.getByRole('button', { name: meaning }).click();
   await click(page, 'Try from memory');
@@ -36,6 +37,7 @@ test('the follow-up only tests missed recall and a later-day miss waits for a ne
 
   await page.clock.setFixedTime(new Date('2026-03-08T11:05:00+05:45'));
   await page.reload();
+  await click(page, 'Start practice');
   await expect(focus).toContainText('Due for review');
   await focus.getByRole('textbox').fill('harbur');
   await click(page, 'Check word');
@@ -137,6 +139,7 @@ test('a missed phrase reopens as a phrase and an edit in another tab prevents st
 }) => {
   await openStudio(page);
   await click(page, 'Add all five');
+  await click(page, 'Start practice');
   const focus = page.locator('.word-focus');
   await focus.getByRole('button', { name: 'Clear and easy to understand.' }).click();
   await click(page, 'Try from memory');

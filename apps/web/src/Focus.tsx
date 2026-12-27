@@ -1,15 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  ArrowRight,
-  BookOpen,
-  Check,
-  CircleCheck,
-  Clock3,
-  PencilLine,
-  Play,
-  RotateCcw,
-  Volume2,
-} from 'lucide-react';
+import { ArrowRight, BookOpen, Check, Clock3, PencilLine, RotateCcw, Volume2 } from 'lucide-react';
 import {
   buildContextCloze,
   drillSkill,
@@ -25,7 +15,6 @@ import {
   type SavedWord,
   type WordProgress,
 } from '@gloss/core';
-import { samples } from './library.ts';
 import { Builder } from './Practice.tsx';
 import { WordSteps } from './WordSkills.tsx';
 import { SpellingFeedback } from './SpellingFeedback.tsx';
@@ -33,29 +22,35 @@ import type { useWordProgress } from './useWordProgress.ts';
 import './focus.css';
 
 interface FocusProps {
-  word?: SavedWord;
-  caughtUp?: boolean;
+  word: SavedWord;
   focus?: { last: boolean; advance: (session: PracticeSession) => void };
   words: SavedWord[];
   now: number;
   busy: boolean;
   progress: ReturnType<typeof learningProgress>;
   activity: ReturnType<typeof useWordProgress>;
-  startDaily: () => void;
   edit: (item: SavedWord) => void;
   addSentence: (item: SavedWord, draft?: string, finishedWord?: PracticeSession) => void;
-  saveStarter: () => void;
   onAnswer: (round: PracticeRound, answer: string, item: SavedWord) => Promise<PracticeRound>;
   onPick: (item: SavedWord) => void;
 }
 
-export function Sentence({ word, text }: { word: string; text: string }) {
+export function Sentence({
+  word,
+  text,
+  inline = false,
+}: {
+  word: string;
+  text: string;
+  inline?: boolean;
+}) {
+  const Tag = inline ? 'span' : 'blockquote';
   const sentence = text.trim();
   const at = sentence.includes('_____')
     ? -1
     : (buildContextCloze(word, sentence)?.indexOf('_____') ?? -1);
   return (
-    <blockquote>
+    <Tag>
       “
       {at < 0 ? (
         sentence
@@ -67,7 +62,7 @@ export function Sentence({ word, text }: { word: string; text: string }) {
         </>
       )}
       ”
-    </blockquote>
+    </Tag>
   );
 }
 
@@ -109,22 +104,6 @@ function Headword({ item }: { item: SavedWord }) {
     <>
       <h2 className="headword" data-size={length > 18 ? 'long' : length > 10 ? 'medium' : 'short'}>
         {item.word}
-        <svg aria-hidden="true" viewBox="0 0 510 34" preserveAspectRatio="none">
-          <path
-            d="M8 26Q155 -1 502 13"
-            stroke="currentColor"
-            fill="none"
-            strokeWidth="13"
-            strokeLinecap="round"
-          />
-          <path
-            d="M3 28Q202-4 499 10"
-            stroke="#f5b644"
-            strokeWidth="3"
-            fill="none"
-            strokeLinecap="round"
-          />
-        </svg>
       </h2>
       <div className="word-sound">
         {item.partOfSpeech && <em>{item.partOfSpeech}</em>}
@@ -137,16 +116,12 @@ function Headword({ item }: { item: SavedWord }) {
 
 function Reading({ item, edit }: { item: SavedWord; edit: () => void }) {
   const line = item.contextSentence || item.example;
-  const label = item.contextSentence
-    ? item.sourceTitle || 'Saved sentence'
-    : item.example
-      ? 'Example'
-      : 'From your wordbook';
+
   return (
     <>
       <div className="word-origin">
         <BookOpen />
-        <span>{label}</span>
+        <span>Meaning</span>
         <button type="button" className="edit-active" onClick={edit}>
           <PencilLine /> Edit word
         </button>
@@ -217,7 +192,7 @@ function Feedback({
       ? drill.answer
       : item.contextSentence || item.example;
   return (
-    <div className="lesson-split">
+    <div className="lesson-body">
       <div className="lesson-prompt">
         <div className="word-origin">
           <BookOpen /> {drill.retry ? 'Retry' : 'Word practice'}
@@ -281,7 +256,7 @@ function Exercise({
   const ready = building ? picked.length === drill.choices.length : !!value.trim();
   return (
     <form
-      className="lesson-split"
+      className="lesson-body"
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) submit(building ? picked.map((i) => drill.choices[i]).join(' ') : value);
@@ -387,7 +362,7 @@ function Writing({
   const reference = item.contextSentence || item.example || answer;
   const field = useRef<HTMLTextAreaElement>(null);
   return (
-    <div className="lesson-split">
+    <div className="lesson-body">
       <div className="lesson-prompt">
         <div className="word-origin">
           <PencilLine />
@@ -461,7 +436,7 @@ function Writing({
   );
 }
 
-type StudyProps = FocusProps & { word: SavedWord; skills: WordProgress };
+type StudyProps = FocusProps & { skills: WordProgress };
 
 type Stage = 'exercise' | 'write' | 'done' | { before: FocusProps['progress']; typed?: string };
 
@@ -500,7 +475,7 @@ function FocusRound({
   );
   const reference = questions.find((q) => q.kind === 'phrase');
   const example = reference?.prompt.replaceAll('_____', () => reference.answer);
-  const usage = stage === 'write' || (stage === 'exercise' && drillSkill(next.kind) === 'usage');
+
   const active =
     stage === 'exercise' ? (later && index === 0 ? 'later' : drillSkill(next.kind)) : undefined;
   const due = !!word.srs && word.srs.status !== 'new' && word.srs.dueAt <= now;
@@ -544,7 +519,7 @@ function FocusRound({
   }
 
   return (
-    <section className={'word-focus' + (usage ? ' using-word' : '')} aria-label="Word practice">
+    <section className="word-focus" aria-label="Word practice">
       <article
         tabIndex={-1}
         ref={article}
@@ -621,7 +596,7 @@ function FocusRound({
             }}
           />
         ) : (
-          <div className="lesson-split">
+          <div className="lesson-body">
             <div className="lesson-prompt">
               <div className="word-origin">
                 <Check />
@@ -705,109 +680,9 @@ function FocusRound({
   );
 }
 
-function CaughtUp({ words, now, onPick, word }: FocusProps & { word: SavedWord }) {
-  const today = studyDay(now);
-  const recent = words
-    .filter((item) => item.srs?.lastReviewedAt && studyDay(item.srs.lastReviewedAt) === today)
-    .sort((a, b) => (b.srs?.lastReviewedAt ?? 0) - (a.srs?.lastReviewedAt ?? 0));
-  const date = new Date(word.srs!.dueAt);
-  return (
-    <section className="caught-up" aria-label="Review schedule">
-      <div>
-        <div className="word-origin">
-          <CircleCheck /> No reviews due
-        </div>
-        <h2>You’re caught up.</h2>
-        <p>
-          Next review{' '}
-          <time dateTime={date.toISOString()}>
-            {studyDay(date.getTime()) === today
-              ? 'today'
-              : date.toLocaleDateString(undefined, {
-                  weekday: 'long',
-                  month: 'short',
-                  day: 'numeric',
-                })}{' '}
-            at {date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
-          </time>{' '}
-          · <strong>{word.word}</strong>
-        </p>
-        <div className="focus-actions">
-          <a className="btn primary" href="#progress">
-            See progress <ArrowRight />
-          </a>
-          <button className="link-btn" onClick={() => onPick(word)}>
-            Practice early
-          </button>
-        </div>
-      </div>
-      {recent.length > 0 && (
-        <div className="studied-today">
-          <h3>
-            Practiced today · {recent.length} {recent.length === 1 ? 'word' : 'words'}
-          </h3>
-          <div>
-            {recent.slice(0, 6).map((item) => (
-              <button key={item.word} onClick={() => onPick(item)} title="Practice this word">
-                {item.word}
-              </button>
-            ))}
-          </div>
-          {recent.length > 6 && (
-            <a className="link-btn" href="#wordbook">
-              All words <ArrowRight />
-            </a>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
-
 export function TodayFocus(props: FocusProps) {
-  const { word, activity, busy, startDaily } = props;
-  if (!word)
-    return (
-      <section className="word-focus new-collection" aria-label="First word">
-        <article>
-          <div className="word-origin">
-            <BookOpen /> Your first word
-          </div>
-          <Headword item={samples[0]} />
-          <p className="starter-meaning">{samples[0].definition}</p>
-          <Sentence word={samples[0].word} text={samples[0].example!} />
-          <div className="focus-actions starter-actions">
-            <button className="btn primary" disabled={busy} onClick={props.saveStarter}>
-              Save and practice {samples[0].word} <ArrowRight />
-            </button>
-          </div>
-          <div className="starter-help">
-            <button
-              className="link-btn"
-              disabled={busy}
-              onClick={startDaily}
-              aria-description="Adds the five starter words to your wordbook."
-            >
-              <Play /> Start daily session
-            </button>
-            <span>with five starter words</span>
-          </div>
-        </article>
-      </section>
-    );
-
-  const skills = activity.skills.get(practiceKey(word.word)) ?? {};
-  return (
-    <>
-      {activity.error ? (
-        <p role="alert">{activity.error}</p>
-      ) : activity.sessions && props.caughtUp ? (
-        <CaughtUp {...props} word={word} />
-      ) : activity.sessions ? (
-        <FocusRound {...props} word={word} skills={skills} />
-      ) : (
-        <p role="status">Opening practice history…</p>
-      )}
-    </>
-  );
+  const { word, activity } = props;
+  if (activity.error) return <p role="alert">{activity.error}</p>;
+  if (!activity.sessions) return <p role="status">Opening practice history…</p>;
+  return <FocusRound {...props} skills={activity.skills.get(practiceKey(word.word)) ?? {}} />;
 }

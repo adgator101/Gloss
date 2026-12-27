@@ -38,6 +38,7 @@ async function popup() {
 
 async function studio() {
   await until('shared-word', () => hasText('crescent'));
+  await click('Start practice');
   await until('highlight', () => find('.word-focus mark')?.textContent === 'crescent');
   await click('Edit word');
   await until('shared-context', () => find('[name=context]')?.value === 'A crescent moon rose.');
@@ -46,6 +47,8 @@ async function studio() {
   await click('drive', '.cloud-btn');
   await until('signed-out', () => hasText('Sign in with Google'));
   await click('close', 'button[aria-label=Close]');
+  await click('home', 'nav a[href="#today"]');
+  await click('more', '.lesson-tools summary');
   await click('Start daily session');
   await click('I don’t know');
   await click('Continue');

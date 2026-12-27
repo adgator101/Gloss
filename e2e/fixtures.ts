@@ -44,9 +44,20 @@ export const button = (page: Page, name: string) =>
     ? page.getByRole('button', { name: new RegExp('^' + name + '( |$)') })
     : page.getByRole('button', { name, exact: true });
 export async function click(page: Page, name: string) {
-  if (['Flashcards', 'Typing recall', 'Sentence builder', 'Add all five'].includes(name)) {
-    const more = page.locator('.lesson-tools details:not([open]) summary');
-    if (await more.count()) await more.click();
+  if (
+    [
+      'Flashcards',
+      'Typing recall',
+      'Sentence builder',
+      'Add all five',
+      'Save and practice lucid',
+      'Start daily session',
+    ].includes(name)
+  ) {
+    const more = page.locator('details.lesson-tools');
+    await more.waitFor();
+    if (!(await more.evaluate((element) => element.hasAttribute('open'))))
+      await more.locator('summary').click();
   }
   await button(page, name).click();
 }

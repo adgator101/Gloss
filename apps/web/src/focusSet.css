@@ -49,26 +49,6 @@
 .focus-view .edit-active {
   display: none;
 }
-body:has(.focus-view .using-word) {
-  background: #24244e;
-}
-.focus-view:has(.using-word) {
-  --brand: #ffcf67;
-  --ink: #fffbea;
-  --rust: #ffd065;
-  --line: #535385;
-  color: var(--ink);
-}
-.focus-view:has(.using-word) .focus-bar .brand img {
-  background: #fffbea;
-  border-radius: 9px;
-}
-.focus-view:has(.using-word) .set-counter i.finished {
-  background: var(--ink);
-}
-.focus-view .using-word {
-  background: transparent;
-}
 .set-recap {
   display: grid;
   grid-template-columns: 1fr minmax(0, 1fr);
@@ -185,9 +165,7 @@ body:has(.focus-view .using-word) {
     width: 100%;
     justify-content: center;
   }
-  .focus-view .using-word {
-    padding-inline: 0;
-  }
+
   .set-recap {
     display: block;
     width: min(100%, 560px);
@@ -243,84 +221,5 @@ body:has(.focus-view .using-word) {
   }
   .set-evidence > span {
     font-size: 13px;
-  }
-}
-
-.caught-up {
-  padding: clamp(32px, 5vw, 68px) var(--gutter);
-}
-.studio .caught-up h2 {
-  font:
-    790 clamp(38px, 5vw, 64px)/1.06 Figtree,
-    sans-serif;
-  letter-spacing: -0.05em;
-  margin: 16px 0;
-}
-.caught-up > div {
-  max-width: 54%;
-}
-.studied-today {
-  margin-top: 24px;
-}
-@media (max-width: 700px) {
-  .caught-up > div {
-    max-width: 100%;
-  }
-}
-.caught-up p {
-  font-size: 17px;
-}
-.caught-up time {
-  color: var(--ink);
-  font-weight: 650;
-}
-.studied-today {
-  border-left: 1px solid var(--line);
-  padding: 12px 0 14px clamp(22px, 3.6vw, 52px);
-  flex: 1;
-}
-.studied-today h3 {
-  font-weight: 660;
-  color: var(--muted);
-  margin-bottom: 12px;
-}
-.studied-today > div {
-  display: flex;
-  gap: 9px 21px;
-  flex-wrap: wrap;
-}
-.studied-today > div button {
-  font: 400 clamp(25px, 2.6vw, 40px)/1.36 var(--serif);
-  letter-spacing: -0.04em;
-  text-align: left;
-  max-width: 100%;
-  color: var(--brand);
-  text-decoration: underline;
-  text-decoration-color: #f9df9b;
-  text-underline-offset: 0.08em;
-  text-decoration-thickness: 0.09em;
-}
-.studied-today > div button:hover {
-  text-decoration-color: var(--rust);
-}
-.studied-today .link-btn {
-  margin-top: 20px;
-}
-@media (max-width: 720px) {
-  .caught-up {
-    display: block;
-    padding: 29px var(--gutter);
-  }
-  .caught-up p {
-    font-size: 15px;
-  }
-  .studied-today {
-    margin-top: 30px;
-    padding: 18px 0 0;
-    border: 0;
-    border-top: 1px solid var(--line);
-  }
-  .studied-today > div {
-    gap: 4px 18px;
   }
 }
