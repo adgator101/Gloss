@@ -1,7 +1,7 @@
 .progress-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(290px, 29%);
-  gap: 26px;
+  gap: 32px clamp(32px, 4vw, 54px);
   align-items: start;
 }
 .review-plan {
@@ -30,94 +30,81 @@
 }
 .progress-layout aside {
   display: grid;
-  gap: 20px;
+  gap: 28px;
 }
-.habit {
+
+.goals {
   grid-column: 1/-1;
+  padding: 22px 0 24px;
   display: grid;
-  grid-template-columns: 1fr 0.94fr 1.12fr;
-  align-items: start;
-  padding: 24px 0;
-  background: white;
-  border-radius: 22px;
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(25px, 5vw, 68px);
+  border-block: 1px solid var(--line);
 }
-.today-layout {
-  margin-top: 20px;
+.goals section > div,
+.goals span,
+.weekly-reviews h2,
+.milestone span,
+.focus-list small,
+.focus-list li,
+.daily-word h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
-.habit section.daily-stats {
-  display: contents;
-}
-.habit :is(.level-box, .streak, .daily-goal) {
-  min-width: 0;
-  padding-inline: clamp(18px, 2.75vw, 38px);
-}
-.habit :is(.streak, .daily-goal) {
-  border-left: 1px solid var(--line);
-}
-.habit h2 {
-  font-size: 19px;
-}
-.daily-goal .section-heading {
-  margin: -3px 0 7px;
-}
-.daily-goal > p,
-.daily-goal .link-btn,
-.streak-hint {
-  font-size: 14px;
-  margin-top: 10px;
-  line-height: 1.4;
-  min-height: 0;
-}
-.daily-goal .link-btn {
-  text-align: left;
-}
-.goal-details {
-  gap: 14px;
-}
-.goal-ring {
-  width: 53px;
-  height: 53px;
-  flex: none;
-}
-.streak-line {
+.goals section > div {
   justify-content: space-between;
-  gap: 8px;
+  min-height: 32px;
+  flex-wrap: wrap;
 }
-.streak-line h2 {
-  gap: 6px;
+.goals span {
+  font-size: 15px;
+  color: var(--brand);
+  font-weight: 660;
+  font-variant-numeric: tabular-nums;
 }
-.streak-line span {
-  gap: 5px;
-  font-size: 13px;
-  font-weight: 640;
-  color: var(--muted);
+.goals h2 {
+  font-size: 18px;
 }
-.streak-line span svg {
-  color: #bf7414;
+.goals span button {
+  display: grid;
+  place-items: center;
+  height: 32px;
+  width: 32px;
 }
-.level-line .medal-art {
-  width: 58px;
-  height: 58px;
-  margin-left: -5px;
+.goals span button:hover {
+  background: var(--soft);
+  border-radius: 8px;
 }
-.level-line {
-  gap: 12px;
+.goals progress {
+  width: 100%;
+  height: 7px;
+  display: block;
+  border: 0;
+  appearance: none;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--soft);
+  margin: 11px 0;
 }
-.habit .level-line p {
-  margin-top: 3px;
-}
-.habit progress {
+.goals progress::-webkit-progress-bar {
   background: var(--soft);
 }
-.habit progress::-webkit-progress-value {
+.goals progress::-webkit-progress-value {
   background: var(--brand);
+}
+.goals progress::-moz-progress-bar {
+  background: var(--brand);
+}
+.goals p,
+.goals .link-btn {
+  font-size: 14px;
+  min-height: 0;
 }
 .level-rule summary {
   cursor: pointer;
+  font-weight: 600;
   color: var(--brand);
-  font-weight: 670;
 }
 .level-rule p {
   margin-top: 8px;
@@ -125,358 +112,98 @@
 .starter-hint {
   margin-top: 5px;
 }
-.daily-word,
-.focus-list {
-  padding: 22px 24px;
-}
-.streak-line,
-.streak-line h2,
-.streak-line span,
-.goal-details,
-.level-line,
-.level-line p,
-.level-line a,
-.daily-word h2,
-.focus-list small,
-.milestone span,
-.focus-list li {
-  display: flex;
-  align-items: center;
+.daily-word {
+  padding: 20px;
 }
 .mode-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: 12px;
+  margin-top: 16px;
 }
 .mode-card {
-  background: linear-gradient(140deg, var(--tint), white 82%);
-  border: 1px solid var(--border);
-  border-bottom-width: 3px;
-  border-radius: 19px;
-  position: relative;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 13px;
-  padding: 17px 20px 19px;
-  color: var(--ink);
+  align-items: center;
+  gap: 12px;
   text-align: left;
-  transition:
-    transform 0.16s,
-    box-shadow 0.16s,
-    border-color 0.16s;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px 14px;
 }
-.violet {
-  --border: var(--line);
-  --tint: var(--soft);
-  --accent: var(--brand);
-}
-.mint {
-  --border: #c7eae3;
-  --tint: #ddfaf3;
-  --accent: #0f9687;
-}
-.amber {
-  --border: #f6dfc5;
-  --tint: #fff0d5;
-  --accent: #de7324;
-}
-.mode-art {
-  width: 79px;
-  height: 68px;
-  transition: transform 0.24s ease-out;
+.mode-card svg {
+  color: var(--brand);
 }
 .mode-card span {
-  position: absolute;
-  top: 18px;
-  right: 16px;
-  color: var(--accent);
-  border-radius: 50%;
-  background: #ffffffd4;
-  display: grid;
-  place-items: center;
-  width: 29px;
-  height: 29px;
-  transition: transform 0.17s;
-}
-.mode-card span svg {
-  stroke-width: 2.4;
+  margin-left: auto;
 }
 .mode-card strong {
-  display: block;
-  font-size: 18px;
-  font-weight: 780;
-  letter-spacing: -0.024em;
-  line-height: 1.3;
+  font-weight: 690;
 }
 .mode-card p {
   font-size: 14px;
-  font-weight: 500;
-  margin-top: 3px;
-  line-height: 1.3;
 }
-@media (hover: hover) {
-  .mode-card:hover {
-    transform: translateY(-3px);
-    border-color: var(--accent);
-    box-shadow: 0 7px 12px #34276909;
-  }
-  .mode-card:hover .mode-art {
-    transform: rotate(-6deg) scale(1.07);
-  }
-  .mode-card:hover span {
-    transform: translateX(3px);
-  }
-}
-.mode-card:active {
-  transform: translateY(2px);
-}
-.edit-goal,
-.level-line a {
-  border-radius: 50%;
-  width: 34px;
-  height: 34px;
-  color: var(--muted);
-  display: grid;
-  place-items: center;
-  margin-right: -6px;
-}
-.edit-goal:hover,
-.level-line a:hover {
-  color: var(--brand);
+.mode-card:hover {
   background: var(--soft);
-}
-.goal-ring {
-  position: relative;
-  display: grid;
-  place-items: center;
-}
-.goal-ring svg {
-  width: 54%;
-  height: 54%;
-}
-.goal-ring .ring-track {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-}
-.ring-track circle {
-  fill: none;
-  stroke: var(--soft);
-  stroke-width: 8;
-}
-.ring-track circle + circle {
-  stroke: var(--brand);
-  transition: stroke-dasharray 0.5s ease-out;
-}
-.reached .ring-track circle + circle {
-  stroke: #19b990;
-}
-.reached .lucide {
-  color: #10a982;
-}
-.goal-details strong {
-  font-size: 31px;
-  font-weight: 820;
-  letter-spacing: -0.04em;
-  line-height: 1.22;
-}
-.goal-details strong span {
-  font-weight: 650;
-  font-size: 23px;
-  color: var(--muted);
-}
-.goal-details p {
-  font-size: 15px;
-  line-height: 1.4;
-  font-weight: 550;
-}
-.week {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  margin: 9px -5px;
-}
-.week > div {
-  display: grid;
-  justify-items: center;
-  gap: 3px;
-}
-.week span {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--muted);
-}
-.week i {
-  border-radius: 50%;
-  background: var(--soft);
-  width: 29px;
-  height: 29px;
-  display: grid;
-  place-items: center;
-}
-.week [aria-current] span {
-  color: var(--brand);
-  font-weight: 850;
-}
-.week [aria-current] i {
-  box-shadow: 0 0 0 2px var(--brand);
-  background: white;
-}
-.week b {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--brand);
-}
-.week .active i {
-  background: #fff1dc;
-}
-.week .active svg {
-  width: 17px;
-  height: 20px;
-}
-.level-line .bolt-art {
-  width: 15px;
-  height: 19px;
-}
-.level-line p {
-  gap: 4px;
-  font-size: 15px;
-  font-weight: 650;
-  margin-top: 4px;
-  color: var(--muted);
-}
-.level-line a {
-  margin-left: auto;
-  color: var(--brand);
-}
-.level-line a svg {
-  width: 19px;
-}
-.level-box progress {
-  display: block;
-  appearance: none;
-  border: none;
-  overflow: hidden;
-  height: 10px;
-  background: var(--soft);
-  width: 100%;
-  border-radius: 20px;
-  margin: 16px 0 9px;
-}
-.level-box progress::-webkit-progress-bar {
-  background: transparent;
-}
-.level-box progress::-webkit-progress-value {
-  background: var(--brand);
-  border-radius: 20px;
-  transition: width 0.35s;
-}
-.level-box progress::-moz-progress-bar {
-  background: var(--brand);
-  border-radius: 20px;
-}
-.level-box > p {
-  font-size: 14px;
-  line-height: 1.4;
-  font-weight: 500;
-}
-.level-box > p strong {
-  color: var(--brand);
-  font-weight: 750;
-}
-
-.daily-word h2 {
-  gap: 8px;
 }
 .daily-word h2 svg {
   width: 20px;
-  color: #db941d;
-  fill: #ffe19c;
+  color: var(--brand);
+}
+.daily-word h3,
+.short-row strong {
+  font: 500 27px/1.2 var(--serif);
+  letter-spacing: -0.025em;
 }
 .daily-word h3 {
-  font: 500 33px/1.3 var(--serif);
-  letter-spacing: -0.045em;
-  margin: 16px 0 0;
-}
-.daily-word em {
-  font: italic 16px var(--serif);
+  margin-top: 20px;
 }
 .daily-word p {
-  font-size: 15px;
-  margin: 12px 0 10px;
-  color: var(--muted);
+  margin: 12px 0;
 }
 .short-list {
-  overflow: hidden;
+  padding: 0 20px;
 }
 .short-row {
   display: grid;
+  grid-template-columns: minmax(110px, 25%) 1fr;
   align-items: center;
-  text-align: left;
-  width: 100%;
-  gap: 15px;
-  grid-template-columns: 38px minmax(100px, 0.36fr) minmax(0, 1fr);
-  padding: 15px 22px;
+  gap: 16px;
+  padding-block: 13px;
+}
+.short-row strong {
+  font-size: 22px;
+}
+.short-row small {
+  display: block;
+  color: var(--muted);
 }
 .short-row + .short-row {
   border-top: 1px solid var(--line);
 }
-.short-row .letter {
-  width: 38px;
-  height: 38px;
-  display: grid;
-  place-items: center;
-  border-radius: 11px;
-  color: var(--brand);
-  background: var(--soft);
-  font-weight: 800;
-  text-transform: uppercase;
-  font-size: 19px;
-}
-.short-row:nth-child(3n + 2) .letter {
-  color: #108473;
-  background: #e1f8f1;
-}
-.short-row:nth-child(3n + 3) .letter {
-  color: #b76517;
-  background: #fff0dd;
-}
-.short-row :is(p, strong, small) {
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-  display: block;
-}
-.short-row strong {
-  font-size: 17px;
-  font-weight: 750;
-  letter-spacing: -0.018em;
-}
-.short-row small {
-  font-size: 13px;
-  color: var(--muted);
-  font-style: italic;
-}
-.short-row p {
-  font-size: 15px;
-  color: var(--muted);
-}
-.weekly-reviews,
-.word-mix {
-  padding: 22px 24px;
-}
 .weekly-reviews h2,
 .word-mix h2 {
-  font-size: 20px;
+  font-size: 18px;
+}
+.weekly-reviews .section-heading {
+  margin-bottom: 4px;
+}
+.weekly-reviews .fire-art {
+  color: #ae4b19;
+  fill: #ffd59d;
 }
 .weekly-reviews p {
-  margin: 5px 0 15px;
+  margin-top: 10px;
   font-size: 14px;
 }
+.weekly-reviews .active-day {
+  color: var(--brand-dark);
+  background: #e2f3e8;
+  border-radius: 50%;
+  width: 24px;
+  line-height: 24px;
+}
 .weekly-reviews ol {
+  margin-top: 14px;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   text-align: center;
@@ -490,9 +217,9 @@
   gap: 6px;
   overflow-wrap: anywhere;
 }
-.weekly-reviews svg {
+.weekly-reviews li svg {
   height: 72px;
-  color: var(--rust);
+  color: #61887c;
 }
 .weekly-reviews [aria-current],
 .weekly-reviews [aria-current] svg {
@@ -527,13 +254,13 @@
   gap: 26px;
   min-width: 0;
 }
-.totals,
-.milestones {
+.totals {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   text-align: center;
 }
 .totals {
+  border-block: 1px solid var(--line);
   padding-block: 22px;
 }
 .totals div {
@@ -554,51 +281,47 @@
   color: var(--muted);
   font-weight: 550;
 }
+
 .milestones {
-  gap: 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 28px;
 }
 .milestone {
-  padding: 19px 6px 16px;
-  display: grid;
-  justify-items: center;
-  align-content: start;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
 }
 .milestone > svg {
-  height: 58px;
-  width: 66px;
-  margin-bottom: 15px;
-  filter: saturate(0.5);
-  opacity: 0.67;
+  width: 25px;
+  height: 25px;
+  color: var(--muted);
+  flex: none;
 }
-.milestone strong {
-  font-size: 16px;
-  font-weight: 750;
+.milestone.earned > svg {
+  color: var(--brand);
 }
-.milestone p {
-  font-size: 13px;
+.milestone p,
+.milestone span {
+  font-size: 14px;
+  color: var(--muted);
 }
 .milestone span {
-  background: var(--soft);
-  color: var(--muted);
+  margin-left: auto;
+  font-weight: 620;
+  white-space: nowrap;
   gap: 5px;
-  border-radius: 20px;
-  margin-top: 12px;
-  padding: 3px 9px;
-  font-size: 13px;
-  font-weight: 700;
+}
+.milestone.earned span {
+  color: var(--brand);
 }
 .milestone span svg,
 .focus-list small svg {
   width: 15px;
   height: 15px;
-}
-.earned > svg {
-  filter: none;
-  opacity: 1;
-}
-.earned span {
-  background: #e5fcf4;
-  color: #107b59;
+  flex: none;
 }
 .focus-list p {
   font-size: 15px;
@@ -629,254 +352,74 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .progress-layout aside {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .more-practice {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .habit {
-    grid-template-columns: 1fr 0.9fr 1.18fr;
-  }
-  .habit :is(.level-box, .daily-goal, .streak) {
-    padding-inline: 17px;
-  }
-  .habit h2 {
-    font-size: 17px;
-  }
-  .habit .week i {
-    width: 24px;
-    height: 24px;
-  }
-  .habit .level-line .medal-art {
-    width: 46px;
-    height: 46px;
-  }
-  .streak-line h2 {
-    gap: 3px;
-  }
-  .habit .level-line {
-    gap: 6px;
+  .review-plan {
+    grid-column: 1/-1;
   }
 }
 @media (max-width: 1000px) {
-  .habit {
-    grid-template-columns: 1fr 1fr;
-    row-gap: 18px;
-    padding: 18px 0;
-  }
-  .habit .streak {
-    grid-column: 1/-1;
-    border: 0;
-    border-top: 1px solid var(--line);
-    padding: 14px 0 0;
-    margin: 0 18px;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    column-gap: 16px;
-    align-items: center;
-  }
-  .streak-line {
-    justify-content: flex-start;
-    gap: 15px;
-  }
-  .habit .week {
-    grid-row: 1 / span 2;
-    grid-column: 2;
-    margin: 0;
-  }
-  .habit .streak-hint {
-    margin: 4px 0 0;
-  }
   .mode-grid {
-    gap: 9px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
   }
   .mode-card {
-    padding: 14px;
-  }
-  .mode-card .mode-art {
-    width: 58px;
-    height: 48px;
-  }
-  .mode-card strong {
-    font-size: 16px;
-  }
-  .mode-card p {
-    font-size: 13px;
-  }
-  .milestones {
-    grid-template-columns: 1fr 1fr;
-  }
-  .focus-list,
-  .daily-word {
-    padding: 18px;
+    padding: 12px 16px;
   }
 }
 @media (max-width: 600px) {
-  .today-layout {
-    margin-top: 14px;
-  }
-  .habit :is(.daily-goal, .level-box) {
-    padding-inline: 14px;
-  }
-  .habit h2 {
-    font-size: 16px;
-  }
-  .habit .daily-goal .section-heading {
-    margin-top: -6px;
-    gap: 0;
-  }
-  .habit .goal-details {
-    gap: 7px;
-  }
-  .habit .goal-details strong {
-    font-size: 21px;
-  }
-  .habit .goal-details strong span {
-    font-size: 16px;
-  }
-  .habit .goal-ring {
-    width: 36px;
-    height: 36px;
-  }
-  .habit .level-line .medal-art {
-    width: 37px;
-    height: 37px;
-  }
-  .habit .level-line .bolt-art {
-    display: none;
-  }
-  .habit .level-line a {
-    width: 20px;
-  }
-  .habit .level-line {
-    gap: 4px;
-  }
-  .habit .daily-goal > p,
-  .habit p,
-  .habit .link-btn,
-  .habit .level-box > p {
-    font-size: 12.5px;
-  }
-  .habit .level-box progress {
-    margin: 12px 0 8px;
-    height: 7px;
-  }
-  .habit .streak {
-    display: block;
-  }
-  .habit .week {
-    margin: 8px 0;
-  }
-  .habit .streak-line {
-    justify-content: space-between;
+  .progress-layout,
+  .progress-main {
+    gap: 22px;
   }
   .progress-layout aside,
-  .mode-grid {
+  .milestones {
     grid-template-columns: minmax(0, 1fr);
   }
-  .mode-card {
-    align-items: center;
-    flex-direction: row;
-    padding: 12px;
+  .goals {
+    gap: 22px;
+    padding: 14px 0;
   }
-  .mode-card span {
-    position: static;
-    margin-left: auto;
+  .goals section > div {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
   }
-  .mode-card .mode-art {
-    width: 44px;
-    height: 42px;
-  }
-  .daily-word h3 {
-    font-size: 28px;
-  }
-  .short-row {
-    grid-template-columns: 34px minmax(0, 1fr) auto;
-    gap: 3px 12px;
-    padding: 13px 15px;
-  }
-  .short-row .letter {
-    grid-row: 1/3;
-    width: 34px;
-    height: 34px;
-    font-size: 16px;
-  }
-  div.short-row p {
-    white-space: normal;
-  }
-  .short-row p {
-    grid-column: 2/-1;
-    grid-row: 2;
+  .goals span {
     font-size: 14px;
+    min-height: 32px;
   }
-  .short-row div {
-    display: flex;
-    align-items: baseline;
-    gap: 7px;
-    overflow: hidden;
+  .goals p,
+  .goals .link-btn {
+    font-size: 13px;
   }
-  .short-row strong {
+  .goals progress {
+    margin: 4px 0 8px;
+  }
+  .goals h2 {
     font-size: 16px;
   }
-  .short-row .status {
-    font-size: 11px;
-    padding: 2px 6px;
-  }
-  .totals {
-    padding-block: 16px;
+  .totals dt {
+    font-size: 12px;
   }
   .totals dd {
-    font-size: 21px;
+    font-size: 22px;
   }
-  .totals dt {
-    font-size: 12px;
+  .totals {
+    padding-block: 14px;
   }
-}
-
-@media (max-width: 390px) {
-  .habit :is(.daily-goal, .level-box) {
-    padding-inline: 11px;
+  .short-list {
+    padding: 0 14px;
   }
-  .habit .level-line .medal-art {
-    width: 30px;
+  .short-row {
+    gap: 6px;
+    grid-template-columns: 1fr;
   }
-  .habit .goal-ring {
-    width: 30px;
-    height: 30px;
+  .short-row small {
+    display: inline;
+    margin-left: 9px;
   }
-  .habit .level-line p {
-    font-size: 11.5px;
-  }
-  .habit .level-line a svg {
-    width: 14px;
-  }
-  .habit .daily-goal h2 {
+  .short-row p {
     font-size: 15px;
-  }
-  .goal-details p {
-    font-size: 12px;
-  }
-
-  .focus-list .section-heading {
-    flex-wrap: wrap;
-  }
-  .section-heading .link-btn {
-    font-size: 13.5px;
-  }
-  .totals dt {
-    font-size: 11px;
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .level-line .medal-art {
-    animation: medal-arrive 0.55s ease-out;
-  }
-  @keyframes medal-arrive {
-    from {
-      transform: scale(0.75) rotate(-12deg);
-    }
-    65% {
-      transform: scale(1.12) rotate(5deg);
-    }
   }
 }

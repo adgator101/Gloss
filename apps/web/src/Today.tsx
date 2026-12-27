@@ -9,8 +9,7 @@ export function StudyStats({
   stats,
   progress,
   editGoal,
-  compact,
-}: DashboardProps & { compact: boolean }) {
+}: Pick<DashboardProps, 'stats' | 'progress' | 'editGoal'>) {
   const { todayReviewed, level, xp, xpInLevel, streak } = progress;
   return (
     <div className="study-stats">
@@ -24,27 +23,25 @@ export function StudyStats({
           {xp.toLocaleString()} XP
         </span>
       </a>
-      {!compact && (
-        <div className="study-meters">
-          <div className="goal-label">
-            <span>Daily goal</span>
-            <span>
-              {todayReviewed} / {stats.dailyGoal}
-              <button aria-label="Edit daily goal" title="Edit daily goal" onClick={editGoal}>
-                <Pencil aria-hidden="true" />
-              </button>
-            </span>
-          </div>
-          <progress
-            aria-label="Daily review goal"
-            value={Math.min(todayReviewed, stats.dailyGoal)}
-            max={stats.dailyGoal}
-          />
-          <a className="level-label" href="#progress">
-            Level {level} <span>{XP_PER_LEVEL - xpInLevel} XP to go</span>
-          </a>
+      <div className="study-meters">
+        <div className="goal-label">
+          <span>Daily goal</span>
+          <span>
+            {todayReviewed} / {stats.dailyGoal}
+            <button aria-label="Edit daily goal" title="Edit daily goal" onClick={editGoal}>
+              <Pencil aria-hidden="true" />
+            </button>
+          </span>
         </div>
-      )}
+        <progress
+          aria-label="Daily review goal"
+          value={Math.min(todayReviewed, stats.dailyGoal)}
+          max={stats.dailyGoal}
+        />
+        <a className="level-label" href="#progress">
+          Level {level} <span>{XP_PER_LEVEL - xpInLevel} XP to go</span>
+        </a>
+      </div>
     </div>
   );
 }

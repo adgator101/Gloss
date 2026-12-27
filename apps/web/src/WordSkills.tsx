@@ -57,18 +57,20 @@ export function WordSteps({ skills, current }: { skills: WordProgress; current?:
   );
 }
 
-export function SkillDots({ skills }: { skills: WordProgress }) {
+export function SkillResults({ skills }: { skills?: WordProgress }) {
+  if (!skills || !wordSkills.some((skill) => skills[skill])) return null;
   return (
-    <span className="skill-dots">
+    <span className="skill-results">
       {wordSkills.map((skill) => {
         const result = skills[skill];
-        const text =
-          labels[skill][0] + ' · ' + (result ? description(skill, result) : 'Not practiced');
+        if (!result) return null;
+        const text = description(skill, result);
         return (
-          <i key={skill} data-result={result} title={text}>
+          <span key={skill} data-result={result} title={text}>
             <SkillIcon result={result} />
-            <span className="sr-only">{text}</span>
-          </i>
+            {labels[skill][0]}
+            <span className="sr-only"> · {text}</span>
+          </span>
         );
       })}
     </span>

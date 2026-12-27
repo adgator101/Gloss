@@ -374,7 +374,6 @@ export default function App() {
     stats,
     busy,
     start,
-    showHistory,
     editGoal: () => open('goal'),
   };
 
@@ -399,15 +398,13 @@ export default function App() {
           ))}
         </nav>
         <div className="rail-tools">
-          {page.id !== 'progress' && (
-            <button onClick={showHistory} disabled={busy}>
-              <History />
-              <span>History</span>
-            </button>
-          )}
+          <button onClick={showHistory} disabled={busy}>
+            <History />
+            <span>History</span>
+          </button>
           <DriveControl paused={!!panel || busy} saved={saved} onChange={setLibrary} />
         </div>
-        <StudyStats {...dashboard} compact={page.id === 'progress'} />
+        {page.id !== 'progress' && <StudyStats {...dashboard} />}
       </header>
 
       <main

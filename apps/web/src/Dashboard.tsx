@@ -6,17 +6,14 @@ import {
   ArrowRight,
   BookMarked,
   ChevronDown,
-  ChevronRight,
   CircleCheck,
   CalendarClock,
-  History,
   Layers3,
   Play,
   LockKeyhole,
   Pencil,
   Plus,
   Sparkles,
-  Trophy,
 } from 'lucide-react';
 import {
   canBuildSentence,
@@ -33,7 +30,7 @@ import {
   type RevisitRow,
 } from '@gloss/core';
 import { goalReviewWords, samples } from './library.ts';
-import { Bolt, CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
+import { CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
 
 type Start = (mode: PracticeSession['mode'], pool?: SavedWord[]) => void;
 type Progress = ReturnType<typeof learningProgress>;
@@ -47,149 +44,58 @@ export interface DashboardProps {
   busy: boolean;
   start: Start;
   editGoal: () => void;
-  showHistory: () => void;
 }
 
-function GoalAndStreak({
-  stats,
-  progress,
-  editGoal,
-  words,
-  busy,
-  start,
-}: Pick<DashboardProps, 'stats' | 'progress' | 'editGoal' | 'words' | 'busy' | 'start'>) {
-  const { streak, todayReviewed, week, remaining } = progress;
-  const done = remaining === 0;
-  const percent = Math.min(100, (todayReviewed / stats.dailyGoal) * 100);
-  const active = week.some((day) => day.today && day.active);
-  const extra = active ? goalReviewWords(words, remaining) : [];
-  const goalHint = done
-    ? 'New goal tomorrow.'
-    : todayReviewed
-      ? remaining + (remaining === 1 ? ' more review to go.' : ' more reviews to go.')
-      : 'Each answer counts.';
+function Goals({ stats, progress, editGoal, words, busy, start }: DashboardProps) {
+  const { level, xpInLevel, xpToNext, todayReviewed, remaining } = progress;
+  const extra = todayReviewed ? goalReviewWords(words, remaining) : [];
+  const answers = Math.ceil(xpToNext / XP_PER_CORRECT);
   return (
-    <section className="daily-stats" aria-label="Daily progress">
-      <div className="daily-goal">
-        <div className="section-heading">
+    <div className="goals">
+      <section aria-label="Daily progress">
+        <div>
           <h2>Daily goal</h2>
-          <button
-            className="edit-goal"
-            aria-label="Edit daily goal"
-            title="Edit daily goal"
-            onClick={editGoal}
-          >
-            <Pencil size={16} />
-          </button>
+          <span>
+            {todayReviewed} / {stats.dailyGoal}
+            <button aria-label="Edit daily goal" title="Edit daily goal" onClick={editGoal}>
+              <Pencil size={15} />
+            </button>
+          </span>
         </div>
-        <div className={'goal-details' + (done ? ' reached' : '')}>
-          <div
-            className="goal-ring"
-            role="progressbar"
-            aria-label="Daily review goal"
-            aria-valuenow={Math.min(todayReviewed, stats.dailyGoal)}
-            aria-valuemax={stats.dailyGoal}
-          >
-            <svg viewBox="0 0 96 96" className="ring-track" aria-hidden="true">
-              <circle cx="48" cy="48" r="42" />
-              <circle
-                cx="48"
-                cy="48"
-                r="42"
-                pathLength="100"
-                strokeDasharray={`${percent} 100`}
-                strokeLinecap={percent ? 'round' : 'butt'}
-              />
-            </svg>
-            {done ? <CircleCheck /> : <TargetArt />}
-          </div>
-          <div>
-            <strong>
-              {todayReviewed.toLocaleString()} <span>/ {stats.dailyGoal.toLocaleString()}</span>
-            </strong>
-            <p>{done ? 'Daily goal reached!' : 'Reviews today'}</p>
-          </div>
-        </div>
-        {extra.length > 0 ? (
+        <progress
+          aria-label="Daily review goal"
+          value={Math.min(todayReviewed, stats.dailyGoal)}
+          max={stats.dailyGoal}
+        />
+        {extra.length ? (
           <button className="link-btn" disabled={busy} onClick={() => start('typing', extra)}>
             Finish your goal · {remaining} {remaining === 1 ? 'review' : 'reviews'} <ArrowRight />
           </button>
         ) : (
-          <p>{goalHint}</p>
+          <p>
+            {!remaining
+              ? 'Daily goal reached!'
+              : remaining + (remaining === 1 ? ' more review today' : ' more reviews today')}
+          </p>
         )}
-      </div>
-      <div className="streak">
-        <div className="streak-line">
-          <h2>
-            <Fire /> {stats.longestStreakDays ? streak + '-day streak' : 'Start a streak'}
-          </h2>
-          {stats.longestStreakDays > 0 && (
-            <span title="Your longest streak">
-              <Trophy size={15} /> Best {stats.longestStreakDays}
-            </span>
-          )}
-        </div>
-        <div className="week" aria-label="This week">
-          {week.map(({ day, active, today }, index) => {
-            const label = new Date(day + 'T12:00:00').toLocaleDateString(undefined, {
-              weekday: 'long',
-              month: 'short',
-              day: 'numeric',
-            });
-            const status = `${label}, ${active ? 'active' : 'no activity'}`;
-            return (
-              <div
-                key={day}
-                className={active ? 'active' : ''}
-                aria-current={today ? 'date' : undefined}
-                title={status}
-                aria-label={status}
-              >
-                <span>{'MTWTFSS'[index]}</span>
-                <i>{active ? <Fire /> : today ? <b /> : null}</i>
-              </div>
-            );
-          })}
-        </div>
-        <p className="streak-hint">
-          {active
-            ? 'Come back tomorrow for day ' + (streak + 1) + '.'
-            : streak
-              ? 'Practice today to keep it going.'
-              : 'Look up or review one word today.'}
-        </p>
-      </div>
-    </section>
-  );
-}
-
-function Level({ progress, detail = false }: { progress: Progress; detail?: boolean }) {
-  const { level, xpInLevel, xpToNext } = progress;
-  return (
-    <section className="level-box" aria-label="Your level">
-      <div className="level-line" key={level}>
-        <Medal />
+      </section>
+      <section aria-label="Your level">
         <div>
           <h2>Level {level}</h2>
-          <p>
-            <Bolt /> {xpInLevel} / {XP_PER_LEVEL} XP
-          </p>
+          <span>
+            {xpInLevel} / {XP_PER_LEVEL} XP
+          </span>
         </div>
-        {!detail && (
-          <a href="#progress" aria-label="View progress">
-            <ChevronRight />
-          </a>
-        )}
-      </div>
-      <progress value={xpInLevel} max={XP_PER_LEVEL} aria-label={`Level ${level} experience`} />
-      <p>
-        <strong>
-          {Math.ceil(xpToNext / XP_PER_CORRECT)}{' '}
-          {xpToNext > XP_PER_CORRECT ? 'correct answers' : 'correct answer'}
-        </strong>{' '}
-        to level&nbsp;{level + 1}
-      </p>
-    </section>
+        <progress
+          value={xpInLevel}
+          max={XP_PER_LEVEL}
+          aria-label={'Level ' + level + ' experience'}
+        />
+        <p>
+          {answers} {answers === 1 ? 'correct answer' : 'correct answers'} to level {level + 1}
+        </p>
+      </section>
+    </div>
   );
 }
 
@@ -205,20 +111,18 @@ function ModeCards({
 }) {
   const eligible = !words.length || words.some(canBuildSentence);
   const modes = [
-    { label: 'Flashcards', sub: 'Flip and review', Art: CardsArt, action: review, theme: 'violet' },
+    { label: 'Flashcards', sub: 'Flip and review', Art: CardsArt, action: review },
     {
       label: 'Typing recall',
       sub: 'Spell from memory',
       Art: KeysArt,
       action: () => start('typing'),
-      theme: 'mint',
     },
     {
       label: 'Sentence builder',
       sub: eligible ? 'Arrange the words' : 'Add a sentence',
       Art: PuzzleArt,
       action: eligible ? () => start('builder') : addSentence,
-      theme: 'amber',
     },
   ];
   return (
@@ -228,10 +132,10 @@ function ModeCards({
         <p className="starter-hint">Choosing a mode adds five starter words to your wordbook.</p>
       )}
       <div className="mode-grid">
-        {modes.map(({ label, sub, Art, action, theme }) => (
+        {modes.map(({ label, sub, Art, action }) => (
           <button
             key={label}
-            className={'mode-card ' + theme}
+            className="mode-card"
             onClick={action}
             disabled={busy}
             aria-description={
@@ -265,9 +169,6 @@ export function StarterWords({ addSamples, busy }: { addSamples: () => void; bus
       <div className="panel short-list">
         {samples.map((word) => (
           <div className="short-row" key={word.word}>
-            <span className="letter" aria-hidden="true">
-              {word.word[0]}
-            </span>
             <div>
               <strong>{word.word}</strong>
               <small>{word.partOfSpeech}</small>
@@ -471,17 +372,26 @@ function ReviewPlan({
   );
 }
 
-function WeeklyReviews({ progress }: { progress: Progress }) {
+function WeeklyReviews({ progress, stats }: Pick<DashboardProps, 'progress' | 'stats'>) {
+  const { streak } = progress;
+  const active = progress.week.some((day) => day.today && day.active);
   const sum = progress.week.reduce((count, day) => count + day.reviews, 0);
   const max = Math.max(...progress.week.map((day) => day.reviews), 1);
   return (
-    <section className="panel weekly-reviews">
-      <h2>Reviews this week</h2>
+    <section className="weekly-reviews">
+      <div className="section-heading">
+        <h2>
+          <Fire /> {stats.longestStreakDays ? streak + '-day streak' : 'Start a streak'}
+        </h2>
+        {stats.longestStreakDays > 0 && (
+          <span title="Your longest streak">Best {stats.longestStreakDays}</span>
+        )}
+      </div>
       <p>
         {sum} {sum === 1 ? 'review' : 'reviews'} since Monday
       </p>
       <ol>
-        {progress.week.map(({ day, today, reviews }, index) => {
+        {progress.week.map(({ day, today, reviews, active }, index) => {
           const height = Math.max(3, Math.round((reviews / max) * 72));
           const date = new Date(day + 'T12:00:00').toLocaleDateString(undefined, {
             weekday: 'long',
@@ -490,7 +400,7 @@ function WeeklyReviews({ progress }: { progress: Progress }) {
             <li
               key={day}
               aria-current={today ? 'date' : undefined}
-              aria-label={`${date}, ${reviews} reviews`}
+              aria-label={`${date}, ${reviews} reviews${active ? ', active' : ''}`}
             >
               <b>{reviews || '–'}</b>
               <svg viewBox="0 0 24 72" aria-hidden="true">
@@ -500,14 +410,21 @@ function WeeklyReviews({ progress }: { progress: Progress }) {
                   width="18"
                   height={height}
                   rx={Math.min(5, height / 2)}
-                  fill={reviews ? 'currentColor' : '#e4e2f1'}
+                  fill={reviews ? 'currentColor' : 'var(--line)'}
                 />
               </svg>
-              <span>{'MTWTFSS'[index]}</span>
+              <span className={active ? 'active-day' : ''}>{'MTWTFSS'[index]}</span>
             </li>
           );
         })}
       </ol>
+      <p>
+        {active
+          ? 'Come back tomorrow for day ' + (streak + 1) + '.'
+          : streak
+            ? 'Practice today to keep it going.'
+            : 'Look up or review one word today.'}
+      </p>
     </section>
   );
 }
@@ -515,12 +432,12 @@ function WeeklyReviews({ progress }: { progress: Progress }) {
 function WordMix({ overview }: { overview: Overview }) {
   const { total, newCount, mastered } = overview;
   const groups = [
-    ['New', newCount, '#9879f4'],
-    ['In practice', total - newCount - mastered, '#ffb24f'],
-    ['Mastered', mastered, '#16b897'],
+    ['New', newCount, '#91b5aa'],
+    ['In practice', total - newCount - mastered, '#e7aa57'],
+    ['Mastered', mastered, '#17614d'],
   ] as const;
   return (
-    <section className="panel word-mix">
+    <section className="word-mix">
       <div className="section-heading">
         <h2>Wordbook</h2>
         <a href="#wordbook" className="link-btn">
@@ -568,7 +485,7 @@ export function ProgressPage(
     now: number;
   },
 ) {
-  const { stats, progress, overview, words, showHistory, start, busy, activity, onPick } = props;
+  const { stats, progress, overview, words, start, busy, activity, onPick } = props;
   const { sessions: log, error, skills, revisit: weak } = activity;
   const [selection, setSelection] = useState<WordSkill | null>();
   const groups = (
@@ -633,12 +550,9 @@ export function ProgressPage(
   ];
 
   const revisitList = (
-    <section className="panel focus-list">
+    <section className="focus-list">
       <div className="section-heading">
         <h2>Words to revisit</h2>
-        <button className="link-btn" onClick={showHistory} disabled={busy}>
-          <History /> History
-        </button>
       </div>
       {error ? (
         <p role="alert">{error}</p>
@@ -670,10 +584,7 @@ export function ProgressPage(
   );
   return (
     <div className="progress-layout">
-      <div className="habit">
-        <Level progress={progress} detail />
-        <GoalAndStreak {...props} />
-      </div>
+      <Goals {...props} />
       <div className="progress-main">
         <section className="skill-summary">
           <RecentPractice
@@ -738,7 +649,7 @@ export function ProgressPage(
               );
             })}
         </section>
-        <dl className="panel totals">
+        <dl className="totals">
           {totals.map(([label, amount]) => (
             <div key={label}>
               <dt>{label}</dt>
@@ -755,10 +666,12 @@ export function ProgressPage(
           </div>
           <div className="milestones">
             {milestones.map(({ title, count, target, hint, Art }) => (
-              <div className={'panel milestone' + (count >= target ? ' earned' : '')} key={title}>
+              <div className={'milestone' + (count >= target ? ' earned' : '')} key={title}>
                 <Art />
-                <strong>{title}</strong>
-                <p>{hint}</p>
+                <div>
+                  <strong>{title}</strong>
+                  <p>{hint}</p>
+                </div>
                 {count >= target ? (
                   <span>
                     <CircleCheck /> Earned
@@ -788,7 +701,7 @@ export function ProgressPage(
           now={props.now}
           remembered={groups.find((group) => group.key === 'later')!.group.length}
         />
-        <WeeklyReviews progress={progress} />
+        <WeeklyReviews progress={progress} stats={stats} />
         <WordMix overview={overview} />
       </aside>
     </div>

@@ -8,7 +8,8 @@ import {
   type SavedWord,
 } from '@gloss/core';
 
-import { SkillDots } from './WordSkills.tsx';
+import { SkillResults } from './WordSkills.tsx';
+import './wordbook.css';
 import type { useWordProgress } from './useWordProgress.ts';
 
 export function Wordbook({
@@ -62,18 +63,6 @@ export function Wordbook({
   return (
     <section className="collection">
       <div className="tools">
-        <div className="tabs">
-          {Object.entries({
-            'All words': overview.total,
-            'Due now': overview.due,
-            ...(activity.sessions ? { 'Need recall': words.filter(needsRecall).length } : {}),
-            Mastered: overview.mastered,
-          }).map(([label, count]) => (
-            <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>
-              {label} <span>{count}</span>
-            </button>
-          ))}
-        </div>
         <label className="search">
           <Search />
           <input
@@ -101,61 +90,40 @@ export function Wordbook({
           </label>
         )}
       </div>
+      <div className="tabs">
+        {Object.entries({
+          'All words': overview.total,
+          'Due now': overview.due,
+          ...(activity.sessions ? { 'Need recall': words.filter(needsRecall).length } : {}),
+          Mastered: overview.mastered,
+        }).map(([label, count]) => (
+          <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>
+            {label} <span>{count}</span>
+          </button>
+        ))}
+      </div>
       {activity.error && <p role="alert">{activity.error}</p>}
-      {activity.sessions && (
-        <div className="skill-key">
-          <span>
-            <i data-result="first">✓</i> First try
-          </span>
-          <span>
-            <i data-result="retry">↺</i> After a retry
-          </span>
-          <span>
-            <i data-result="miss">×</i> Try again
-          </span>
-          <span>
-            <i /> Not practiced
-          </span>
-        </div>
-      )}
       {visible.length ? (
-        <div className="word-list">
-          <div className="word-row table-head">
-            <div className="columns">
-              <span>Word</span>
-              <span>Definition</span>
-              <span>Tags</span>
-              <span>Status</span>
-              <span className="skill-head">
-                <span>Meaning</span>
-                <span>Recall</span>
-                <span>Use</span>
-                <span>Later</span>
-              </span>
-            </div>
-            <span>Actions</span>
-          </div>
+        <ul className="word-list">
           {visible.map((item) => {
             const status = getWordSRS(item, now).status;
             return (
-              <div className="word-row" key={practiceKey(item.word)}>
+              <li className="word-row" key={practiceKey(item.word)}>
                 <button
-                  className="columns entry"
+                  className="entry"
                   title="Edit word"
                   disabled={busy}
                   onClick={() => edit(item)}
                 >
-                  <span>
+                  <span className="entry-word">
                     <strong>{item.word}</strong> <em>{item.partOfSpeech}</em>
                   </span>
-                  <span className="meaning">{item.definition}</span>
-                  <span className="tags">{item.tags?.join(', ') || '—'}</span>
+                  <span>
+                    <span className="meaning">{item.definition}</span>
+                    {!!item.tags?.length && <span className="tags">{item.tags.join(' · ')}</span>}
+                    <SkillResults skills={activity.skills.get(practiceKey(item.word))} />
+                  </span>
                   <span className={'status ' + status}>{status}</span>
-                  {activity.sessions ? (
-                    <SkillDots skills={activity.skills.get(practiceKey(item.word)) ?? {}} />
-                  ) : (
-                    <span>—</span>
-                  )}
                 </button>
                 <div className="word-actions">
                   <button
@@ -176,10 +144,10 @@ export function Wordbook({
                     <ArrowRight />
                   </button>
                 </div>
-              </div>
+              </li>
             );
           })}
-        </div>
+        </ul>
       ) : (
         <div className="no-match">
           No words match these filters.{' '}

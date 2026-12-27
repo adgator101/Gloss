@@ -68,7 +68,7 @@ test(
       await expect(focused.getByRole('heading', { level: 1 })).toHaveText('Practice');
       await focused.close();
       await expect(studio.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
-        'aria-valuemax',
+        'max',
         '5',
       );
       await studio.getByRole('button', { name: 'Drive sync' }).click();
@@ -189,7 +189,7 @@ test(
       await expect(popup.getByText('You reviewed 2 words this session.')).toBeVisible();
       await expect(studio.getByRole('banner')).toContainText('40 XP');
       await expect(studio.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
-        'aria-valuenow',
+        'value',
         '5',
       );
 

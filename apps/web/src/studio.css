@@ -459,9 +459,7 @@
     font-weight: 500;
     color: var(--muted);
   }
-  .study-stats:not(:has(.study-meters)) {
-    display: none;
-  }
+
   .studio {
     width: calc(100% - 40px);
     padding-block: 28px calc(106px + env(safe-area-inset-bottom));
