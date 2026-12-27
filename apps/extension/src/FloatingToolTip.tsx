@@ -239,7 +239,10 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       return;
     }
 
-    wordService.getSettings().then(setSettings).catch(() => {});
+    wordService
+      .getSettings()
+      .then(setSettings)
+      .catch(() => {});
     wordService
       .getSavedWords()
       .then((list) => setSavedWords(filterActiveSavedWords(list)))
@@ -330,7 +333,8 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
 
       const shouldSaveContext = settingsRef.current.saveContextSentence !== false;
       const contextSentence = shouldSaveContext
-        ? (options?.contextSentence ?? (options?.pushHistory ? currentContextRef.current : undefined))
+        ? (options?.contextSentence ??
+          (options?.pushHistory ? currentContextRef.current : undefined))
         : undefined;
       currentContextRef.current = contextSentence;
       setCurrentContext(contextSentence);
@@ -612,13 +616,16 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     }
 
     const isEventInsideExtension = (e: Event) =>
-      e.composedPath().some(
-        (node) =>
-          node instanceof Element &&
-          (node.id === 'gloss-tooltip' ||
-            node.id === 'gloss-selection-pill' ||
-            node.id === 'gloss-native-cue'),
-      );
+      e
+        .composedPath()
+        .some(
+          (node) =>
+            node instanceof Element &&
+            (node.id === 'gloss-extension-host' ||
+              node.id === 'gloss-tooltip' ||
+              node.id === 'gloss-selection-pill' ||
+              node.id === 'gloss-native-cue'),
+        );
 
     let pointerDownOutside = false;
 
@@ -627,6 +634,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     };
 
     const handlePointerDown = (e: PointerEvent) => {
+      if (!e.isTrusted) return;
       if (e.button !== 0) {
         pointerDownOutside = false;
         return;
@@ -640,6 +648,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     };
 
     const handleMouseUp = (e: MouseEvent) => {
+      if (!e.isTrusted) return;
       // Ignore right/middle clicks.
       if (e.button !== 0) return;
       if (isEventInsideExtension(e)) return;
@@ -675,6 +684,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     };
 
     const handleDoubleClick = (e: MouseEvent) => {
+      if (!e.isTrusted) return;
       const mode = settingsRef.current.doubleClickMode;
       if (mode === 'off') return;
       if (mode === 'alt' && !e.altKey) return;
@@ -692,6 +702,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     let lastMouseY = 0;
 
     const handleMouseMove = (e: MouseEvent) => {
+      if (!e.isTrusted) return;
       if (!settingsRef.current.subtitleModeEnabled) {
         setHoveredWordRect((prev) => (prev ? null : prev));
         return;
@@ -726,6 +737,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     };
 
     const handleClickCapture = (e: MouseEvent) => {
+      if (!e.isTrusted) return;
       if (isEventInsideExtension(e)) return;
 
       if (settingsRef.current.subtitleModeEnabled && findAllVideos().length > 0) {
@@ -764,6 +776,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!e.isTrusted) return;
       if (e.key === 'Escape') {
         setSelectionPill(null);
         if (isPopupVisibleRef.current) {
@@ -839,8 +852,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     ? savedWords.some((item) => item.word.toLowerCase() === currentEntry.word.toLowerCase())
     : false;
 
-  const suggestions =
-    wordData && !Array.isArray(wordData) ? wordData.suggestions : undefined;
+  const suggestions = wordData && !Array.isArray(wordData) ? wordData.suggestions : undefined;
 
   const handleNativeWordClick = (
     token: string,

@@ -1,3 +1,4 @@
+import { deleteWordRecord } from '@gloss/core';
 import {
   buildLookupCandidates,
   entryToSavedWord,
@@ -631,7 +632,11 @@ async function captureContext(
   let sourceUrl: string | undefined;
   if (url && url.length <= 2048 && isSafeHttpUrl(url)) {
     const parsed = new URL(url);
-    if (!parsed.username && !parsed.password) sourceUrl = url;
+    if (!parsed.username && !parsed.password) {
+      parsed.search = '';
+      parsed.hash = '';
+      sourceUrl = parsed.href;
+    }
   }
   return {
     sourceUrl,
@@ -713,7 +718,11 @@ const removeSearchFromHistory = async (word: string): Promise<string[]> => {
 const clearSearchHistory = async (): Promise<void> => {
   if (!canUseStorage()) return;
   await withStorageLock(HISTORY_ENTRIES_KEY, async () => {
-    await chrome.storage.local.remove([HISTORY_ENTRIES_KEY, LEGACY_HISTORY_KEY]);
+    await chrome.storage.local.set({
+      [HISTORY_ENTRIES_KEY]: [],
+      [LEGACY_HISTORY_KEY]: [],
+      glossHistoryClearedAt: Date.now(),
+    });
   });
 };
 
@@ -875,9 +884,7 @@ const toggleSavedWord = async (
     if (existingIdx >= 0 && !raw[existingIdx].deletedAt) {
       // Soft-delete with tombstone so cloud sync propagates deletions.
       saved = false;
-      nextRaw = raw.map((item, idx) =>
-        idx === existingIdx ? { ...item, deletedAt: now, updatedAt: now } : item,
-      );
+      nextRaw = raw.map((item, idx) => (idx === existingIdx ? deleteWordRecord(item, now) : item));
     } else {
       saved = true;
       const context = await captureContext(meta);
@@ -889,9 +896,7 @@ const toggleSavedWord = async (
       });
       if (existingIdx >= 0) {
         // Re-save over a previous tombstone, clearing deletedAt.
-        const prev = raw[existingIdx];
         const revived: SavedWord = {
-          ...prev,
           ...newItem,
           savedAt: now,
           updatedAt: now,
@@ -925,7 +930,7 @@ const removeSavedWord = async (word: string): Promise<SavedWord[]> => {
     const now = Date.now();
     const nextRaw = raw.map((item) =>
       item.word.trim().toLowerCase() === key && !item.deletedAt
-        ? { ...item, deletedAt: now, updatedAt: now }
+        ? deleteWordRecord(item, now)
         : item,
     );
     const capped = capSavedWordList(nextRaw);
@@ -1007,9 +1012,7 @@ const clearSavedWords = async (): Promise<void> => {
   await withStorageLock(SAVED_WORDS_KEY, async () => {
     const raw = await getAllSavedWordsRaw();
     const now = Date.now();
-    const tombstoned = raw.map((item) =>
-      item.deletedAt ? item : { ...item, deletedAt: now, updatedAt: now },
-    );
+    const tombstoned = raw.map((item) => (item.deletedAt ? item : deleteWordRecord(item, now)));
     const capped = capSavedWordList(tombstoned);
     await chrome.storage.local.set({ [SAVED_WORDS_KEY]: capped });
   });

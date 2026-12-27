@@ -83,7 +83,7 @@ function mountGloss() {
   host.style.cssText =
     'all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;';
 
-  const shadowRoot = host.attachShadow({ mode: 'open' });
+  const shadowRoot = host.attachShadow({ mode: 'closed' });
 
   // Shadow DOM isolates host page styles, so keep required keyframes and focus rings self-contained.
   const style = document.createElement('style');

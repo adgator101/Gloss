@@ -73,6 +73,7 @@ const syncSchema = z.strictObject({
     deviceId: requiredText(200),
     lastModifiedAt: timestamp,
     lastSyncedAt: z.optional(timestamp),
+    historyClearedAt: z.optional(timestamp),
     driveFileId: optionalText(256),
     revision: z.optional(count),
     strategy: z.enum(['lww', 'merge']),

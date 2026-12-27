@@ -142,7 +142,7 @@ it('respects the context preference on bookmarks, right-click saves, history and
   const entry = { word: 'crescent', phonetics: [], meanings: [] };
   const meta = {
     sourceTitle: 'Reading list',
-    sourceUrl: 'https://example.org/reading',
+    sourceUrl: 'https://example.org/reading?session=private#details',
     contextSentence: 'A crescent moon rose.',
   };
   // A stale tab or context menu may still supply metadata.
@@ -160,6 +160,12 @@ it('respects the context preference on bookmarks, right-click saves, history and
   stored.settings = { saveContextSentence: true };
   const saved = await wordService.toggleSavedWord(entry, meta);
   assert.equal(saved.list[0].contextSentence, meta.contextSentence);
+  assert.equal(saved.list[0].sourceUrl, 'https://example.org/reading');
+  await wordService.saveSearchToHistory(entry.word, meta);
+  assert.equal(
+    (await wordService.getLookupHistoryEntries())[0].sourceUrl,
+    'https://example.org/reading',
+  );
   assert.equal(saved.list[0].sourceTitle, meta.sourceTitle);
   await wordService.toggleSavedWord(entry);
   settingsUnavailable = true;

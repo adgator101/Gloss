@@ -18,6 +18,18 @@ function normalizeWordKey(word: string): string {
   return word.trim().toLowerCase();
 }
 
+export function deleteWordRecord({ word, savedAt }: SavedWord, now: number): SavedWord {
+  return {
+    word,
+    savedAt,
+    phonetic: null,
+    partOfSpeech: '',
+    definition: 'Removed',
+    deletedAt: now,
+    updatedAt: now,
+  };
+}
+
 export function getWordMaxTimestamp(word: SavedWord): number {
   return Math.max(word.updatedAt ?? 0, word.savedAt ?? 0, word.deletedAt ?? 0);
 }
@@ -211,7 +223,14 @@ export function mergeSavedWords(
     return (b.savedAt ?? 0) - (a.savedAt ?? 0);
   });
 
-  return { merged, added, updated, deleted };
+  return {
+    merged: merged.map((item) =>
+      isTombstoned(item) ? deleteWordRecord(item, item.deletedAt!) : item,
+    ),
+    added,
+    updated,
+    deleted,
+  };
 }
 
 export function mergeSettings(
@@ -425,7 +444,15 @@ export function mergeSyncPayloads(
   remote: SyncPayload,
 ): { payload: SyncPayload; added: number; updated: number; deleted: number } {
   const wordsResult = mergeSavedWords(local.savedWords ?? [], remote.savedWords ?? []);
-  const history = mergeHistory(local.history ?? [], remote.history ?? [], MAX_SYNC_HISTORY_ITEMS);
+  const historyClearedAt = Math.max(
+    local.meta?.historyClearedAt ?? 0,
+    remote.meta?.historyClearedAt ?? 0,
+  );
+  const history = mergeHistory(
+    local.history ?? [],
+    remote.history ?? [],
+    MAX_SYNC_HISTORY_ITEMS,
+  ).filter((item) => !historyClearedAt || item.lookedUpAt > historyClearedAt);
   const settings = mergeSettings(
     local.settings ?? DEFAULT_SETTINGS,
     remote.settings ?? DEFAULT_SETTINGS,
@@ -450,6 +477,7 @@ export function mergeSyncPayloads(
         SYNC_SCHEMA_VERSION,
       ),
       deviceId: local.meta?.deviceId || remote.meta?.deviceId || 'unknown-device',
+      ...(historyClearedAt ? { historyClearedAt } : {}),
       lastSyncedAt: local.meta?.lastSyncedAt ?? remote.meta?.lastSyncedAt,
       lastModifiedAt,
       ...(driveFileId ? { driveFileId } : {}),

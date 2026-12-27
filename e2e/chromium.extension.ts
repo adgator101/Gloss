@@ -1,3 +1,4 @@
+import { tooltip } from './tooltip.ts';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import type { SavedWord } from '@gloss/core';
@@ -282,10 +283,15 @@ test(
       async function saveSelection(word: string) {
         await reader.bringToFront();
         await reader.getByText(word, { exact: true }).dblclick();
-        await reader.getByRole('button', { name: 'Explain selected text with Gloss' }).click();
-        await reader.getByRole('button', { name: 'Save to Wordbook' }).click();
-        await expect(reader.getByRole('button', { name: 'Remove from Wordbook' })).toBeVisible();
-        await reader.getByRole('button', { name: 'Close', exact: true }).click();
+        const press = await tooltip(reader);
+        await press('Explain selected text with Gloss');
+        await press('Save to Wordbook', false);
+        await reader.evaluate(() =>
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true })),
+        );
+        await press('Save to Wordbook');
+        await press('Remove from Wordbook', false);
+        await press('Close');
         await studio.getByRole('button', { name: 'Practice ' + word }).click();
         await expect(studio.getByRole('heading', { name: word, exact: true })).toBeVisible();
       }

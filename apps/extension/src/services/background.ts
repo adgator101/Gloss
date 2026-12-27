@@ -130,7 +130,7 @@ function scheduleAutoSync(): void {
 // All capture surfaces (including subtitles and Studio) write to the same storage.
 chrome.storage.onChanged?.addListener((changes, area) => {
   if (area !== 'local') return;
-  for (const key of ['savedWords', 'glossLearningStats']) {
+  for (const key of ['savedWords', 'glossLearningStats', 'glossHistoryClearedAt']) {
     const change = changes[key];
     if (change && JSON.stringify(change.oldValue) !== JSON.stringify(change.newValue)) {
       scheduleAutoSync();

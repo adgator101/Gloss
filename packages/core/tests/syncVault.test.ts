@@ -9,6 +9,7 @@ import {
   sealSyncPayload,
   writeDrive,
   mergeImport,
+  mergeSyncPayloads,
   DEFAULT_LEARNING_STATS,
   DEFAULT_SETTINGS,
   type SyncPayload,
@@ -30,7 +31,18 @@ const word = {
 };
 const payload: SyncPayload = {
   meta: { deviceId: 'private-device', schemaVersion: 1, strategy: 'lww', lastModifiedAt: 22 },
-  savedWords: [word, { ...word, word: 'deleted-name', deletedAt: 22 }],
+  savedWords: [
+    word,
+    {
+      word: 'deleted-name',
+      savedAt: 10,
+      phonetic: null,
+      partOfSpeech: '',
+      definition: 'Removed',
+      deletedAt: 22,
+      updatedAt: 22,
+    },
+  ],
   history: [{ word: 'looked-up', lookedUpAt: 12 }],
   settings: { ...DEFAULT_SETTINGS, theme: 'dark' },
   stats: { ...DEFAULT_LEARNING_STATS, totalReviews: 8 },
@@ -100,7 +112,10 @@ test('new vault creation and legacy migration require explicit setup for the cur
   );
   assert.deepEqual(data.history, payload.history);
   await assert.rejects(prepareSync(payload, legacy, owner, { ...binding, setupVersion: 'file:9' }));
-  assert.equal((await prepareSync(payload, legacy, owner, undefined)).mode, 'legacy');
+  for (const source of [legacy, fresh]) {
+    await assert.rejects(prepareSync(payload, source, owner, undefined, 'push'), /Unlock/);
+    await assert.rejects(prepareSync(payload, source, owner, undefined, 'both'), /Unlock/);
+  }
 });
 
 test('locked, missing, replaced and foreign vaults fail closed even for a forced push', async () => {
@@ -176,4 +191,32 @@ test('extension can migrate the current file and hosted reads can then retrieve 
   assert.deepEqual(await readDrive('test', owner, true), legacy);
   await writeDrive('test', owner, 'file:10', content, 'migrate');
   assert.deepEqual(await readDrive('test', owner), snapshot);
+});
+test('removed words lose private fields and clearing lookup history survives a merge', () => {
+  const empty = {
+    ...payload,
+    meta: { ...payload.meta, historyClearedAt: 1000 },
+    history: [],
+    savedWords: [{ ...word, deletedAt: 1000, updatedAt: 1000 }],
+  };
+  const remote = {
+    ...payload,
+    savedWords: [word],
+    history: [
+      { word: 'private', lookedUpAt: 900 },
+      { word: 'new', lookedUpAt: 1100 },
+    ],
+  };
+  for (const [a, b] of [
+    [empty, remote],
+    [remote, empty],
+  ]) {
+    const { payload: merged } = mergeSyncPayloads(a, b);
+    assert.deepEqual(
+      merged.history?.map((item) => item.word),
+      ['new'],
+    );
+    assert.equal(merged.savedWords[0].deletedAt, 1000);
+    assert.doesNotMatch(JSON.stringify(merged.savedWords), /private|Personal/);
+  }
 });
