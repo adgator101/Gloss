@@ -19,8 +19,7 @@ import {
   checkAnswer,
   formatInterval,
   getWordSRS,
-  practiceKey,
-  practiceStats,
+  activePracticeStats,
   XP_PER_CORRECT,
   type learningProgress,
   type Drill,
@@ -48,14 +47,6 @@ const titles = {
   form: { label: 'Word forms', title: 'Choose the right form', Icon: Layers },
 };
 
-function activeResults(sessions: PracticeSession[], words: SavedWord[]) {
-  const byKey = new Map(words.map((w) => [practiceKey(w.word), w]));
-  return practiceStats(sessions).flatMap((result) => {
-    const item = byKey.get(practiceKey(result.word));
-    return item ? [{ ...result, item }] : [];
-  });
-}
-
 export function PracticeHistory({
   sessions,
   words,
@@ -69,7 +60,7 @@ export function PracticeHistory({
   start: Start;
   error: string;
 }) {
-  const weak = activeResults(sessions, words).filter((result) => result.misses);
+  const weak = activePracticeStats(sessions, words).filter((result) => result.misses);
   return (
     <Modal title="Practice history" onClose={onClose}>
       <div className="session-history">
@@ -158,7 +149,7 @@ function Summary({
   onClose: () => void;
   start: Start;
 }) {
-  const rows = activeResults([session], words);
+  const rows = activePracticeStats([session], words);
   const misses = rows.filter((row) => row.misses);
   const right = session.attempts.filter((a) => a.correct).length;
   const first = session.attempts.filter((a) => !a.retry);

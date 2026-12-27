@@ -7,7 +7,12 @@ import {
   shuffle,
   updateStatsAfterReview,
 } from './srsService.ts';
-import { practiceKey, practiceStats, type DrillKind, type PracticeSession } from './practiceLog.ts';
+import {
+  activePracticeStats,
+  practiceKey,
+  type DrillKind,
+  type PracticeSession,
+} from './practiceLog.ts';
 import type { WordProgress } from './wordProgress.ts';
 import type { LearningStats, SavedWord, SRSRating } from './wordType.ts';
 
@@ -448,7 +453,7 @@ export function startPractice(
   const active = words.filter((w) => !w.deletedAt && w.word.trim() && w.definition.trim());
   if (!active.length) throw new Error('Save a word before starting a session.');
   const weak = new Map(
-    practiceStats(history.slice(0, 10))
+    activePracticeStats(history.slice(0, 10), active)
       .filter((w) => w.misses)
       .map((w, i) => [practiceKey(w.word), i]),
   );

@@ -17,7 +17,7 @@ import {
   getWordSRS,
   learningProgress,
   practiceKey,
-  practiceStats,
+  activePracticeStats,
   studyDay,
   XP_PER_CORRECT,
   XP_PER_LEVEL,
@@ -553,11 +553,7 @@ export function ProgressPage(
     ['usage', 'Used in context'],
     ['later', 'Remembered on another day'],
   ] as const;
-  const saved = new Map(words.map((word) => [practiceKey(word.word), word]));
-  const weak = practiceStats(log?.slice(0, 10) ?? []).flatMap((row) => {
-    const item = saved.get(practiceKey(row.word));
-    return row.misses && item ? [{ ...row, item }] : [];
-  });
+  const weak = activePracticeStats(log?.slice(0, 10) ?? [], words).filter((row) => row.misses);
   const totals = [
     ['Words saved', overview.total],
     ['Mastered', overview.mastered],

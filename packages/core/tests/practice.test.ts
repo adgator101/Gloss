@@ -14,6 +14,7 @@ import {
   mergePractice,
   mergeSyncPayloads,
   openSyncPayload,
+  activePracticeStats,
   practiceStats,
   prepareSync,
   sealSyncPayload,
@@ -123,6 +124,20 @@ test('due words are preferred and weak terms get priority within the pool', () =
   assert.equal(questions[0].word, 'deft');
   assert.equal(new Set(questions.map((q) => q.word)).size, 8);
   assert.ok(!questions.some((q) => q.word === 'linger'));
+});
+
+test('a new save excludes previous misses from recommendations and practice priority', () => {
+  const again = { ...words[3], word: 'Deft', savedAt: now + 1 };
+  const collection = [words[0], again];
+  assert.equal(activePracticeStats(journal, collection).length, 0);
+  assert.equal(activePracticeStats(journal, [{ ...words[3], deletedAt: now }]).length, 0);
+  const round = startPractice(collection, 'typing', journal, now + 2, rng);
+  assert.equal(round.questions[0].word, 'lucid');
+  const current = { ...journal[0], id: 'recent', startedAt: again.savedAt };
+  const rows = activePracticeStats([current, ...journal], collection);
+  assert.equal(rows[0].item, again);
+  assert.equal(rows[0].misses, 1);
+  assert.equal(journal[0].attempts.length, 1);
 });
 
 test('every miss gets one retry, all answer patterns finish within 8–12 exercises', () => {
