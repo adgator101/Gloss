@@ -1,4 +1,4 @@
-import { Check, RotateCcw, X } from 'lucide-react';
+import { Check, Clock3, RotateCcw, X } from 'lucide-react';
 import { wordSkills, type WordProgress, type WordSkill, type SkillResult } from '@gloss/core';
 
 const labels = {
@@ -36,7 +36,11 @@ export function WordSteps({ skills, current }: { skills: WordProgress; current?:
               aria-current={active ? 'step' : undefined}
             >
               <i aria-hidden="true">
-                <SkillIcon result={active ? undefined : state} index={i} />
+                {skill === 'later' && !state && !active ? (
+                  <Clock3 />
+                ) : (
+                  <SkillIcon result={active ? undefined : state} index={i} />
+                )}
               </i>
               <div>
                 <strong className="sr-only">{labels[skill][1]}</strong>

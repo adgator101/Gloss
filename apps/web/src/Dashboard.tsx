@@ -63,7 +63,11 @@ function GoalAndStreak({
   const percent = Math.min(100, (todayReviewed / stats.dailyGoal) * 100);
   const active = week.some((day) => day.today && day.active);
   const extra = active ? goalReviewWords(words, remaining) : [];
-  const reviewsLeft = `${remaining} more ${remaining === 1 ? 'review' : 'reviews'}`;
+  const goalHint = done
+    ? 'New goal tomorrow.'
+    : todayReviewed
+      ? remaining + (remaining === 1 ? ' more review to go.' : ' more reviews to go.')
+      : 'Each answer counts.';
   return (
     <section className="daily-stats" aria-label="Daily progress">
       <div className="daily-goal">
@@ -111,17 +115,19 @@ function GoalAndStreak({
             Finish your goal · {remaining} {remaining === 1 ? 'review' : 'reviews'} <ArrowRight />
           </button>
         ) : (
-          <p>{done ? 'New goal tomorrow.' : reviewsLeft + ' to go.'}</p>
+          <p>{goalHint}</p>
         )}
       </div>
       <div className="streak">
         <div className="streak-line">
           <h2>
-            <Fire /> {streak}-day streak
+            <Fire /> {stats.longestStreakDays ? streak + '-day streak' : 'Start a streak'}
           </h2>
-          <span title="Your longest streak">
-            <Trophy size={15} /> Best {stats.longestStreakDays}
-          </span>
+          {stats.longestStreakDays > 0 && (
+            <span title="Your longest streak">
+              <Trophy size={15} /> Best {stats.longestStreakDays}
+            </span>
+          )}
         </div>
         <div className="week" aria-label="This week">
           {week.map(({ day, active, today }, index) => {
@@ -150,7 +156,7 @@ function GoalAndStreak({
             ? 'Come back tomorrow for day ' + (streak + 1) + '.'
             : streak
               ? 'Practice today to keep it going.'
-              : 'One review starts your streak.'}
+              : 'Look up or review one word today.'}
         </p>
       </div>
     </section>

@@ -390,7 +390,24 @@
   margin-top: 12px;
 }
 .focus-schedule {
-  margin-top: 20px;
+  margin-top: 16px;
+  font-size: 15px;
+}
+.focus-schedule p:first-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  color: var(--ink);
+  font-weight: 660;
+}
+.focus-schedule svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.focus-schedule p + p {
+  margin-top: 6px;
 }
 .word-focus .link-btn {
   min-height: 40px;

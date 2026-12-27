@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -505,7 +505,7 @@ function FocusRound({
     stage === 'exercise' ? (later && index === 0 ? 'later' : drillSkill(next.kind)) : undefined;
   const due = !!word.srs && word.srs.status !== 'new' && word.srs.dueAt <= now;
   const focused = !!focus;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = article.current;
     if (!el || document.querySelector('dialog[open]')) return;
     if (!index && !focused) {
@@ -657,18 +657,30 @@ function FocusRound({
                 {correctCount * XP_PER_CORRECT} XP
               </p>
               {word.srs && (
-                <p className="focus-schedule">
-                  {due
-                    ? 'Ready for review'
-                    : 'Next review · ' +
-                      new Date(word.srs.dueAt).toLocaleString(undefined, {
-                        weekday: 'short',
-                        month: 'short',
-                        day: 'numeric',
-                        hour: 'numeric',
-                        minute: '2-digit',
-                      })}
-                </p>
+                <div className="focus-schedule">
+                  <p>
+                    <Clock3 aria-hidden="true" />
+                    {due ? (
+                      'Ready for review'
+                    ) : (
+                      <>
+                        Next review ·{' '}
+                        <time dateTime={new Date(word.srs.dueAt).toISOString()}>
+                          {new Date(word.srs.dueAt).toLocaleString(undefined, {
+                            weekday: 'short',
+                            month: 'short',
+                            day: 'numeric',
+                            hour: 'numeric',
+                            minute: '2-digit',
+                          })}
+                        </time>
+                      </>
+                    )}
+                  </p>
+                  {!due && studyDay(word.srs.dueAt) !== studyDay(now) && (
+                    <p>Try recalling it then without seeing the word first.</p>
+                  )}
+                </div>
               )}
               <div className="focus-actions">
                 {advance}

@@ -49,6 +49,10 @@ test('a saved word progresses from a reading to independent recall on a later da
   await fits(page);
   await expect(focus).toContainText('Self-checked');
   await expect(focus).toContainText('3 of 3 correct · +30 XP');
+  await expect(focus.locator('time')).toHaveAttribute(
+    'datetime',
+    new Date('2026-03-08T11:00:00+05:45').toISOString(),
+  );
   await expect(focus.locator('li[data-result=first]')).toHaveCount(3);
   const data = await localLibrary(page);
   expect(JSON.stringify(data)).not.toContain('explanation of');
@@ -161,6 +165,7 @@ test('the first visit can save just the featured word and edit its source', asyn
   const first = page.getByRole('region', { name: 'First word' });
   const level = page.getByRole('region', { name: 'Your level' });
   await expect(level).toContainText('10 correct answers to level 2');
+  await expect(page.getByRole('heading', { name: 'Start a streak' })).toBeVisible();
   const extra = page.getByText('More practice', { exact: true });
   const typing = page.getByRole('button', { name: /^Typing recall/ });
   await expect(typing).toBeHidden();

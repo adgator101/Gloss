@@ -357,7 +357,11 @@ export default function App() {
   const edit = (editor: SavedWord) => open({ editor });
   const viewHistory = (item: SavedWord) =>
     open({ wordHistory: wordKey(item), savedAt: item.savedAt });
-  const addSamples = () => void run(() => starterWords('5 starter words added.'));
+  const addSamples = () =>
+    void run(async () => {
+      await starterWords('5 starter words added.');
+      window.scrollTo(0, 0);
+    });
   const dashboard = {
     progress,
     overview,
