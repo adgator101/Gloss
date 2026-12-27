@@ -47,7 +47,9 @@ export function wordActivity(words: SavedWord[], sessions: PracticeSession[], no
   );
   // A retry still needs an independent success. Count missed skills only
   // within the recommendation window, while using older days for retention.
-  const pending = new Map<string, Set<WordSkill>>();
+  // Keep the actual drill so a missed word form can be practiced as a word
+  // form again, even though all usage drills share one skill.
+  const pending = new Map<string, Partial<Record<WordSkill, DrillKind>>>();
   const recent = ordered.slice(-10);
   for (const [index, session] of ordered.entries()) {
     const day = studyDay(session.startedAt);
@@ -79,10 +81,14 @@ export function wordActivity(words: SavedWord[], sessions: PracticeSession[], no
         entry.skills.later = result;
       }
       if (index >= ordered.length - recent.length && !attempt.retry) {
-        const missed = pending.get(key) ?? new Set<WordSkill>();
-        const action = attempt.correct ? 'delete' : 'add';
-        missed[action](skill);
-        if (later) missed[action]('later');
+        const missed = pending.get(key) ?? {};
+        if (attempt.correct) {
+          delete missed[skill];
+          if (later) delete missed.later;
+        } else {
+          missed[skill] = attempt.kind;
+          if (later) missed.later = attempt.kind;
+        }
         pending.set(key, missed);
       }
       if (attempt.correct) {
@@ -96,9 +102,13 @@ export function wordActivity(words: SavedWord[], sessions: PracticeSession[], no
   for (const key of learned) {
     if (history.get(key)!.at(-1)!.day < today) skills.get(key)!.readyForLater = true;
   }
-  const revisit = activePracticeStats(recent.reverse(), words).filter(
-    (row) => pending.get(practiceKey(row.word))?.size,
-  );
+  const revisit = activePracticeStats(recent.reverse(), words).flatMap((row) => {
+    const key = practiceKey(row.word);
+    const missed = pending.get(key);
+    return missed && Object.keys(missed).length
+      ? [{ ...row, missed, readyForLater: !!skills.get(key)?.readyForLater }]
+      : [];
+  });
   return { skills, history, revisit };
 }
 

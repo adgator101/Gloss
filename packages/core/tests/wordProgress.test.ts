@@ -6,8 +6,11 @@ import {
   focusWord,
   focusSet,
   gradePractice,
+  planRevisit,
   practiceSchema,
+  revisitTargets,
   startPractice,
+  startRevisit,
   startWordPractice,
   wordActivity,
   wordProgress,
@@ -177,6 +180,102 @@ test('revisit suggestions clear per skill, with separate evidence for later reca
   const otherSkills = Array.from({ length: 10 }, (_, i) => session(after + i, ['phrase', true]));
   assert.deepEqual(suggestions(learn, ...otherSkills.slice(1)), ['lucid']);
   assert.deepEqual(suggestions(learn, ...otherSkills), []);
+});
+
+test('a short follow-up repeats just unresolved skills with recall before any reveal', () => {
+  const miss = session(
+    before,
+    ['word', false],
+    ['form', false],
+    ['typing', false],
+    ['typing', true, true],
+  );
+  const log = [session(before + 1, ['context', false], ['phrase', true]), miss];
+  const rows = planRevisit(wordActivity([word, other], log, before + 2).revisit);
+  const round = startRevisit(rows, [word, other], before + 2);
+  assert.deepEqual(
+    round.questions.map((q) => q.kind),
+    ['context', 'word'],
+  );
+  assert.doesNotMatch(round.questions[0].prompt + round.questions[0].hint, /lucid/i);
+  assert.ok(round.questions[1].choices.includes(other.word));
+  assert.throws(() => startRevisit(rows, [{ ...word, savedAt: after }]), /word changed/);
+  assert.throws(() => startRevisit(rows, [{ ...word, deletedAt: after }]), /word changed/);
+  for (const kind of [
+    'builder',
+    'phrase',
+    'form',
+    'meaning',
+    'word',
+    'typing',
+    'context',
+  ] as const) {
+    const single = planRevisit(
+      wordActivity([word], [session(before, [kind, false])], after).revisit,
+    );
+    assert.deepEqual(
+      startRevisit(single, [word]).questions.map((q) => q.kind),
+      [kind],
+    );
+  }
+});
+
+test('follow-ups wait for an independent day before testing later recall again', () => {
+  const log = [
+    session(before, ['meaning', true]),
+    session(after, ['context', false], ['context', true, true]),
+  ];
+  const plan = (time: number) => planRevisit(wordActivity([word], log, time).revisit);
+  assert.deepEqual(plan(after)[0].drills, ['context']);
+  log.push(session(after + 1, ['typing', true]));
+  assert.equal(plan(after + 2)[0].waiting, true);
+  assert.equal(revisitTargets(plan(after + 2)).length, 0);
+  assert.throws(() => startRevisit(plan(after + 2), [word]), /ready to practice/);
+  const later = plan(after + day);
+  assert.equal(later[0].waiting, false);
+  const round = startRevisit(later, [word], after + day);
+  assert.equal(round.questions.length, 1);
+  const result = gradePractice(round, [word], DEFAULT_LEARNING_STATS, 'lucid', after + day);
+  log.push(result.round.session);
+  assert.ok(result.round.session.completedAt);
+  assert.equal(result.stats.correctReviews, 1);
+  assert.deepEqual(plan(after + day), []);
+});
+
+test('editing away a sentence falls back within a skill or leaves usage for later', () => {
+  const gone = { ...other, word: 'harbour', contextSentence: undefined };
+  const log = session(before, ['context', false], ['builder', false]);
+  for (const attempt of log.attempts) attempt.word = gone.word;
+  const [row] = planRevisit(wordActivity([gone], [log], after).revisit);
+  assert.deepEqual(row.drills, ['typing']);
+  assert.equal(row.needsSentence, true);
+  const edited = { ...gone, contextSentence: 'Ships enter the harbour.' };
+  const [updated] = planRevisit(wordActivity([edited], [log], after).revisit);
+  assert.deepEqual(updated.drills, ['context', 'builder']);
+  assert.equal(updated.needsSentence, false);
+});
+
+test('a follow-up gives six words a turn and leaves room for all six retries', () => {
+  const words = Array.from({ length: 7 }, (_, index) => ({ ...other, word: 'term' + index }));
+  const log: PracticeSession[] = words.map((item, i) => ({
+    ...session(before + i),
+    attempts: (['meaning', 'typing'] as const).map((kind) => ({
+      word: item.word,
+      kind,
+      correct: false,
+      retry: false,
+    })),
+  }));
+  const rows = planRevisit(wordActivity(words, log, after).revisit);
+  let round = startRevisit(rows, words, after);
+  assert.equal(new Set(round.questions.map((q) => q.word)).size, 6);
+  assert.ok(round.questions.every((q) => q.kind === 'typing'));
+  for (let i = 0; i < 12; i++) {
+    round = gradePractice(round, words, DEFAULT_LEARNING_STATS, '', after + i).round;
+  }
+  assert.ok(round.session.completedAt);
+  assert.equal(round.session.attempts.filter((a) => a.retry).length, 6);
+  assert.ok(practiceSchema.safeParse([round.session]).success);
 });
 
 test('focus selection prioritizes overdue reviews and recent saves without mutating the library', () => {
