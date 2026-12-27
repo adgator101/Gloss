@@ -107,6 +107,9 @@ describe('PostgreSQL security integration', () => {
       deleted: false,
       updatedAtMs: 10,
     };
+    await store.putLibrary(a.id, 0, 'a'.repeat(100));
+    assert.equal(await store.getLibrary(b.id), null);
+    assert.equal(await store.putLibrary(b.id, 1, 'b'.repeat(100)), null);
     await Promise.all([store.putRecord(a.id, record), store.putRecord(b.id, record)]);
     const changes = await Promise.all(
       [1, 2].map(() => store.putRecord(a.id, { ...record, expectedVersion: 1 })),
@@ -115,7 +118,14 @@ describe('PostgreSQL security integration', () => {
     assert.equal((await store.listRecords(b.id))[0].version, 1);
     const client = await pool.connect();
     try {
-      for (const table of ['users', 'sessions', 'vaults', 'vault_records', 'usage_quotas']) {
+      for (const table of [
+        'users',
+        'sessions',
+        'vaults',
+        'vault_records',
+        'usage_quotas',
+        'account_libraries',
+      ]) {
         assert.equal((await client.query(`SELECT * FROM ${table}`)).rowCount, 0, table);
       }
       await client.query('BEGIN');

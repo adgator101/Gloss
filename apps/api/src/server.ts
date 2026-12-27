@@ -4,9 +4,14 @@ import { createRemoteJWKSet, EncryptJWT, jwtDecrypt, jwtVerify, type JWTVerifyGe
 import * as z from 'zod/mini';
 import { isLookupCandidate, sanitizeWord } from '@gloss/core/dictionary';
 import type { ApiConfig } from './config.ts';
+import { AccountLimitError, RECORD_PAGE_SIZE } from './store.ts';
 import type { ApiStore, RecordType, UserRow } from './store.ts';
 import { lookupLexicalRelations, lookupWordCached } from './services/dictionaryProxy.ts';
-import { enrichWordPhraseology, evaluateSentence, sentenceEvalInputSchema } from './services/aiCoach.ts';
+import {
+  enrichWordPhraseology,
+  evaluateSentence,
+  sentenceEvalInputSchema,
+} from './services/aiCoach.ts';
 import {
   MAX_AUDIO_BYTES,
   assessPronunciationEphemeral,
@@ -52,6 +57,26 @@ const recordPutSchema = z.strictObject({
   deleted: z.boolean(),
   updatedAtMs: z.int().check(z.nonnegative(), z.maximum(8_640_000_000_000_000)),
 });
+const libraryPutSchema = z.strictObject({
+  expectedVersion: z.int().check(z.nonnegative()),
+  envelope: z.strictObject({
+    format: z.literal('gloss-sync-vault'),
+    ownerId: z.uuid(),
+    schemaVersion: z.literal(1),
+    cipher: z.literal('AES-256-GCM'),
+    kdf: vaultPutSchema.shape.kdfParams,
+    passphraseWrap: wrappedKeySchema,
+    recoveryWrap: wrappedKeySchema,
+    payload: z.strictObject({
+      iv: z.string().check(z.length(16)),
+      ciphertext: z.string().check(z.minLength(24), z.regex(/^[a-zA-Z0-9+/]+={0,2}$/)),
+    }),
+  }),
+});
+// Pairing digests have a separate namespace and can never authenticate as sessions.
+function pairingHash(code: string) {
+  return Buffer.concat([Buffer.from([1]), sha256(code)]);
+}
 const enrichInputSchema = z.strictObject({
   word: z.string().check(z.minLength(1), z.maxLength(60)),
   definition: z.optional(z.string().check(z.minLength(1), z.maxLength(400))),
@@ -114,7 +139,8 @@ async function readJsonBody(req: IncomingMessage, limit: number): Promise<unknow
   const contentLength = req.headers['content-length'];
   if (contentLength !== undefined) {
     const parsed = Number(contentLength);
-    if (!Number.isInteger(parsed) || parsed < 0) throw new HttpError(400, 'Invalid content length.');
+    if (!Number.isInteger(parsed) || parsed < 0)
+      throw new HttpError(400, 'Invalid content length.');
     if (parsed > limit) throw new HttpError(413, 'Request payload is too large.');
   }
   const chunks: Buffer[] = [];
@@ -182,7 +208,9 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
     return readCookie(req, SESSION_COOKIE, config.allowInsecureLocalCookies) ?? null;
   }
 
-  async function requireAuth(req: IncomingMessage): Promise<{ user: UserRow; tokenHash: Uint8Array }> {
+  async function requireAuth(
+    req: IncomingMessage,
+  ): Promise<{ user: UserRow; tokenHash: Uint8Array }> {
     const token = extractSessionToken(req);
     if (!token) throw new HttpError(401, 'Sign in required.');
     const tokenHash = sha256(token);
@@ -198,6 +226,12 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
 
   return async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.setHeader('Cache-Control', 'no-store');
+    if (!config.allowInsecureLocalCookies)
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    );
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -341,6 +375,43 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         return;
       }
 
+      if (method === 'POST' && path === '/v1/auth/pair') {
+        if (origin !== config.webOrigin || req.headers.authorization)
+          throw new HttpError(403, 'Use Studio to link an extension.');
+        const { user } = await requireAuth(req);
+        await enforceRateLimit('pair:' + user.id, 5, 60_000);
+        const code = randomBytes(24).toString('base64url');
+        await store.createSession(user.id, pairingHash(code), now() + 120_000);
+        return send(200, { code });
+      }
+      if (method === 'POST' && path === '/v1/auth/redeem') {
+        if (!isAllowedOrigin || origin === config.webOrigin || req.headers.cookie)
+          throw new HttpError(403, 'Extension required.');
+        await enforceRateLimit('redeem:' + clientIp(req), 15, 60_000);
+        const parsed = z
+          .strictObject({ code: z.string().check(z.regex(/^[a-zA-Z0-9_-]{32}$/)) })
+          .safeParse(await readJsonBody(req, 1024));
+        if (!parsed.success) throw new HttpError(400, 'Invalid linking code.');
+        const userId = await store.consumePairing(pairingHash(parsed.data.code), now());
+        if (!userId) throw new HttpError(401, 'Linking code expired or already used.');
+        const token = randomBytes(32).toString('base64url');
+        await store.createSession(userId, sha256(token), now() + config.sessionTtlSeconds * 1000);
+        return send(200, { token });
+      }
+      if (path === '/v1/library' && (method === 'GET' || method === 'PUT')) {
+        const { user } = await requireAuth(req);
+        await enforceRateLimit('library:' + user.id, 180, 60_000);
+        if (method === 'GET') {
+          return send(200, { ownerId: user.id, library: await store.getLibrary(user.id) });
+        }
+        const parsed = libraryPutSchema.safeParse(await readJsonBody(req, 16 * 1024 * 1024));
+        if (!parsed.success) throw new HttpError(400, 'Invalid encrypted library.');
+        const { expectedVersion, envelope } = parsed.data;
+        if (envelope.ownerId !== user.id) throw new HttpError(403, 'Account changed.');
+        const version = await store.putLibrary(user.id, expectedVersion, JSON.stringify(envelope));
+        if (!version) throw new HttpError(409, 'Reload the current library.');
+        return send(200, { version });
+      }
       if (method === 'GET' && path === '/v1/auth/me') {
         const { user } = await requireAuth(req);
         return send(200, { user: { id: user.id, email: user.email } });
@@ -380,8 +451,8 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         await enforceRateLimit(`records:${user.id}`, 120, 60_000);
         const rawSince = url.searchParams.get('since');
         const sinceMs = rawSince !== null ? Number(rawSince) : undefined;
-        if (sinceMs !== undefined && (!Number.isInteger(sinceMs) || sinceMs < 0)) {
-          throw new HttpError(400, 'Invalid since timestamp.');
+        if (sinceMs !== undefined && (!Number.isSafeInteger(sinceMs) || sinceMs < 0)) {
+          throw new HttpError(400, 'Invalid since cursor.');
         }
         const rawType = url.searchParams.get('type');
         let recordType: RecordType | undefined;
@@ -390,8 +461,13 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
           if (!typeCheck.success) throw new HttpError(400, 'Invalid record type.');
           recordType = typeCheck.data;
         }
-        const records = await store.listRecords(user.id, { sinceMs, recordType });
-        return send(200, { records });
+        const rows = await store.listRecords(user.id, { after: sinceMs, recordType });
+        const records = rows.slice(0, RECORD_PAGE_SIZE);
+        return send(200, {
+          records,
+          cursor: records.at(-1)?.revision ?? sinceMs ?? 0,
+          hasMore: rows.length > records.length,
+        });
       }
 
       const recordMatch = /^\/v1\/records\/([A-Za-z0-9_.:-]{1,128})$/.exec(path);
@@ -444,8 +520,8 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
           if (cached?.enrichmentJson) {
             return send(200, { cached: true, enrichment: cached.enrichmentJson });
           }
-          const entry = cached?.entryJson ??
-            (await lookupWordCached(wordKey, store, config, fetchFn)).data;
+          const entry =
+            cached?.entryJson ?? (await lookupWordCached(wordKey, store, config, fetchFn)).data;
           definition = Array.isArray(entry)
             ? entry[0]?.meanings[0]?.definitions[0]?.definition.trim().slice(0, 400)
             : undefined;
@@ -455,7 +531,10 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         const quota = await store.consumeAiQuota(user.id, todayKey(now()), config.ai.dailyQuota);
         if (!quota.allowed) throw new HttpError(429, 'Daily AI quota reached.');
         const enrichment = await enrichWordPhraseology(
-          publicLookup ? wordKey : word, definition, config.ai, fetchFn,
+          publicLookup ? wordKey : word,
+          definition,
+          config.ai,
+          fetchFn,
         );
         if (publicLookup) await store.patchDictionaryEnrichment(wordKey, enrichment);
         return send(200, { cached: false, enrichment });
@@ -488,13 +567,13 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         const result = await assessPronunciationEphemeral(
           parsed.data,
           speech,
-          (seconds) => store.consumeSpeechQuota(
-            user.id, todayKey(now()), seconds, speech.dailySecondsQuota,
-          ),
+          (seconds) =>
+            store.consumeSpeechQuota(user.id, todayKey(now()), seconds, speech.dailySecondsQuota),
           fetchFn,
         );
         if (result.status === 'invalid') throw new HttpError(400, invalid);
-        if (result.status === 'quota') throw new HttpError(429, 'Daily speech assessment quota reached.');
+        if (result.status === 'quota')
+          throw new HttpError(429, 'Daily speech assessment quota reached.');
         return send(200, {
           assessment: result.assessment,
           remainingSecondsToday: result.remainingSecondsToday,
@@ -503,6 +582,8 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
 
       return send(404, { error: 'Not found.' });
     } catch (error) {
+      if (error instanceof AccountLimitError)
+        return send(413, { error: 'Account record storage limit reached.' });
       if (error instanceof HttpError) return send(error.status, { error: error.message });
       return send(500, { error: 'Internal server error.' });
     }

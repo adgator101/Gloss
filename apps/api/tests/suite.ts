@@ -257,6 +257,114 @@ export function testApi(name: string, createStore: () => ApiStore) {
       await fx?.close();
     });
 
+    it('issues single-use extension grants, isolates library writes and rejects stale account data', async () => {
+      const alice = await fx.signIn('library-1', 'alice@example.org');
+      const bob = await fx.signIn('library-2', 'bob@example.org');
+      const origin = 'https://studio.example.com';
+      const headers = { Cookie: alice, Origin: origin, 'Content-Type': 'application/json' };
+      const extension = 'chrome-extension://abcdefghijklmnop';
+      const url = fx.base + '/v1/library';
+      const auth = fx.base + '/v1/auth/';
+      assert.equal((await fetch(url)).status, 401);
+      assert.equal(
+        (await fetch(auth + 'pair', { method: 'POST', headers: { Cookie: alice } })).status,
+        403,
+      );
+      const grant = await fetch(auth + 'pair', { method: 'POST', headers });
+      assert.equal(grant.status, 200);
+      const { code } = (await grant.json()) as { code: string };
+      const redeem = (Origin: string) =>
+        fetch(auth + 'redeem', {
+          method: 'POST',
+          headers: { Origin, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code }),
+        });
+      assert.equal((await redeem(origin)).status, 403);
+      assert.equal(
+        (await fetch(url, { headers: { Authorization: 'Bearer ' + code } })).status,
+        401,
+      );
+      const results = await Promise.all([redeem(extension), redeem(extension)]);
+      assert.deepEqual(results.map((r) => r.status).sort(), [200, 401]);
+      const { token } = (await results.find((r) => r.ok)!.json()) as { token: string };
+      const extHeaders = { Origin: extension, Authorization: 'Bearer ' + token };
+      const { ownerId, library } = (await (await fetch(url, { headers: extHeaders })).json()) as {
+        ownerId: string;
+        library: unknown;
+      };
+      assert.equal(library, null);
+      const wrap = { iv: 'a'.repeat(16), ciphertext: 'b'.repeat(64) };
+      const envelope = {
+        ownerId,
+        format: 'gloss-sync-vault',
+        schemaVersion: 1,
+        cipher: 'AES-256-GCM',
+        kdf: { name: 'PBKDF2-SHA256', iterations: 600000, salt: 'a'.repeat(24) },
+        passphraseWrap: wrap,
+        recoveryWrap: wrap,
+        payload: wrap,
+      };
+      const write = (Cookie: string, expectedVersion: number, data: unknown = envelope) =>
+        fetch(url, {
+          method: 'PUT',
+          headers: { ...headers, Cookie },
+          body: JSON.stringify({ expectedVersion, envelope: data }),
+        });
+      assert.equal((await write(alice, 0, { ...envelope, savedWords: [] })).status, 400);
+      assert.equal((await write(alice, 0)).status, 200);
+      assert.equal((await write(bob, 0)).status, 403);
+      const updates = await Promise.all([write(alice, 1), write(alice, 1)]);
+      assert.deepEqual(updates.map((r) => r.status).sort(), [200, 409]);
+      const read = (await (await fetch(url, { headers: extHeaders })).json()) as {
+        library: { version: number };
+      };
+      assert.equal(read.library.version, 2);
+      assert.equal(
+        (await fetch(auth + 'logout', { method: 'POST', headers: extHeaders })).status,
+        200,
+      );
+      assert.equal((await fetch(url, { headers: extHeaders })).status, 401);
+    });
+
+    it('paginates by committed revision even when a device clock goes backwards', async () => {
+      const user = await fx.store.upsertGoogleUser('revisions', 'revisions@example.com');
+      const entry = {
+        recordType: 'word' as const,
+        expectedVersion: 0,
+        iv: 'a'.repeat(16),
+        ciphertext: 'b'.repeat(64),
+        deleted: false,
+        updatedAtMs: 5000,
+      };
+      for (let n = 0; n < 22; n++)
+        await fx.store.putRecord(user.id, { ...entry, recordId: 'word' + n });
+      const Cookie = await fx.signIn('revisions', 'revisions@example.com');
+      async function page(after: number) {
+        const result = await fetch(fx.base + '/v1/records?since=' + after, { headers: { Cookie } });
+        return result.json() as Promise<{
+          records: { recordId: string; deleted: boolean }[];
+          cursor: number;
+          hasMore: boolean;
+        }>;
+      }
+      const first = await page(0);
+      assert.equal(first.hasMore, true);
+      assert.equal(first.records.length, 20);
+      const second = await page(first.cursor);
+      assert.equal(second.records.length, 2);
+      await fx.store.putRecord(user.id, {
+        ...entry,
+        recordId: 'word0',
+        expectedVersion: 1,
+        updatedAtMs: 1,
+        deleted: true,
+      });
+      const last = await page(second.cursor);
+      assert.equal(last.records.length, 1);
+      assert.equal(last.records[0].deleted, true);
+      assert.ok(last.cursor > second.cursor);
+    });
+
     it('reports health features and enforces strict CORS allow-list', async () => {
       const res = await fetch(`${fx.base}/v1/health`, {
         headers: { Origin: 'https://studio.example.com' },
