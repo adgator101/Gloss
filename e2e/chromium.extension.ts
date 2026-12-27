@@ -59,7 +59,11 @@ test(
       await launcher.getByRole('button', { name: 'Practice word' }).click();
       const focused = await launched;
       await expect(focused.getByRole('heading', { name: 'crescent', exact: true })).toBeVisible();
+      await expect(focused.getByRole('heading', { level: 1 })).toHaveText('Word 1 of 1');
+      await expect(focused.getByRole('navigation')).toHaveCount(0);
       expect(focused.url()).not.toContain('crescent');
+      await focused.keyboard.press('Escape');
+      await expect(focused.getByRole('heading', { level: 1 })).toHaveText('Today');
       await focused.close();
       await expect(studio.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
         'aria-valuemax',
@@ -103,8 +107,15 @@ test(
       await expect(studio.getByRole('banner')).toContainText('10 XP');
       await popup.bringToFront();
       await popup.getByRole('tab', { name: 'Lookup', exact: true }).click();
-      await expect(launcher.getByRole('heading')).toHaveText('Recall a word');
+      await expect(launcher.getByRole('heading')).toHaveText('No reviews due');
       await expect(launcher).not.toContainText('crescent');
+      const extra = context.waitForEvent('page');
+      await launcher.getByRole('button', { name: 'Practice early' }).click();
+      const early = await extra;
+      await expect(early.getByRole('heading', { level: 1 })).toHaveText('Word 1 of 1');
+      expect(early.url()).not.toContain('crescent');
+      await early.close();
+      await popup.bringToFront();
       await popup.getByRole('tab', { name: 'Stats', exact: true }).click();
       await expect(popup.getByText('10 XP', { exact: true })).toBeVisible();
       await expect(popup.getByText(/15 reviews today/)).toBeVisible();

@@ -180,3 +180,32 @@ test('saving an optional sentence leads back to the set recap after the builder 
   expect(data?.savedWords[0].contextSentence).toBe(draft);
   expect(data?.stats.totalReviews).toBe(3);
 });
+
+test('opening Focus directly leaves an empty library alone and hides the next-day answer', async ({
+  page,
+}) => {
+  const date = new Date('2026-03-07T11:00:00+05:45');
+  await page.clock.setFixedTime(date);
+  await page.goto('/#focus');
+  await expect(button(page, 'Save and practice lucid')).toBeVisible();
+  expect(await localLibrary(page)).toBeUndefined();
+  await click(page, 'Save and practice lucid');
+  await finishStarter(page, 0);
+  await click(page, 'Finish word');
+  await page.clock.setFixedTime(new Date(date.getTime() + 86400000 + 300000));
+  await page.goto('/#focus');
+  await page.reload();
+  await expect(page.locator('h1')).toHaveText('Word 1 of 1');
+  await expect(page.getByRole('main')).not.toContainText(/lucid/i);
+  await expect(page.getByRole('textbox')).toBeFocused();
+  await expect(page.locator('li[aria-current=step]')).toContainText('Remember it later');
+  expect(new URL(page.url()).hash).toBe('');
+  await page.keyboard.type('lucid');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status')).toContainText('remembered it on another day');
+  await click(page, 'See recap');
+  await expect(page.getByRole('region', { name: 'Focus results' })).toContainText('1 of 1');
+  await expect(page.getByRole('region', { name: 'Focus results' })).toContainText('+10 XP');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('banner')).toContainText('40 XP');
+});

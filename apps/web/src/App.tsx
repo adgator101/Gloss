@@ -63,6 +63,10 @@ type Panel =
   | null;
 const wordKey = (item: SavedWord) => item.word.trim().toLowerCase();
 
+function planFocus(words: SavedWord[], first: SavedWord, now: number): FocusSlot[] {
+  return focusSet(words, first, now).map(({ word, savedAt }) => ({ word, savedAt }));
+}
+
 const pages = [
   { id: 'today', title: 'Today', Icon: Sun },
   { id: 'wordbook', title: 'Wordbook', Icon: BookOpen },
@@ -104,6 +108,13 @@ export default function App() {
         if (!alive) return;
         setLibrary(result);
         const mode = location.hash.slice(1);
+        if (mode === 'focus') {
+          history.replaceState(null, '', location.pathname);
+          const now = Date.now();
+          const first = focusWord(result.savedWords, now);
+          if (first) setFocusSlots(planFocus(result.savedWords, first, now));
+          return;
+        }
         if (embedded && (mode === 'typing' || mode === 'daily')) {
           history.replaceState(null, '', location.pathname);
           if (!result.savedWords.some((item) => !item.deletedAt)) return;
@@ -193,7 +204,7 @@ export default function App() {
   const modal = { onClose: () => open(null), busy, error };
 
   function enterFocus(first: SavedWord) {
-    setFocusSlots(focusSet(words, first, now).map(({ word, savedAt }) => ({ word, savedAt })));
+    setFocusSlots(planFocus(words, first, now));
     setNotice('');
     window.scrollTo(0, 0);
   }
