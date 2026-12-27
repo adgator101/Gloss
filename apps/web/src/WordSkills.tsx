@@ -1,4 +1,4 @@
-import { ArrowRight, Check, RotateCcw, X } from 'lucide-react';
+import { Check, RotateCcw, X } from 'lucide-react';
 import { wordSkills, type WordProgress, type WordSkill, type SkillResult } from '@gloss/core';
 
 const labels = {
@@ -24,28 +24,31 @@ function SkillIcon({ result, index }: { result?: SkillResult; index?: number }) 
 export function WordSteps({ skills, current }: { skills: WordProgress; current?: WordSkill }) {
   return (
     <aside className="word-steps" aria-label="Word progress">
-      <h2>Word progress</h2>
       <ol>
         {wordSkills.map((skill, i) => {
           const active = current === skill;
           const state = skills[skill];
           return (
-            <li key={skill} data-result={state} aria-current={active ? 'step' : undefined}>
+            <li
+              title={active ? labels[skill][2] : description(skill, state)}
+              key={skill}
+              data-result={state}
+              aria-current={active ? 'step' : undefined}
+            >
               <i aria-hidden="true">
                 <SkillIcon result={active ? undefined : state} index={i} />
               </i>
               <div>
-                <strong>{labels[skill][1]}</strong>
+                <strong className="sr-only">{labels[skill][1]}</strong>
                 <span aria-hidden="true">{labels[skill][0]}</span>
-                <small>{active ? labels[skill][2] : description(skill, state)}</small>
+                <small className="sr-only">
+                  {active ? labels[skill][2] : description(skill, state)}
+                </small>
               </div>
             </li>
           );
         })}
       </ol>
-      <a className="link-btn" href="#wordbook">
-        All words <ArrowRight />
-      </a>
     </aside>
   );
 }

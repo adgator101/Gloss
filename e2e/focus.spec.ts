@@ -16,6 +16,9 @@ test('a saved word progresses from a reading to independent recall on a later da
   await focus.getByRole('button', { name: 'Clear and easy to understand.' }).click();
   await expect(result).toContainText('You found the meaning.');
   await expect(result).toContainText('Your streak has started');
+  await expect(page.getByRole('region', { name: 'Your level' })).toContainText(
+    '9 correct answers to level 2',
+  );
   await click(page, 'Try from memory');
   await expect(focus).not.toContainText(/lucid/i);
   await expect(recall).toBeFocused();
@@ -45,6 +48,7 @@ test('a saved word progresses from a reading to independent recall on a later da
   await click(page, 'Yes, finish');
   await fits(page);
   await expect(focus).toContainText('Self-checked');
+  await expect(focus).toContainText('3 of 3 correct · +30 XP');
   await expect(focus.locator('li[data-result=first]')).toHaveCount(3);
   const data = await localLibrary(page);
   expect(JSON.stringify(data)).not.toContain('explanation of');
@@ -83,6 +87,13 @@ test('a saved word progresses from a reading to independent recall on a later da
   const later = page.locator('.progress-group').filter({ hasText: 'Remembered on another day' });
   await expect(page.locator('.skill-summary')).toContainText('From your last 2 sessions.');
   await expect(later).toContainText('1 of 5');
+  await expect(page.locator('.review-plan')).toContainText('You recalled 1 word');
+  await expect(page.locator('.review-plan time')).toHaveAttribute(
+    'datetime',
+    new Date(
+      (await localLibrary(page))!.savedWords.find((w) => w.word === 'lucid')!.srs!.dueAt,
+    ).toISOString(),
+  );
   await later.getByRole('button', { name: 'lucid' }).click();
   await expect(focus).toBeVisible();
   await expect(focus.locator('li[data-result=first]')).toHaveCount(4);
@@ -148,6 +159,16 @@ test('the first visit can save just the featured word and edit its source', asyn
   await page.setViewportSize({ width: 320, height: 740 });
   await openStudio(page);
   const first = page.getByRole('region', { name: 'First word' });
+  const level = page.getByRole('region', { name: 'Your level' });
+  await expect(level).toContainText('10 correct answers to level 2');
+  const extra = page.getByText('More practice', { exact: true });
+  const typing = page.getByRole('button', { name: /^Typing recall/ });
+  await expect(typing).toBeHidden();
+  await extra.click();
+  await expect(typing).toBeVisible();
+  await fits(page);
+  await extra.click();
+  await first.scrollIntoViewIfNeeded();
   await expect(first.getByRole('button', { name: 'Save and practice lucid' })).toBeInViewport();
   await expect(first.getByRole('button', { name: 'Start daily session' })).toBeInViewport();
   expect(await localLibrary(page)).toBeUndefined();

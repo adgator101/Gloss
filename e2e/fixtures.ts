@@ -43,7 +43,13 @@ export const button = (page: Page, name: string) =>
   ['Flashcards', 'Typing recall', 'Sentence builder'].includes(name)
     ? page.getByRole('button', { name: new RegExp('^' + name + '( |$)') })
     : page.getByRole('button', { name, exact: true });
-export const click = async (page: Page, name: string) => button(page, name).click();
+export async function click(page: Page, name: string) {
+  if (['Flashcards', 'Typing recall', 'Sentence builder', 'Add all five'].includes(name)) {
+    const more = page.locator('.lesson-tools details:not([open]) summary');
+    if (await more.count()) await more.click();
+  }
+  await button(page, name).click();
+}
 export const field = (page: Page, name: string) => page.locator(`[name="${name}"]`);
 
 export async function navigate(page: Page, name: 'Today' | 'Wordbook' | 'Progress') {

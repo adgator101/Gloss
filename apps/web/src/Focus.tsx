@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -135,7 +135,7 @@ function Headword({ item }: { item: SavedWord }) {
   );
 }
 
-function Reading({ item, edit }: { item: SavedWord; edit?: () => void }) {
+function Reading({ item, edit }: { item: SavedWord; edit: () => void }) {
   const line = item.contextSentence || item.example;
   const label = item.contextSentence
     ? item.sourceTitle || 'Saved sentence'
@@ -146,12 +146,10 @@ function Reading({ item, edit }: { item: SavedWord; edit?: () => void }) {
     <>
       <div className="word-origin">
         <BookOpen />
-        <span>{edit ? label : 'Starter word'}</span>
-        {edit && (
-          <button type="button" className="edit-active" onClick={edit}>
-            <PencilLine /> Edit word
-          </button>
-        )}
+        <span>{label}</span>
+        <button type="button" className="edit-active" onClick={edit}>
+          <PencilLine /> Edit word
+        </button>
       </div>
       <Headword item={item} />
       {line && <Sentence word={item.word} text={line} />}
@@ -202,6 +200,7 @@ function Feedback({
   correct,
   later,
   achievement,
+  children,
   typed,
 }: {
   item: SavedWord;
@@ -209,6 +208,7 @@ function Feedback({
   correct: boolean;
   later: boolean;
   achievement: string;
+  children: ReactNode;
   typed?: string;
 }) {
   const line = drill.prompt.includes('_____')
@@ -217,33 +217,38 @@ function Feedback({
       ? drill.answer
       : item.contextSentence || item.example;
   return (
-    <>
-      <div className="word-origin">
-        <BookOpen /> {drill.retry ? 'Retry' : 'Word practice'}
-      </div>
-      <Headword item={item} />
-      {line && <Sentence word={item.word} text={line} />}
-      <div role="status" className={'focus-response' + (correct ? '' : ' missed')}>
-        {correct ? <Check /> : <RotateCcw />}
-        <div>
-          <h3>
-            {correct
-              ? drill.retry
-                ? 'You got it on the retry.'
-                : later
-                  ? 'You remembered it on another day.'
-                  : outcome[drill.kind]
-              : drill.retry
-                ? 'Keep practicing this one.'
-                : 'You’ll try this one again.'}
-            {correct && <span>+{XP_PER_CORRECT} XP</span>}
-          </h3>
-          {typed && <SpellingFeedback typed={typed} expected={item.word} />}
-          <p>{drill.tip ?? item.definition}</p>
-          {achievement && <p className="focus-milestone">{achievement}</p>}
+    <div className="lesson-split">
+      <div className="lesson-prompt">
+        <div className="word-origin">
+          <BookOpen /> {drill.retry ? 'Retry' : 'Word practice'}
         </div>
+        <Headword item={item} />
+        {line && <Sentence word={item.word} text={line} />}
       </div>
-    </>
+      <div className="focus-question">
+        <div role="status" className={'focus-response' + (correct ? '' : ' missed')}>
+          {correct ? <Check /> : <RotateCcw />}
+          <div>
+            <h3>
+              {correct
+                ? drill.retry
+                  ? 'You got it on the retry.'
+                  : later
+                    ? 'You remembered it on another day.'
+                    : outcome[drill.kind]
+                : drill.retry
+                  ? 'Keep practicing this one.'
+                  : 'You’ll try this one again.'}
+              {correct && <span>+{XP_PER_CORRECT} XP</span>}
+            </h3>
+            {typed && <SpellingFeedback typed={typed} expected={item.word} />}
+            <p>{drill.tip ?? item.definition}</p>
+            {achievement && <p className="focus-milestone">{achievement}</p>}
+          </div>
+        </div>
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -276,33 +281,36 @@ function Exercise({
   const ready = building ? picked.length === drill.choices.length : !!value.trim();
   return (
     <form
+      className="lesson-split"
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) submit(building ? picked.map((i) => drill.choices[i]).join(' ') : value);
       }}
     >
-      {meaning ? (
-        <Reading item={item} edit={edit} />
-      ) : recall ? (
-        <Recall drill={drill} review={review} />
-      ) : (
-        <>
-          <div className="word-origin">
-            <BookOpen />
-            {drill.retry
-              ? 'Try again'
-              : drill.source === 'reading'
-                ? 'Saved sentence'
-                : 'In context'}
-          </div>
-          {drill.kind === 'form' ? (
-            <h2 className="focus-title">Which form fits?</h2>
-          ) : (
-            <Headword item={item} />
-          )}
-          {!building && <p className="focus-prompt">{drill.prompt}</p>}
-        </>
-      )}
+      <div className="lesson-prompt">
+        {meaning ? (
+          <Reading item={item} edit={edit} />
+        ) : recall ? (
+          <Recall drill={drill} review={review} />
+        ) : (
+          <>
+            <div className="word-origin">
+              <BookOpen />
+              {drill.retry
+                ? 'Try again'
+                : drill.source === 'reading'
+                  ? 'Saved sentence'
+                  : 'In context'}
+            </div>
+            {drill.kind === 'form' ? (
+              <h2 className="focus-title">Which form fits?</h2>
+            ) : (
+              <Headword item={item} />
+            )}
+            {!building && <p className="focus-prompt">{drill.prompt}</p>}
+          </>
+        )}
+      </div>
       <div className="focus-question">
         {recall ? (
           <label>
@@ -379,72 +387,77 @@ function Writing({
   const reference = item.contextSentence || item.example || answer;
   const field = useRef<HTMLTextAreaElement>(null);
   return (
-    <>
-      <div className="word-origin">
-        <PencilLine />
-        Your turn
-      </div>
-      <h2 className="focus-title">Make it yours.</h2>
-      {compare ? (
-        <div className="sentence-check">
-          <h3>You wrote</h3>
-          <Sentence text={text} word={item.word} />
-          <h3>{reference ? 'Compare with' : 'Check the meaning'}</h3>
-          {reference ? <Sentence word={item.word} text={reference} /> : <p>{item.definition}</p>}
-          <p>Does “{item.word}” have the meaning you intended?</p>
-          <div className="focus-actions">
-            <button className="btn primary" onClick={() => onFinish(text.trim())}>
-              Yes, finish <Check />
-            </button>
-            <button className="link-btn" onClick={() => setCompare(false)}>
-              Revise
-            </button>
-          </div>
+    <div className="lesson-split">
+      <div className="lesson-prompt">
+        <div className="word-origin">
+          <PencilLine />
+          Your turn
         </div>
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const problem = !buildContextCloze(item.word, text)
-              ? 'Include “' + item.word + '” in your sentence.'
-              : text.trim().split(/\s+/u).length <= item.word.trim().split(/\s+/u).length
-                ? 'Add a few words to finish your thought.'
-                : '';
-            setError(problem);
-            if (problem) {
-              field.current?.focus();
-              return;
-            }
-            setCompare(true);
-          }}
-        >
-          <label>
-            Write a sentence about your life using <b>{item.word}</b>.
-            <textarea
-              ref={field}
-              spellCheck={false}
-              rows={3}
-              value={text}
-              maxLength={500}
-              required
-              onChange={(e) => setText(e.target.value)}
-            />
-          </label>
-          {error && <p role="alert">{error}</p>}
-          <div className="focus-actions">
-            <button className="btn primary">
-              Compare <ArrowRight />
-            </button>
-            <button type="button" className="link-btn" onClick={() => onFinish()}>
-              Finish without writing
-            </button>
+        <h2 className="focus-title">Make it yours.</h2>
+        <Headword item={item} />
+      </div>
+      <div className="focus-question">
+        {compare ? (
+          <div className="sentence-check">
+            <h3>You wrote</h3>
+            <Sentence text={text} word={item.word} />
+            <h3>{reference ? 'Compare with' : 'Check the meaning'}</h3>
+            {reference ? <Sentence word={item.word} text={reference} /> : <p>{item.definition}</p>}
+            <p>Does “{item.word}” have the meaning you intended?</p>
+            <div className="focus-actions">
+              <button className="btn primary" onClick={() => onFinish(text.trim())}>
+                Yes, finish <Check />
+              </button>
+              <button className="link-btn" onClick={() => setCompare(false)}>
+                Revise
+              </button>
+            </div>
           </div>
-        </form>
-      )}
-      <p className="writing-privacy">
-        Self-check only. Your draft isn’t graded or saved automatically.
-      </p>
-    </>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const problem = !buildContextCloze(item.word, text)
+                ? 'Include “' + item.word + '” in your sentence.'
+                : text.trim().split(/\s+/u).length <= item.word.trim().split(/\s+/u).length
+                  ? 'Add a few words to finish your thought.'
+                  : '';
+              setError(problem);
+              if (problem) {
+                field.current?.focus();
+                return;
+              }
+              setCompare(true);
+            }}
+          >
+            <label>
+              Write a sentence about your life using <b>{item.word}</b>.
+              <textarea
+                ref={field}
+                spellCheck={false}
+                rows={3}
+                value={text}
+                maxLength={500}
+                required
+                onChange={(e) => setText(e.target.value)}
+              />
+            </label>
+            {error && <p role="alert">{error}</p>}
+            <div className="focus-actions">
+              <button className="btn primary">
+                Compare <ArrowRight />
+              </button>
+              <button type="button" className="link-btn" onClick={() => onFinish()}>
+                Finish without writing
+              </button>
+            </div>
+          </form>
+        )}
+        <p className="writing-privacy">
+          Self-check only. Your draft isn’t graded or saved automatically.
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -507,6 +520,7 @@ function FocusRound({
     if (index) el.scrollIntoView({ block: 'nearest' });
   }, [index, stage, focused]);
 
+  const correctCount = session.attempts.filter((a) => a.correct).length;
   async function submit(value: string) {
     if (saving.current || busy || stage !== 'exercise') return;
     saving.current = true;
@@ -565,15 +579,14 @@ function FocusRound({
             review={due}
           />
         ) : typeof stage === 'object' ? (
-          <>
-            <Feedback
-              item={word}
-              drill={previous}
-              correct={session.attempts[index - 1].correct}
-              later={!!later && index === 1 && skills.later === 'first'}
-              achievement={milestone(stage.before, progress)}
-              typed={stage.typed}
-            />
+          <Feedback
+            item={word}
+            drill={previous}
+            correct={session.attempts[index - 1].correct}
+            later={!!later && index === 1 && skills.later === 'first'}
+            achievement={milestone(stage.before, progress)}
+            typed={stage.typed}
+          >
             <div className="focus-actions">
               {next ? (
                 <button className="btn primary" onClick={() => setStage('exercise')}>
@@ -597,7 +610,7 @@ function FocusRound({
                 </>
               )}
             </div>
-          </>
+          </Feedback>
         ) : stage === 'write' ? (
           <Writing
             item={word}
@@ -608,63 +621,70 @@ function FocusRound({
             }}
           />
         ) : (
-          <>
-            <div className="word-origin">
-              <Check />
-              Practice complete
-            </div>
-            <Headword item={word} />
-            {line ? (
-              <div className="sentence-check">
-                {(word.contextSentence || word.example) && (
-                  <>
-                    <h3>{word.contextSentence ? 'Saved sentence' : 'Example'}</h3>
-                    <Sentence text={(word.contextSentence || word.example)!} word={word.word} />
-                  </>
-                )}
-                <h3>You wrote · Self-checked</h3>
-                <Sentence text={line} word={word.word} />
+          <div className="lesson-split">
+            <div className="lesson-prompt">
+              <div className="word-origin">
+                <Check />
+                Practice complete
               </div>
-            ) : (
+              <Headword item={word} />
               <p className="focus-prompt">{word.definition}</p>
-            )}
-            {!word.contextSentence && (line || !word.example) && (
-              <button
-                className="link-btn practice-sentence"
-                onClick={() => addSentence(word, line, focus ? session : undefined)}
-              >
-                <PencilLine />
-                {line ? 'Practice my sentence' : 'Add a practice sentence'}
-              </button>
-            )}
-            {word.srs && (
-              <p className="focus-schedule">
-                {due
-                  ? 'Ready for review'
-                  : 'Next review · ' +
-                    new Date(word.srs.dueAt).toLocaleString(undefined, {
-                      weekday: 'short',
-                      month: 'short',
-                      day: 'numeric',
-                      hour: 'numeric',
-                      minute: '2-digit',
-                    })}
-              </p>
-            )}
-            <div className="focus-actions">
-              {advance}
-              {another && (
-                <button className="btn primary" onClick={() => onPick(another)}>
-                  Next word <ArrowRight />
+            </div>
+            <div className="focus-question">
+              {line && (
+                <div className="sentence-check">
+                  {(word.contextSentence || word.example) && (
+                    <>
+                      <h3>{word.contextSentence ? 'Saved sentence' : 'Example'}</h3>
+                      <Sentence text={(word.contextSentence || word.example)!} word={word.word} />
+                    </>
+                  )}
+                  <h3>You wrote · Self-checked</h3>
+                  <Sentence text={line} word={word.word} />
+                </div>
+              )}
+              {!word.contextSentence && (line || !word.example) && (
+                <button
+                  className="link-btn practice-sentence"
+                  onClick={() => addSentence(word, line, focus ? session : undefined)}
+                >
+                  <PencilLine />
+                  {line ? 'Practice my sentence' : 'Add a practice sentence'}
                 </button>
               )}
-              {!focus && (
-                <a href="#progress" className={another ? 'link-btn' : 'btn primary'}>
-                  See progress <ArrowRight />
-                </a>
+              <p className="word-earned">
+                <Check /> {correctCount} of {session.attempts.length} correct · +
+                {correctCount * XP_PER_CORRECT} XP
+              </p>
+              {word.srs && (
+                <p className="focus-schedule">
+                  {due
+                    ? 'Ready for review'
+                    : 'Next review · ' +
+                      new Date(word.srs.dueAt).toLocaleString(undefined, {
+                        weekday: 'short',
+                        month: 'short',
+                        day: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })}
+                </p>
               )}
+              <div className="focus-actions">
+                {advance}
+                {another && (
+                  <button className="btn primary" onClick={() => onPick(another)}>
+                    Next word <ArrowRight />
+                  </button>
+                )}
+                {!focus && (
+                  <a href="#progress" className={another ? 'link-btn' : 'btn primary'}>
+                    See progress <ArrowRight />
+                  </a>
+                )}
+              </div>
             </div>
-          </>
+          </div>
         )}
         {error && <p role="alert">{error}</p>}
       </article>
@@ -697,7 +717,8 @@ function CaughtUp({ words, now, onPick, word }: FocusProps & { word: SavedWord }
                   day: 'numeric',
                 })}{' '}
             at {date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
-          </time>
+          </time>{' '}
+          · <strong>{word.word}</strong>
         </p>
         <div className="focus-actions">
           <a className="btn primary" href="#progress">
@@ -732,17 +753,23 @@ function CaughtUp({ words, now, onPick, word }: FocusProps & { word: SavedWord }
 }
 
 export function TodayFocus(props: FocusProps) {
-  const { word, activity, busy, startDaily, progress } = props;
+  const { word, activity, busy, startDaily } = props;
   if (!word)
     return (
       <section className="word-focus new-collection" aria-label="First word">
         <article>
-          <Reading item={samples[0]} />
-          <p className="focus-clue">{samples[0].definition}</p>
+          <div className="word-origin">
+            <BookOpen /> Your first word
+          </div>
+          <Headword item={samples[0]} />
+          <p className="starter-meaning">{samples[0].definition}</p>
+          <Sentence word={samples[0].word} text={samples[0].example!} />
           <div className="focus-actions starter-actions">
             <button className="btn primary" disabled={busy} onClick={props.saveStarter}>
               Save and practice {samples[0].word} <ArrowRight />
             </button>
+          </div>
+          <div className="starter-help">
             <button
               className="link-btn"
               disabled={busy}
@@ -751,10 +778,9 @@ export function TodayFocus(props: FocusProps) {
             >
               <Play /> Start daily session
             </button>
+            <span>with five starter words</span>
           </div>
-          <p className="starter-help">A daily session adds five starter words.</p>
         </article>
-        <WordSteps current="meaning" skills={{}} />
       </section>
     );
 
@@ -769,24 +795,6 @@ export function TodayFocus(props: FocusProps) {
         <FocusRound {...props} word={word} skills={skills} />
       ) : (
         <p role="status">Opening practice history…</p>
-      )}
-      {!props.focus && (
-        <section className="daily-link" aria-label="Daily session">
-          <div>
-            <strong>Daily session</strong>
-            <p>
-              8 mixed exercises ·{' '}
-              {progress.remaining
-                ? progress.remaining +
-                  (progress.remaining === 1 ? ' review' : ' reviews') +
-                  ' to reach your goal'
-                : 'Daily goal reached'}
-            </p>
-          </div>
-          <button className="btn primary" disabled={busy || !!activity.error} onClick={startDaily}>
-            <Play /> {progress.remaining ? 'Start daily session' : 'Practice again'}
-          </button>
-        </section>
       )}
     </>
   );

@@ -10,7 +10,7 @@ import {
   Plus,
   Sun,
 } from 'lucide-react';
-import { Today, ProgressPage, RecentWords } from './Dashboard.tsx';
+import { Today, ProgressPage, StarterWords } from './Dashboard.tsx';
 import { Wordbook } from './Wordbook.tsx';
 import { WordHistory } from './WordHistory.tsx';
 import { Fire, Bolt } from './Artwork.tsx';
@@ -375,7 +375,7 @@ export default function App() {
         <div className="wrap">
           <a href="#today" className="brand" title="Gloss Studio home">
             <img src="./favicon.svg" alt="" width="38" height="38" />
-            Gloss <span>Studio</span>
+            Gloss
           </a>
           <nav aria-label="Studio">
             {pages.map(({ id, title, Icon }) => (
@@ -460,7 +460,7 @@ export default function App() {
                 </button>
               )}
               <button
-                className="btn primary"
+                className={page.id === 'wordbook' ? 'btn primary' : 'btn'}
                 disabled={busy}
                 onClick={() => open({ editor: undefined })}
               >
@@ -522,6 +522,7 @@ export default function App() {
               <Today
                 {...dashboard}
                 target={caughtUp ? undefined : target}
+                unavailable={!!activity.error}
                 addSentence={() => open({ sentence: words })}
                 review={review}
                 edit={edit}
@@ -558,7 +559,7 @@ export default function App() {
                 </p>
               </div>
             </div>
-            <RecentWords words={words} edit={edit} addSamples={addSamples} busy={busy} now={now} />
+            <StarterWords addSamples={addSamples} busy={busy} />
           </>
         ) : (
           <Wordbook

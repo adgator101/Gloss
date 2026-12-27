@@ -8,7 +8,10 @@ import {
   ChevronDown,
   ChevronRight,
   CircleCheck,
+  CalendarClock,
   History,
+  Layers3,
+  Play,
   LockKeyhole,
   Pencil,
   Plus,
@@ -18,7 +21,6 @@ import {
 import {
   canBuildSentence,
   computeWordStats,
-  getWordSRS,
   learningProgress,
   practiceKey,
   studyDay,
@@ -63,93 +65,94 @@ function GoalAndStreak({
   const extra = active ? goalReviewWords(words, remaining) : [];
   const reviewsLeft = `${remaining} more ${remaining === 1 ? 'review' : 'reviews'}`;
   return (
-    <section className="panel daily-stats" aria-label="Daily progress">
-      <div className="section-heading">
-        <h2>Daily goal</h2>
-        <button
-          className="edit-goal"
-          aria-label="Edit daily goal"
-          title="Edit daily goal"
-          onClick={editGoal}
-        >
-          <Pencil size={16} />
-        </button>
-      </div>
-      <div className={'goal-details' + (done ? ' reached' : '')}>
-        <div
-          className="goal-ring"
-          role="progressbar"
-          aria-label="Daily review goal"
-          aria-valuenow={Math.min(todayReviewed, stats.dailyGoal)}
-          aria-valuemax={stats.dailyGoal}
-        >
-          <svg viewBox="0 0 96 96" className="ring-track" aria-hidden="true">
-            <circle cx="48" cy="48" r="42" />
-            <circle
-              cx="48"
-              cy="48"
-              r="42"
-              pathLength="100"
-              strokeDasharray={`${percent} 100`}
-              strokeLinecap={percent ? 'round' : 'butt'}
-            />
-          </svg>
-          {done ? <CircleCheck /> : <TargetArt />}
+    <section className="daily-stats" aria-label="Daily progress">
+      <div className="daily-goal">
+        <div className="section-heading">
+          <h2>Daily goal</h2>
+          <button
+            className="edit-goal"
+            aria-label="Edit daily goal"
+            title="Edit daily goal"
+            onClick={editGoal}
+          >
+            <Pencil size={16} />
+          </button>
         </div>
-        <div>
-          <strong>
-            {todayReviewed.toLocaleString()} <span>/ {stats.dailyGoal.toLocaleString()}</span>
-          </strong>
-          <p>{done ? 'Daily goal reached!' : 'Reviews today'}</p>
+        <div className={'goal-details' + (done ? ' reached' : '')}>
+          <div
+            className="goal-ring"
+            role="progressbar"
+            aria-label="Daily review goal"
+            aria-valuenow={Math.min(todayReviewed, stats.dailyGoal)}
+            aria-valuemax={stats.dailyGoal}
+          >
+            <svg viewBox="0 0 96 96" className="ring-track" aria-hidden="true">
+              <circle cx="48" cy="48" r="42" />
+              <circle
+                cx="48"
+                cy="48"
+                r="42"
+                pathLength="100"
+                strokeDasharray={`${percent} 100`}
+                strokeLinecap={percent ? 'round' : 'butt'}
+              />
+            </svg>
+            {done ? <CircleCheck /> : <TargetArt />}
+          </div>
+          <div>
+            <strong>
+              {todayReviewed.toLocaleString()} <span>/ {stats.dailyGoal.toLocaleString()}</span>
+            </strong>
+            <p>{done ? 'Daily goal reached!' : 'Reviews today'}</p>
+          </div>
         </div>
-      </div>
-      <div className="streak-line">
-        <h2>
-          <Fire /> {streak}-day streak
-        </h2>
-        <span title="Your longest streak">
-          <Trophy size={15} /> Best {stats.longestStreakDays}
-        </span>
-      </div>
-      <div className="week" aria-label="This week">
-        {week.map(({ day, active, today }, index) => {
-          const label = new Date(day + 'T12:00:00').toLocaleDateString(undefined, {
-            weekday: 'long',
-            month: 'short',
-            day: 'numeric',
-          });
-          const status = `${label}, ${active ? 'active' : 'no activity'}`;
-          return (
-            <div
-              key={day}
-              className={active ? 'active' : ''}
-              aria-current={today ? 'date' : undefined}
-              title={status}
-              aria-label={status}
-            >
-              <span>{'MTWTFSS'[index]}</span>
-              <i>{active ? <Fire /> : today ? <b /> : null}</i>
-            </div>
-          );
-        })}
-      </div>
-      <p className="streak-hint">
-        {extra.length ? (
+        {extra.length > 0 ? (
           <button className="link-btn" disabled={busy} onClick={() => start('typing', extra)}>
             Finish your goal · {remaining} {remaining === 1 ? 'review' : 'reviews'} <ArrowRight />
           </button>
-        ) : active ? (
-          done ? (
-            'Come back tomorrow to keep it going.'
-          ) : (
-            `${reviewsLeft} to reach your goal.`
-          )
-        ) : streak ? (
-          'Review or look up a word to keep it going.'
         ) : (
-          'Review or look up a word to start a streak.'
+          <p>{done ? 'New goal tomorrow.' : reviewsLeft + ' to go.'}</p>
         )}
-      </p>
+      </div>
+      <div className="streak">
+        <div className="streak-line">
+          <h2>
+            <Fire /> {streak}-day streak
+          </h2>
+          <span title="Your longest streak">
+            <Trophy size={15} /> Best {stats.longestStreakDays}
+          </span>
+        </div>
+        <div className="week" aria-label="This week">
+          {week.map(({ day, active, today }, index) => {
+            const label = new Date(day + 'T12:00:00').toLocaleDateString(undefined, {
+              weekday: 'long',
+              month: 'short',
+              day: 'numeric',
+            });
+            const status = `${label}, ${active ? 'active' : 'no activity'}`;
+            return (
+              <div
+                key={day}
+                className={active ? 'active' : ''}
+                aria-current={today ? 'date' : undefined}
+                title={status}
+                aria-label={status}
+              >
+                <span>{'MTWTFSS'[index]}</span>
+                <i>{active ? <Fire /> : today ? <b /> : null}</i>
+              </div>
+            );
+          })}
+        </div>
+        <p className="streak-hint">
+          {active
+            ? 'Come back tomorrow for day ' + (streak + 1) + '.'
+            : streak
+              ? 'Practice today to keep it going.'
+              : 'One review starts your streak.'}
+        </p>
+      </div>
     </section>
   );
 }
@@ -157,13 +160,13 @@ function GoalAndStreak({
 function Level({ progress, detail = false }: { progress: Progress; detail?: boolean }) {
   const { level, xpInLevel, xpToNext } = progress;
   return (
-    <section className="panel level-box" aria-label="Your level">
-      <div className="level-line">
+    <section className="level-box" aria-label="Your level">
+      <div className="level-line" key={level}>
         <Medal />
         <div>
           <h2>Level {level}</h2>
           <p>
-            <Bolt /> {progress.xp.toLocaleString()} XP earned
+            <Bolt /> {xpInLevel} / {XP_PER_LEVEL} XP
           </p>
         </div>
         {!detail && (
@@ -174,14 +177,12 @@ function Level({ progress, detail = false }: { progress: Progress; detail?: bool
       </div>
       <progress value={xpInLevel} max={XP_PER_LEVEL} aria-label={`Level ${level} experience`} />
       <p>
-        <strong>{xpToNext} XP</strong> to level {level + 1}
+        <strong>
+          {Math.ceil(xpToNext / XP_PER_CORRECT)}{' '}
+          {xpToNext > XP_PER_CORRECT ? 'correct answers' : 'correct answer'}
+        </strong>{' '}
+        to level&nbsp;{level + 1}
       </p>
-      {detail && (
-        <p className="level-rule">
-          Earn {XP_PER_CORRECT} XP for every correct answer, including a successful retry. A
-          flashcard earns XP when you rate it Hard, Good or Easy.
-        </p>
-      )}
     </section>
   );
 }
@@ -190,10 +191,9 @@ function ModeCards({
   words,
   busy,
   start,
-  showHistory,
   review,
   addSentence,
-}: Pick<DashboardProps, 'words' | 'busy' | 'start' | 'showHistory'> & {
+}: Pick<DashboardProps, 'words' | 'busy' | 'start'> & {
   review: () => void;
   addSentence: () => void;
 }) {
@@ -217,12 +217,7 @@ function ModeCards({
   ];
   return (
     <section className="modes">
-      <div className="section-heading">
-        <h2>Practice modes</h2>
-        <button className="link-btn" onClick={showHistory} disabled={busy}>
-          <History /> History
-        </button>
-      </div>
+      <h2>Practice modes</h2>
       {!words.length && (
         <p className="starter-hint">Choosing a mode adds five starter words to your wordbook.</p>
       )}
@@ -252,79 +247,32 @@ function ModeCards({
   );
 }
 
-export function RecentWords({
-  words,
-  target,
-  edit,
-  addSamples,
-  busy,
-  now,
-}: {
-  words: SavedWord[];
-  target?: SavedWord;
-  edit: (word: SavedWord) => void;
-  addSamples: () => void;
-  busy: boolean;
-  now: number;
-}) {
-  const empty = !words.length;
-  const recent = empty
-    ? samples
-    : words
-        .filter((item) => item !== target)
-        .sort((a, b) => b.savedAt - a.savedAt)
-        .slice(0, 5);
+export function StarterWords({ addSamples, busy }: { addSamples: () => void; busy: boolean }) {
   return (
     <section className="recents">
       <div className="section-heading">
-        <h2>{empty ? 'Starter words' : 'Recent words'}</h2>
-        {empty ? (
-          <button className="link-btn" onClick={addSamples} disabled={busy}>
-            <Plus /> Add all five
-          </button>
-        ) : (
-          <a className="link-btn" href="#wordbook">
-            View all <ArrowRight />
-          </a>
-        )}
+        <h2>Starter words</h2>
+        <button className="link-btn" onClick={addSamples} disabled={busy}>
+          <Plus /> Add all five
+        </button>
       </div>
       <div className="panel short-list">
-        {target && !recent.length && (
-          <button className="link-btn edit-focused" disabled={busy} onClick={() => edit(target)}>
-            Edit the current word <Pencil />
-          </button>
-        )}
-        {recent.map((word) => {
-          const status = getWordSRS(word, now).status;
-          const contents = (
-            <>
-              <span className="letter" aria-hidden="true">
-                {Array.from(word.word)[0]}
-              </span>
-              <div>
-                <strong>{word.word}</strong>
-                <small>{word.partOfSpeech}</small>
-              </div>
-              <p>{word.definition}</p>
-            </>
-          );
-          return empty ? (
-            <div className="short-row" key={word.word}>
-              {contents}
+        {samples.map((word) => (
+          <div className="short-row" key={word.word}>
+            <span className="letter" aria-hidden="true">
+              {word.word[0]}
+            </span>
+            <div>
+              <strong>{word.word}</strong>
+              <small>{word.partOfSpeech}</small>
             </div>
-          ) : (
-            <button className="short-row" key={word.word} onClick={() => edit(word)}>
-              {contents}
-              <span className={'status ' + status}>{status}</span>
-              <ChevronRight size={16} />
-            </button>
-          );
-        })}
+            <p>{word.definition}</p>
+          </div>
+        ))}
       </div>
     </section>
   );
 }
-
 const dailyWords = [
   [
     'serene',
@@ -436,6 +384,7 @@ function DailyWord({
 export function Today(
   props: DashboardProps & {
     target?: SavedWord;
+    unavailable: boolean;
     review: () => void;
     addSentence: () => void;
     edit: (item: SavedWord) => void;
@@ -446,14 +395,87 @@ export function Today(
 ) {
   return (
     <div className="today-layout">
-      <ModeCards {...props} />
-      <RecentWords {...props} />
-      <aside>
-        <GoalAndStreak {...props} />
+      <div className="habit">
         <Level progress={props.progress} />
-        <DailyWord {...props} />
-      </aside>
+        <GoalAndStreak {...props} />
+      </div>
+      <div className="lesson-tools">
+        <details key={props.words.length ? 'saved' : 'empty'}>
+          <summary>
+            <Layers3 /> More practice <ChevronDown />
+          </summary>
+          <div className="more-practice">
+            <ModeCards {...props} />
+            {!props.words.length && <StarterWords {...props} />}
+            <DailyWord {...props} />
+          </div>
+        </details>
+        <div className="shortcuts">
+          {props.words.length > 0 && (
+            <>
+              <button
+                className="link-btn"
+                disabled={props.busy || props.unavailable}
+                onClick={() => props.start('daily')}
+              >
+                <Play /> {props.progress.remaining ? 'Start daily session' : 'Practice again'}
+              </button>
+              <a className="link-btn recent-link" href="#wordbook">
+                <BookMarked /> Recent words
+              </a>
+            </>
+          )}
+          <button className="link-btn" onClick={props.showHistory} disabled={props.busy}>
+            <History /> History
+          </button>
+        </div>
+      </div>
     </div>
+  );
+}
+
+function ReviewPlan({
+  words,
+  now,
+  remembered,
+}: {
+  words: SavedWord[];
+  now: number;
+  remembered: number;
+}) {
+  const dates = words.flatMap(({ srs }) => (srs && srs.status !== 'new' ? [srs.dueAt] : []));
+  if (!dates.length) return null;
+  const due = dates.filter((time) => time <= now).length;
+  const next = new Date(dates.reduce((a, b) => Math.min(a, b)));
+  return (
+    <section className="review-plan">
+      <h2>
+        <CalendarClock aria-hidden="true" /> Next review
+      </h2>
+      {due ? (
+        <a href="#today" className="link-btn">
+          {due} {due === 1 ? 'word is' : 'words are'} ready <ArrowRight />
+        </a>
+      ) : (
+        <time dateTime={next.toISOString()}>
+          {next.toLocaleString(undefined, {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+          })}
+        </time>
+      )}
+      <p>
+        {remembered
+          ? 'You recalled ' +
+            remembered +
+            (remembered === 1 ? ' word' : ' words') +
+            ' on the first try on a later day.'
+          : 'Come back on another day to see what you remember without hints.'}
+      </p>
+    </section>
   );
 }
 
@@ -656,6 +678,10 @@ export function ProgressPage(
   );
   return (
     <div className="progress-layout">
+      <div className="habit">
+        <Level progress={progress} detail />
+        <GoalAndStreak {...props} />
+      </div>
       <div className="progress-main">
         <section className="skill-summary">
           <RecentPractice
@@ -720,7 +746,6 @@ export function ProgressPage(
               );
             })}
         </section>
-        <Level progress={progress} detail />
         <dl className="panel totals">
           {totals.map(([label, amount]) => (
             <div key={label}>
@@ -756,9 +781,21 @@ export function ProgressPage(
           </div>
         </section>
         {weak.length === 0 && revisitList}
+        <details className="level-rule">
+          <summary>How do I earn XP?</summary>
+          <p>
+            Each correct answer earns {XP_PER_CORRECT} XP, including a successful retry. Flashcards
+            earn XP when you rate them Hard, Good or Easy. Every {XP_PER_LEVEL} XP unlocks another
+            level.
+          </p>
+        </details>
       </div>
       <aside>
-        <GoalAndStreak {...props} />
+        <ReviewPlan
+          words={words}
+          now={props.now}
+          remembered={groups.find((group) => group.key === 'later')!.group.length}
+        />
         <WeeklyReviews progress={progress} />
         <WordMix overview={overview} />
       </aside>
