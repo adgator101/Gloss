@@ -55,6 +55,10 @@ test(
       await expect(studio.locator('.word-focus mark')).toHaveText('crescent');
       const launcher = popup.getByRole('region', { name: 'Practice in Studio' });
       await expect(launcher.getByRole('heading')).toHaveText('crescent');
+      await expect(launcher.getByRole('button')).toHaveCount(1);
+      await expect(popup.getByText('Highlight a word on any page')).toBeHidden();
+      await popup.getByText('Save words as you read').click();
+      await expect(popup.getByText('Highlight a word on any page')).toBeVisible();
       const launched = context.waitForEvent('page');
       await launcher.getByRole('button', { name: 'Practice word' }).click();
       const focused = await launched;
@@ -108,6 +112,8 @@ test(
       await popup.bringToFront();
       await popup.getByRole('tab', { name: 'Lookup', exact: true }).click();
       await expect(launcher.getByRole('heading')).toHaveText('No reviews due');
+      await expect(launcher).toContainText('Next review');
+      await expect(launcher.getByRole('progressbar')).toHaveAttribute('value', '1');
       await expect(launcher).not.toContainText('crescent');
       const extra = context.waitForEvent('page');
       await launcher.getByRole('button', { name: 'Practice early' }).click();

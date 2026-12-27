@@ -126,8 +126,38 @@ select:focus-visible,
 .gloss-lesson {
   border-radius: 15px;
   padding: 16px 18px;
-  color: #fffbed;
-  background: #123c33;
+  color: #fff;
+  background: linear-gradient(120deg, #24244e, #403897);
+}
+.gloss-lesson:not(.compact) {
+  background:
+    linear-gradient(90deg, #24244e 0% 45%, #24244ee3 58%, #24244e18 89%),
+    url('../../../packages/artwork/daybreak.svg') right center / auto 100% no-repeat,
+    #24244e;
+}
+.gloss-lesson:not(.compact) > div {
+  width: 60%;
+}
+.gloss-lesson progress {
+  display: block;
+  margin-top: 9px;
+  width: 100%;
+  height: 5px;
+  border: none;
+  border-radius: 5px;
+  background: #585893;
+  overflow: hidden;
+}
+.gloss-lesson progress::-webkit-progress-bar {
+  background: transparent;
+}
+.gloss-lesson progress::-webkit-progress-value {
+  background: #ffdc76;
+  border-radius: 5px;
+}
+.gloss-lesson progress::-moz-progress-bar {
+  background: #ffdc76;
+  border-radius: 5px;
 }
 .gloss-lesson.compact {
   padding: 11px 13px;
@@ -143,21 +173,19 @@ select:focus-visible,
 .gloss-lesson h2 {
   width: fit-content;
   max-width: 100%;
-  font:
-    400 32px/1.27 Georgia,
-    'Noto Serif',
-    serif;
-  letter-spacing: -0.055em;
-  margin: 4px 0 10px;
+  font-size: 24px;
+  font-weight: 760;
+  line-height: 1.18;
+  letter-spacing: -0.035em;
+  margin: 6px 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  border-bottom: 3px solid #ffcf5a;
 }
 .gloss-lesson p {
   font-size: 13px;
   font-weight: 550;
-  color: #ecf2e6;
+  color: #eeeefe;
 }
 .gloss-lesson p span {
   color: #ffcf5a;
@@ -174,7 +202,7 @@ select:focus-visible,
 }
 .gloss-lesson-actions button {
   background: #ffdc65;
-  color: #123a31;
+  color: #24244e;
   border-radius: 9px;
   box-shadow: inset 0 -2px #e99e2a;
   padding: 7px 11px 9px;
@@ -190,7 +218,7 @@ select:focus-visible,
 }
 .gloss-lesson-actions button + button {
   background: #fffbed;
-  box-shadow: inset 0 -2px #c9d7ce;
+  box-shadow: inset 0 -2px #c9c7f3;
 }
 .gloss-lesson-actions button:hover {
   transform: translateY(-2px);

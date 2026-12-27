@@ -37,11 +37,32 @@ export function StudioLauncher({ progress, goal, words, compact }: StudioLaunche
           </>
         )}
         {empty ? (
-          <p>Save a word and try it in a sentence.</p>
+          <p>Try a short lesson with “lucid”.</p>
         ) : (
-          <p>
-            Level {level} <span>·</span> {todayReviewed} / {goal} reviews today
-          </p>
+          <>
+            {early && !compact && item?.srs && (
+              <p>
+                Next review{' '}
+                {new Date(item.srs.dueAt).toLocaleString(undefined, {
+                  weekday: 'short',
+                  month: 'short',
+                  day: 'numeric',
+                  hour: 'numeric',
+                  minute: '2-digit',
+                })}
+              </p>
+            )}
+            <p>
+              Level {level} <span>·</span> {todayReviewed} / {goal} reviews today
+            </p>
+            {!compact && (
+              <progress
+                value={Math.min(todayReviewed, goal)}
+                max={goal}
+                aria-label="Daily review goal"
+              />
+            )}
+          </>
         )}
         <div className="gloss-lesson-actions">
           {(!compact || empty) && (
@@ -54,7 +75,7 @@ export function StudioLauncher({ progress, goal, words, compact }: StudioLaunche
               {empty ? 'Explore Studio' : early ? 'Practice early' : 'Practice word'}
             </button>
           )}
-          {!empty && (
+          {compact && !empty && (
             <button type="button" title="Open in Gloss Studio" onClick={() => openStudio('daily')}>
               <Play size={12} fill="currentColor" /> Daily session
             </button>

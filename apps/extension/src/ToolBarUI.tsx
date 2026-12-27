@@ -1589,7 +1589,9 @@ const ToolBarUI = () => {
                   goal={stats.dailyGoal}
                   words={activeSavedWords}
                 />
-                <section
+                <details
+                  key={activeSavedWords.length ? 'returning' : 'new'}
+                  open={!activeSavedWords.length}
                   style={{
                     borderRadius: 15,
                     border: `1px solid ${tokens.border}`,
@@ -1599,56 +1601,60 @@ const ToolBarUI = () => {
                     gap: 11,
                   }}
                 >
-                  <h2 style={{ fontSize: 14, fontWeight: 800 }}>Save words as you read</h2>
-                  {[
-                    {
-                      icon: MousePointerClick,
-                      title: 'Highlight a word on any page',
-                      desc: 'Click the Gloss icon to see its meaning.',
-                    },
-                    {
-                      icon: Keyboard,
-                      title: `Press ${shortcutLabel} on a selection`,
-                      desc: 'Or choose “Explain with Gloss” from the right-click menu.',
-                    },
-                    {
-                      icon: Subtitles,
-                      title: 'Click a word in subtitles',
-                      desc: 'The video pauses while you read the definition.',
-                    },
-                  ].map(({ icon: Icon, title, desc }) => (
-                    <div
-                      key={title}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 10,
-                      }}
-                    >
+                  <summary style={{ fontSize: 14, fontWeight: 730, cursor: 'pointer' }}>
+                    Save words as you read
+                  </summary>
+                  <div style={{ display: 'grid', gap: 11, marginTop: 12 }}>
+                    {[
+                      {
+                        icon: MousePointerClick,
+                        title: 'Highlight a word on any page',
+                        desc: 'Click the Gloss icon to see its meaning.',
+                      },
+                      {
+                        icon: Keyboard,
+                        title: `Press ${shortcutLabel} on a selection`,
+                        desc: 'Or choose “Explain with Gloss” from the right-click menu.',
+                      },
+                      {
+                        icon: Subtitles,
+                        title: 'Click a word in subtitles',
+                        desc: 'The video pauses while you read the definition.',
+                      },
+                    ].map(({ icon: Icon, title, desc }) => (
                       <div
+                        key={title}
                         style={{
-                          width: 32,
-                          height: 32,
-                          borderRadius: 8,
-                          background: tokens.accentSoft,
-                          color: tokens.accentText,
                           display: 'flex',
                           alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
+                          gap: 10,
                         }}
                       >
-                        <Icon size={17} />
-                      </div>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 12.5, fontWeight: 700, color: tokens.text }}>
-                          {title}
+                        <div
+                          style={{
+                            width: 32,
+                            height: 32,
+                            borderRadius: 8,
+                            background: tokens.accentSoft,
+                            color: tokens.accentText,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Icon size={17} />
                         </div>
-                        <div style={{ fontSize: 11, color: tokens.textMuted }}>{desc}</div>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 12.5, fontWeight: 700, color: tokens.text }}>
+                            {title}
+                          </div>
+                          <div style={{ fontSize: 11, color: tokens.textMuted }}>{desc}</div>
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </section>
+                    ))}
+                  </div>
+                </details>
               </>
             )}
           </div>
