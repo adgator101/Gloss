@@ -1,6 +1,6 @@
 # Practicing one word in Gloss
 
-The first job on Today is to answer a question about a word the learner saved. A due review comes first, then a new capture. The public website offers a short preview with *lucid*. Saving the example there affects only that demo.
+Today shows the learner’s own words and one primary action. **Start practice** opens a single exercise, starting with a due review or the newest unstudied capture. The list hides due words to protect recall. When practice is complete, Today shows when to return. The empty screen offers **Add word** and **Import**. Examples live under **More practice**.
 
 ## What guided the redesign
 
