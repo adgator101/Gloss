@@ -20,7 +20,7 @@ import {
   formatInterval,
   getWordSRS,
   activePracticeStats,
-  wordActivity,
+  type RevisitRow,
   XP_PER_CORRECT,
   type learningProgress,
   type Drill,
@@ -30,6 +30,7 @@ import {
 } from '@gloss/core';
 import { goalReviewWords, recordPractice, type Library } from './library.ts';
 import { Modal } from './Dialogs.tsx';
+import { RevisitList, RevisitRecap } from './Revisit.tsx';
 import { Bolt, CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
 import './practice.css';
 
@@ -48,22 +49,22 @@ const titles = {
   form: { label: 'Word forms', title: 'Choose the right form', Icon: Layers },
 };
 
+interface RevisitProps {
+  revisit: RevisitRow[];
+  onRevisit: (rows: RevisitRow[]) => void;
+}
+
 export function PracticeHistory({
-  now,
   sessions,
-  words,
+  revisit,
   onClose,
-  start,
+  onRevisit,
   error,
-}: {
-  now: number;
+}: RevisitProps & {
   sessions: PracticeSession[];
-  words: SavedWord[];
   onClose: () => void;
-  start: Start;
   error: string;
 }) {
-  const { revisit: weak } = wordActivity(words, sessions, now);
   return (
     <Modal title="Practice history" onClose={onClose}>
       <div className="session-history">
@@ -76,31 +77,8 @@ export function PracticeHistory({
         ) : (
           <>
             <h3>Words to revisit</h3>
-            {weak.length ? (
-              <>
-                <p>First tries missed in your last 10 sessions</p>
-                <ul>
-                  {weak.slice(0, 8).map((row) => (
-                    <li key={row.word}>
-                      <strong>{row.word}</strong>
-                      <span>
-                        {row.misses} of {row.attempts} missed
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  className="btn primary"
-                  onClick={() =>
-                    start(
-                      'daily',
-                      weak.map((row) => row.item),
-                    )
-                  }
-                >
-                  Practice missed words <ArrowRight />
-                </button>
-              </>
+            {revisit.length ? (
+              <RevisitList rows={revisit} onRevisit={onRevisit} />
             ) : (
               <p>No recent misses left to revisit.</p>
             )}
@@ -112,7 +90,11 @@ export function PracticeHistory({
                   <li key={session.id}>
                     <div>
                       <strong>
-                        {modeTitle[session.mode]}
+                        {session.mode === 'daily' &&
+                        session.completedAt &&
+                        session.attempts.length < 8
+                          ? 'Word practice'
+                          : modeTitle[session.mode]}
                         {!session.completedAt ? ' · Partial' : ''}
                       </strong>
                       <small>
@@ -139,12 +121,14 @@ export function PracticeHistory({
 
 function Summary({
   session,
+  revisit,
+  onRevisit,
   progress,
   initialLevel,
   words,
   onClose,
   start,
-}: {
+}: RevisitProps & {
   session: PracticeSession;
   progress: Progress;
   initialLevel: number;
@@ -153,7 +137,9 @@ function Summary({
   start: Start;
 }) {
   const rows = activePracticeStats([session], words);
-  const misses = rows.filter((row) => row.misses);
+  const misses = revisit.filter(
+    (row) => row.drills.length && rows.some((r) => r.item.word === row.item.word && r.misses),
+  );
   const right = session.attempts.filter((a) => a.correct).length;
   const first = session.attempts.filter((a) => !a.retry);
   const recovered = session.attempts.filter((a) => a.correct && a.retry).length;
@@ -238,16 +224,8 @@ function Summary({
         ))}
       </ul>
       <div className="finish-actions">
-        {!!misses.length && (
-          <button
-            className="btn"
-            onClick={() =>
-              start(
-                'daily',
-                misses.map((row) => row.item),
-              )
-            }
-          >
+        {misses.length > 0 && (
+          <button className="btn" onClick={() => onRevisit(misses)}>
             Practice missed words
           </button>
         )}
@@ -364,18 +342,22 @@ export function Builder({
   );
 }
 
-interface Props {
+interface Props extends RevisitProps {
   initial: PracticeRound;
+  targeted?: boolean;
   progress: Progress;
   words: SavedWord[];
   start: Start;
   onClose: () => void;
-  onUpdate: (library: Library) => void;
+  onUpdate: (library: Library, sessions: PracticeSession[]) => void;
   startError: string;
 }
 
 export function Practice({
   initial,
+  targeted,
+  revisit,
+  onRevisit,
   words,
   progress,
   onClose,
@@ -384,6 +366,7 @@ export function Practice({
   startError,
 }: Props) {
   const [initialLevel] = useState(progress.level);
+  const [originalWords] = useState(words);
   const dialog = useRef<HTMLDialogElement>(null);
   const entry = useRef<HTMLInputElement>(null);
   const next = useRef<HTMLButtonElement>(null);
@@ -406,7 +389,7 @@ export function Practice({
   const builder = drill?.kind === 'builder';
   const input = builder ? picked.map((i) => drill.choices[i]).join(' ') : selected;
   const ready = builder ? picked.length === drill.choices.length : !!input.trim();
-  const title = modeTitle[session.mode];
+  const title = targeted ? 'Missed words' : modeTitle[session.mode];
   useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
@@ -428,8 +411,10 @@ export function Practice({
     setBusy(true);
     setError('');
     try {
-      const result = await recordPractice(round, value);
-      onUpdate(result.library);
+      const target = originalWords.find((item) => item.word === drill.word);
+      if (!target) throw new Error('This word changed. Reopen practice to try again.');
+      const result = await recordPractice(round, value, target);
+      onUpdate(result.library, result.sessions);
       setRound(result.round);
       setFeedback(result.correct);
     } catch (cause) {
@@ -469,7 +454,7 @@ export function Practice({
 
   return (
     <dialog
-      className="practice"
+      className={targeted ? 'practice targeted' : 'practice'}
       ref={dialog}
       aria-label={title}
       onKeyDown={shortcuts}
@@ -634,19 +619,27 @@ export function Practice({
               </div>
             </footer>
           </form>
+        ) : targeted ? (
+          <RevisitRecap
+            session={session}
+            words={words}
+            revisit={revisit}
+            onRevisit={onRevisit}
+            onClose={onClose}
+          />
         ) : (
-          <>
-            <Summary
-              words={words}
-              progress={progress}
-              initialLevel={initialLevel}
-              session={session}
-              onClose={onClose}
-              start={start}
-            />
-            {startError && <p role="alert">{startError}</p>}
-          </>
+          <Summary
+            revisit={revisit}
+            onRevisit={onRevisit}
+            words={words}
+            progress={progress}
+            initialLevel={initialLevel}
+            session={session}
+            onClose={onClose}
+            start={start}
+          />
         )}
+        {!drill && startError && <p role="alert">{startError}</p>}
       </div>
     </dialog>
   );

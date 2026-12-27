@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { decryptPractice, wordActivity, type PracticeSession } from '@gloss/core';
+import { decryptPractice, planRevisit, wordActivity, type PracticeSession } from '@gloss/core';
 import type { Library } from './library.ts';
 
 const empty: PracticeSession[] = [];
@@ -34,10 +34,10 @@ export function useWordProgress(library: Library | undefined, now: number) {
   }, [vault, current]);
   const sessions = vault === undefined ? empty : current?.sessions;
   const words = library?.savedWords;
-  const activity = useMemo(
-    () => wordActivity(words ?? [], sessions ?? [], now),
-    [words, sessions, now],
-  );
+  const activity = useMemo(() => {
+    const results = wordActivity(words ?? [], sessions ?? [], now);
+    return { ...results, revisit: planRevisit(results.revisit) };
+  }, [words, sessions, now]);
 
   return {
     ...activity,

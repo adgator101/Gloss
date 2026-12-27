@@ -3,10 +3,12 @@ import { ArrowRight, ChevronLeft, ChevronRight, History, Check, RotateCcw, X } f
 import {
   MAX_PRACTICE_SESSIONS,
   XP_PER_CORRECT,
+  drillSkill,
   getWordSRS,
   practiceKey,
   studyDay,
   type SavedWord,
+  type RevisitRow,
   type WordPracticeDay,
 } from '@gloss/core';
 import { Modal } from './Dialogs.tsx';
@@ -37,7 +39,7 @@ function reflection(days: WordPracticeDay[]) {
     return 'You came back on another day and remembered it on your first try.';
   }
   if (skills.recall === 'retry')
-    return 'You got it on a retry. Try recalling it again on another day.';
+    return 'You got it on a retry. Can you recall it without a second try?';
   if (skills.recall === 'miss') return 'Try typing the word again from its meaning or a sentence.';
   if (skills.usage === 'miss') return 'Practice using this word in a sentence again.';
   if (skills.meaning === 'miss') return 'Revisit the definition and match it to the word.';
@@ -160,12 +162,16 @@ export function WordHistory({
   now,
   onClose,
   onPick,
+  onRevisit,
+  addSentence,
 }: {
   item?: SavedWord;
   activity: Activity;
   now: number;
   onClose: () => void;
   onPick: (item: SavedWord) => void;
+  onRevisit: (rows: RevisitRow[]) => void;
+  addSentence: (item: SavedWord) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   if (!item || !activity.sessions)
@@ -180,6 +186,12 @@ export function WordHistory({
     );
 
   const days = activity.history.get(practiceKey(item.word)) ?? [];
+  const row = activity.revisit.find((entry) => entry.item.word === item.word);
+  const practiceLabels = {
+    meaning: 'Practice meaning',
+    recall: 'Practice recall',
+    usage: 'Use in context',
+  };
   const sentence = item.contextSentence || item.example;
   const { status, dueAt } = getWordSRS(item, now);
   const early = status !== 'new' && dueAt > now;
@@ -243,9 +255,22 @@ export function WordHistory({
               </>
             )}
           </div>
-          <button className="btn primary" onClick={() => onPick(item)}>
-            {early ? 'Practice early' : 'Practice word'} <ArrowRight />
-          </button>
+          {row?.drills.length ? (
+            <button className="btn primary" onClick={() => onRevisit([row])}>
+              {row.drills.length === 1
+                ? practiceLabels[drillSkill(row.drills[0])]
+                : 'Practice missed skills'}{' '}
+              <ArrowRight />
+            </button>
+          ) : row?.needsSentence ? (
+            <button className="btn primary" onClick={() => addSentence(item)}>
+              Add a sentence <ArrowRight />
+            </button>
+          ) : (
+            <button className="btn primary" onClick={() => onPick(item)}>
+              {early ? 'Practice early' : 'Practice word'} <ArrowRight />
+            </button>
+          )}
         </footer>
       </div>
     </Modal>

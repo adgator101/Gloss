@@ -22,6 +22,8 @@ import {
   encryptPractice,
   mergePractice,
   startPractice,
+  startRevisit,
+  type RevisitRow,
   type PracticeRound,
   type PracticeSession,
   exportSavedWords,
@@ -55,7 +57,7 @@ import { Modal, Review, SentenceSetup, WordEditor } from './Dialogs.tsx';
 type Panel =
   | { editor: SavedWord | undefined }
   | { queue: SavedWord[] }
-  | { practice: PracticeRound }
+  | { practice: PracticeRound; targeted?: true }
   | { history: PracticeSession[] }
   | { wordHistory: string; savedAt: number }
   | { backup: BackupAction }
@@ -236,7 +238,8 @@ export default function App() {
     window.scrollTo(0, 0);
   }
 
-  function updatePractice(next: Library) {
+  function updatePractice(next: Library, sessions: PracticeSession[]) {
+    if (next.practiceVault) activity.updated(next.practiceVault, sessions);
     setLibrary(next);
     setSaved((value) => value + 1);
     setNow(Date.now());
@@ -248,8 +251,7 @@ export default function App() {
     setBusy(true);
     try {
       const result = await recordPractice(round, answer, item);
-      activity.updated(result.practiceVault, result.sessions);
-      updatePractice(result.library);
+      updatePractice(result.library, result.sessions);
       return result.round;
     } finally {
       setBusy(false);
@@ -306,6 +308,14 @@ export default function App() {
     });
   }
 
+  function revisit(rows: RevisitRow[]) {
+    void run(async () => {
+      const practice = startRevisit(rows, words);
+      setSelectedWord(undefined);
+      open({ practice, targeted: true });
+    });
+  }
+
   function review() {
     void run(async () => {
       const collection = empty ? await starterWords() : words;
@@ -315,7 +325,8 @@ export default function App() {
   }
 
   function showHistory() {
-    void run(async () => open({ history: await decryptPractice(practiceVault) }));
+    if (activity.sessions) open({ history: activity.sessions });
+    else void run(async () => open({ history: await decryptPractice(practiceVault) }));
   }
 
   async function restore(data: VaultData, skipped = 0) {
@@ -528,6 +539,7 @@ export default function App() {
           <ProgressPage
             {...dashboard}
             activity={activity}
+            onRevisit={revisit}
             onPick={studyWord}
             onHistory={viewHistory}
             now={now}
@@ -663,6 +675,9 @@ export default function App() {
           <Practice
             key={panel.practice.session.id}
             initial={panel.practice}
+            targeted={panel.targeted}
+            revisit={activity.revisit}
+            onRevisit={revisit}
             progress={progress}
             words={words}
             startError={error}
@@ -672,6 +687,8 @@ export default function App() {
           />
         ) : 'wordHistory' in panel ? (
           <WordHistory
+            onRevisit={revisit}
+            addSentence={(item) => open({ sentence: [item] })}
             item={words.find(
               (w) => wordKey(w) === panel.wordHistory && w.savedAt === panel.savedAt,
             )}
@@ -685,11 +702,10 @@ export default function App() {
           />
         ) : 'history' in panel ? (
           <PracticeHistory
-            now={now}
             sessions={panel.history}
-            words={words}
+            revisit={activity.revisit}
             onClose={modal.onClose}
-            start={start}
+            onRevisit={revisit}
             error={error}
           />
         ) : 'queue' in panel ? (

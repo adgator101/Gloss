@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { useWordProgress } from './useWordProgress.ts';
+import { RevisitList } from './Revisit.tsx';
 import { RecentPractice } from './WordHistory.tsx';
 import {
   ArrowRight,
@@ -27,6 +28,7 @@ import {
   type PracticeSession,
   type SavedWord,
   type WordSkill,
+  type RevisitRow,
 } from '@gloss/core';
 import { goalReviewWords, samples } from './library.ts';
 import { Bolt, CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
@@ -548,6 +550,7 @@ export function ProgressPage(
     activity: ReturnType<typeof useWordProgress>;
     onPick: (word: SavedWord) => void;
     onHistory: (word: SavedWord) => void;
+    onRevisit: (rows: RevisitRow[]) => void;
     now: number;
   },
 ) {
@@ -615,6 +618,42 @@ export function ProgressPage(
     },
   ];
 
+  const revisitList = (
+    <section className="panel focus-list">
+      <div className="section-heading">
+        <h2>Words to revisit</h2>
+        <button className="link-btn" onClick={showHistory} disabled={busy}>
+          <History /> History
+        </button>
+      </div>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !log ? (
+        <p>Opening practice history…</p>
+      ) : weak.length ? (
+        <RevisitList
+          rows={weak}
+          onRevisit={props.onRevisit}
+          onHistory={props.onHistory}
+          busy={busy}
+        />
+      ) : (
+        <>
+          <p>
+            {log.length
+              ? 'No recent misses left to revisit.'
+              : 'Finish a practice exercise to see which words could use another try.'}
+          </p>
+          <button className="btn primary" disabled={busy} onClick={() => start('daily')}>
+            {words.length ? 'Start daily session' : 'Add 5 words and start'} <ArrowRight />
+          </button>
+        </>
+      )}
+      <small>
+        <LockKeyhole /> Practice history is encrypted on this device.
+      </small>
+    </section>
+  );
   return (
     <div className="progress-layout">
       <div className="progress-main">
@@ -626,6 +665,7 @@ export function ProgressPage(
             onHistory={props.onHistory}
             busy={busy}
           />
+          {weak.length > 0 && revisitList}
           <h2>Your words in practice</h2>
           {log &&
             (!words.length || !skills.size ? (
@@ -715,66 +755,7 @@ export function ProgressPage(
             ))}
           </div>
         </section>
-        <section className="panel focus-list">
-          <div className="section-heading">
-            <h2>Words to revisit</h2>
-            <button className="link-btn" onClick={showHistory} disabled={busy}>
-              <History /> History
-            </button>
-          </div>
-          {error ? (
-            <p role="alert">{error}</p>
-          ) : !log ? (
-            <p>Opening practice history…</p>
-          ) : weak.length ? (
-            <>
-              <p>Skills still to get right on the first try, from your last 10 sessions.</p>
-              <ul>
-                {weak.slice(0, 5).map((row) => (
-                  <li key={row.word}>
-                    <button
-                      className="link-btn"
-                      aria-label={'History for ' + row.item.word}
-                      onClick={() => props.onHistory(row.item)}
-                      disabled={busy}
-                    >
-                      <History /> {row.item.word}
-                    </button>
-                    <span>
-                      {row.misses} of {row.attempts} missed
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <button
-                className="btn primary"
-                disabled={busy}
-                onClick={() =>
-                  start(
-                    'daily',
-                    weak.map((row) => row.item),
-                  )
-                }
-              >
-                Practice missed words <ArrowRight />
-              </button>
-            </>
-          ) : (
-            <>
-              <p>
-                {log.length
-                  ? 'No recent misses left to revisit.'
-                  : 'Finish a practice exercise to see which words could use another try.'}
-              </p>
-              <button className="btn primary" disabled={busy} onClick={() => start('daily')}>
-                {words.length ? 'Start daily session' : 'Add 5 words and start'} <ArrowRight />
-              </button>
-            </>
-          )}
-          <small>
-            <LockKeyhole /> Practice history is encrypted on this device.
-          </small>
-        </section>
+        {weak.length === 0 && revisitList}
       </div>
       <aside>
         <GoalAndStreak {...props} />
