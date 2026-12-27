@@ -41,11 +41,15 @@ Standalone Studio keeps a separate wordbook in this browser's IndexedDB. Use **W
 
 ### Today, Wordbook and Progress
 
-**Today** opens with one word. Gloss picks an overdue review first, then a recent unstudied word, then the next scheduled review. The extension’s **Practice word** shortcut opens this view. An empty wordbook lets you preview *lucid* without saving anything. Choose **Save and practice lucid** for a single word, start a session with five starter words, or add or import your own.
+**Today** starts with an overdue review or a recent unstudied word. An empty wordbook lets you preview *lucid* without saving anything. Choose **Save and practice lucid** for a single word, start a session with five starter words, or add or import your own.
 
 1. Match the meaning, recall the word with the answer hidden, and try a phrase, word form or sentence when one is available. A due review starts with recall. Common phrases include short explanations after you answer.
 2. Choose **Write your own** to compare a sentence with an example or definition. You decide whether the meaning fits. This self-check earns no XP. If there’s no saved context, **Practice my sentence** lets you review the draft. **Save and practice** stores it as wordbook context and starts Sentence builder.
 3. Return on a later day to try the word from memory. **Remember it later** requires a previous success and a correct typed answer on the first recorded attempt for that word on a different local day.
+
+Choose **Focus** to hide the dashboard and practice up to three words. The set keeps your current exercise, then takes due reviews before new words. **Exit focus** or Escape returns to Today with your current answer or writing draft intact. The extension’s **Practice word** shortcut opens Focus directly.
+
+**See recap** shows each word, first-try results, retries and XP. Each answer already counts when you submit it. The recap adds no extra points. Once you’ve finished your scheduled words, Today shows the next review time and the words you practiced today. Choose **Practice early** for an extra review.
 
 **Wordbook** shows the latest result for each skill, distinguishes first tries from retries and lets you filter by **Need recall**. Use the arrow next to a word to practice it. **Progress** shows which words you recalled, used in context or remembered later, along with the week, milestones and words to revisit. Skill results use the last 100 recorded Studio sessions, including unfinished rounds. Flashcards and popup quizzes contribute to review totals and XP separately.
 
