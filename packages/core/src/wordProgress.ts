@@ -7,6 +7,13 @@ export const wordSkills = ['meaning', 'recall', 'usage', 'later'] as const;
 export type WordSkill = (typeof wordSkills)[number];
 export type SkillResult = 'first' | 'retry' | 'miss';
 export type WordProgress = Partial<Record<WordSkill, SkillResult>> & { readyForLater?: true };
+export interface WordPracticeDay {
+  day: string;
+  lastSessionAt: number;
+  skills: WordProgress;
+  attempts: number;
+  correct: number;
+}
 
 export function drillSkill(kind: DrillKind): Exclude<WordSkill, 'later'> {
   if (kind === 'meaning' || kind === 'word') return 'meaning';
@@ -17,11 +24,18 @@ export function drillSkill(kind: DrillKind): Exclude<WordSkill, 'later'> {
 // Use the events we can actually observe. Flashcard ratings, lookups and
 // aggregate XP cannot tell us what a learner typed or when they saw a prompt.
 export function wordProgress(words: SavedWord[], sessions: PracticeSession[], now: number) {
+  return wordActivity(words, sessions, now).skills;
+}
+
+// Use one chronological pass for both the current state and the timeline.
+// Daily results only describe skills practiced that day. Previous results
+// carry forward on the word, never into the next day's entry.
+export function wordActivity(words: SavedWord[], sessions: PracticeSession[], now: number) {
   const saved = new Map(
     words.filter((w) => !w.deletedAt).map((w) => [practiceKey(w.word), w.savedAt]),
   );
-  const results = new Map<string, WordProgress>();
-  const seen = new Map<string, string>();
+  const skills = new Map<string, WordProgress>();
+  const history = new Map<string, WordPracticeDay[]>();
   const learned = new Set<string>();
   for (const session of sessions.toSorted(
     (a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id),
@@ -32,24 +46,39 @@ export function wordProgress(words: SavedWord[], sessions: PracticeSession[], no
       const savedAt = saved.get(key);
       // A removed and re-saved word starts fresh.
       if (savedAt === undefined || savedAt > session.startedAt) continue;
-      const state = results.get(key) ?? {};
+      const state = skills.get(key) ?? {};
+      const days = history.get(key) ?? [];
+      let entry = days.at(-1);
+      const firstToday = entry?.day !== day;
+      if (!entry || firstToday) {
+        entry = { day, lastSessionAt: session.startedAt, skills: {}, attempts: 0, correct: 0 };
+        days.push(entry);
+        history.set(key, days);
+      }
+      entry.lastSessionAt = session.startedAt;
+      entry.attempts++;
       const skill = drillSkill(attempt.kind);
       const result = !attempt.correct ? 'miss' : attempt.retry ? 'retry' : 'first';
       state[skill] = result;
+      entry.skills[skill] = result;
       // Only the first encounter of a later local day can show retention.
       // If a meaning question revealed the word first, this is ordinary recall.
-      if (skill === 'recall' && !attempt.retry && learned.has(key) && seen.get(key) !== day)
+      if (skill === 'recall' && !attempt.retry && learned.has(key) && firstToday) {
         state.later = result;
-      if (attempt.correct) learned.add(key);
-      seen.set(key, day);
-      results.set(key, state);
+        entry.skills.later = result;
+      }
+      if (attempt.correct) {
+        entry.correct++;
+        learned.add(key);
+      }
+      skills.set(key, state);
     }
   }
   const today = studyDay(now);
-  for (const [key, state] of results) {
-    if (learned.has(key) && seen.get(key)! < today) state.readyForLater = true;
+  for (const key of learned) {
+    if (history.get(key)!.at(-1)!.day < today) skills.get(key)!.readyForLater = true;
   }
-  return results;
+  return { skills, history };
 }
 
 // Opening Studio can offer an early review. Advancing from a finished word

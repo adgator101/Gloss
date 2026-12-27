@@ -9,6 +9,7 @@ import {
   practiceSchema,
   startPractice,
   startWordPractice,
+  wordActivity,
   wordProgress,
   type DrillKind,
   type PracticeSession,
@@ -123,6 +124,43 @@ test('later recall requires a previous success and a first encounter typed on an
   assert.equal(later(session(after, ['typing', true, true]), learn), undefined);
   assert.equal(later(session(before + 500, ['typing', true]), learn), undefined);
   assert.equal(later(session(after + day, ['typing', false]), typing, learn), 'miss');
+});
+
+test('word history combines sessions by local day without carrying over skills or counting later recall twice', () => {
+  const learn = session(before, ['meaning', true], ['typing', false], ['typing', true, true]);
+  const later = session(after, ['context', false], ['context', true, true]);
+  const again = session(after + 500, ['phrase', true], ['typing', true]);
+  const log = [again, later, learn];
+  const { skills, history } = wordActivity([word, other], log, after + day);
+  assert.deepEqual([...history.keys()], ['lucid']);
+  assert.deepEqual(history.get('lucid'), [
+    {
+      day: '2026-03-08',
+      lastSessionAt: before,
+      attempts: 3,
+      correct: 2,
+      skills: { meaning: 'first', recall: 'retry' },
+    },
+    {
+      day: '2026-03-09',
+      lastSessionAt: after + 500,
+      attempts: 4,
+      correct: 3,
+      skills: { recall: 'first', later: 'miss', usage: 'first' },
+    },
+  ]);
+  assert.deepEqual(skills.get('lucid'), {
+    meaning: 'first',
+    recall: 'first',
+    later: 'miss',
+    usage: 'first',
+    readyForLater: true,
+  });
+  const fresh = wordActivity([{ ...word, savedAt: after }], log, after);
+  assert.equal(fresh.history.get('lucid')?.length, 1);
+  assert.equal(fresh.skills.get('lucid')?.later, undefined);
+  assert.equal(wordActivity([{ ...word, deletedAt: after }], log, after).history.size, 0);
+  assert.equal(log[0], again);
 });
 
 test('focus selection prioritizes overdue reviews and recent saves without mutating the library', () => {
