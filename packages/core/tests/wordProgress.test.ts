@@ -4,6 +4,7 @@ import {
   DEFAULT_LEARNING_STATS,
   createInitialSRS,
   focusWord,
+  focusSet,
   gradePractice,
   practiceSchema,
   startPractice,
@@ -134,6 +135,35 @@ test('focus selection prioritizes overdue reviews and recent saves without mutat
   assert.equal(focusWord([later, other], after), other);
   assert.equal(focusWord([word, other], after), other);
   assert.equal(focusWord([{ ...other, deletedAt: after }], after), undefined);
+});
+
+test('a focus set keeps the current word, then takes up to two distinct due or new words', () => {
+  const scheduled = (name: string, dueAt: number) => ({
+    ...word,
+    word: name,
+    srs: { ...createInitialSRS(before), status: 'review' as const, dueAt },
+  });
+  const current = scheduled('lucid', after + day);
+  const future = scheduled('quiet', after + 100);
+  const oldest = scheduled('glide', before);
+  const recent = scheduled('eager', after);
+  const removed = { ...oldest, word: 'deleted', deletedAt: before };
+  const fresh = { ...other, word: 'glow' };
+  const items = [current, fresh, removed, recent, future, oldest];
+  assert.deepEqual(focusSet(items, current, after), [current, oldest, recent]);
+  assert.deepEqual(focusSet([current, fresh, future, recent], current, after), [
+    current,
+    recent,
+    fresh,
+  ]);
+  assert.deepEqual(focusSet([current, word, future, removed], current, after), [current]);
+  assert.equal(focusWord([current, future], after, 'lucid'), undefined);
+  assert.equal(focusWord([current, future], after), future);
+  assert.equal(focusWord([current, future], after + 100, 'lucid'), future);
+  assert.deepEqual(focusSet([current, fresh, { ...fresh, word: 'GLOW' }], current, after), [
+    current,
+    fresh,
+  ]);
 });
 
 test('one word can be learned, recalled and used without storing the answers or giving extra intervals', () => {

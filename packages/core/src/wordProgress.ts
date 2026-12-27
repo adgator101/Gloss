@@ -52,20 +52,22 @@ export function wordProgress(words: SavedWord[], sessions: PracticeSession[], no
   return results;
 }
 
-// Start with an overdue review, then a new capture. Extra practice can fill
-// gaps in words already scheduled for later, without changing their due dates.
+// Opening Studio can offer an early review. Advancing from a finished word
+// should stop once there are no new or due words left.
 export function focusWord(
   words: SavedWord[],
   now = Date.now(),
-  previous?: string,
+  previous?: string | ReadonlySet<string>,
 ): SavedWord | undefined {
+  const seen = typeof previous === 'string' ? new Set([previous]) : previous;
   let next: SavedWord | undefined;
   let rank = Infinity;
   let time = Infinity;
   for (const item of words) {
-    if (item.deletedAt || practiceKey(item.word) === previous) continue;
+    if (item.deletedAt || seen?.has(practiceKey(item.word))) continue;
     const srs = getWordSRS(item, now);
     const priority = srs.status === 'new' ? 1 : srs.dueAt <= now ? 0 : 2;
+    if (seen && priority === 2) continue;
     const ordered = priority === 1 ? -item.savedAt : srs.dueAt;
     if (priority < rank || (priority === rank && ordered < time)) {
       rank = priority;
@@ -74,4 +76,18 @@ export function focusWord(
     }
   }
   return next;
+}
+
+// Keep the current exercise, even if grading its first question already
+// moved the review date. Never fill a short set with future reviews.
+export function focusSet(words: SavedWord[], current: SavedWord, now: number) {
+  const set = [current];
+  const seen = new Set([practiceKey(current.word)]);
+  while (set.length < 3) {
+    const next = focusWord(words, now, seen);
+    if (!next) break;
+    set.push(next);
+    seen.add(practiceKey(next.word));
+  }
+  return set;
 }
