@@ -1,3 +1,6 @@
+import { accounts } from '../../../packages/account/src/account.ts';
+import { AccountControl } from './Account.tsx';
+import { decryptPractice, encryptPractice } from '../../../packages/account/src/journal.ts';
 import { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
@@ -19,8 +22,6 @@ import {
   changeDailyGoal,
   learningProgress,
   computeWordStats,
-  decryptPractice,
-  encryptPractice,
   mergePractice,
   startPractice,
   startRevisit,
@@ -144,7 +145,7 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    if (!embedded || panel || busy) return;
+    if (accounts || !embedded || panel || busy) return;
     let alive = true;
     const refresh = () =>
       void accessLibrary()
@@ -181,6 +182,32 @@ export default function App() {
     setError('');
     setPanel(next);
   }
+  useEffect(() => {
+    if (!accounts || !library || busy || panel || selectedWord || focusSlots.length) return;
+    let live = true;
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      void accessLibrary()
+        .then((latest) => {
+          if (live && latest.revision > library.revision) setLibrary(latest);
+        })
+        .catch(() => {
+          if (live) setError('Unable to refresh your wordbook. Reconnect and reload.');
+        });
+    };
+    const changed = (changes: Record<string, unknown>, area: string) => {
+      if (area === 'session' && 'glossAccountRevision' in changes) refresh();
+    };
+    window.addEventListener('focus', refresh);
+    if (embedded) chrome.storage.onChanged.addListener(changed);
+    const timer = setInterval(refresh, 30_000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      if (embedded) chrome.storage.onChanged.removeListener(changed);
+    };
+  }, [library, busy, panel, selectedWord, focusSlots]);
   if (!library)
     return (
       <main className="studio">{error ? <p role="alert">{error}</p> : 'Loading wordbook…'}</main>
@@ -264,6 +291,7 @@ export default function App() {
       const result = await accessLibrary({
         savedWords: data.savedWords,
         stats: data.stats ?? stats,
+        account: library?.account,
         revision,
         extensionSnapshot,
         practiceVault: data.practice
@@ -402,7 +430,11 @@ export default function App() {
             <History />
             <span>History</span>
           </button>
-          <DriveControl paused={!!panel || busy} saved={saved} onChange={setLibrary} />
+          {accounts ? (
+            <AccountControl library={library} onChange={setLibrary} busy={busy || !!panel} />
+          ) : (
+            <DriveControl paused={!!panel || busy} saved={saved} onChange={setLibrary} />
+          )}
         </div>
         {page.id !== 'progress' && <StudyStats {...dashboard} />}
       </header>
@@ -595,9 +627,11 @@ export default function App() {
         )}
         {!focused && page.id === 'wordbook' && (
           <p className="footnote">
-            {embedded
-              ? 'Shared with the Gloss extension in this browser.'
-              : 'Saved in this browser. Keep a backup before clearing site data.'}
+            {accounts
+              ? 'Saved to your encrypted Gloss account.'
+              : embedded
+                ? 'Shared with the Gloss extension in this browser.'
+                : 'Saved in this browser. Keep a backup before clearing site data.'}
           </p>
         )}
       </main>
@@ -689,7 +723,11 @@ export default function App() {
             })}
             onRestore={restore}
             onClose={modal.onClose}
-            notice="Local words stay readable in this browser. Drive encryption is managed separately."
+            notice={
+              accounts
+                ? 'This file is separate from your account. Keep the backup passphrase safe.'
+                : 'Local words stay readable in this browser. Drive encryption is managed separately.'
+            }
           />
         ) : 'practice' in panel ? (
           <Practice

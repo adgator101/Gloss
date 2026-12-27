@@ -1,3 +1,4 @@
+import { accountBuild } from '../../scripts/account-build.ts';
 import { defineConfig } from 'vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
@@ -6,11 +7,9 @@ import babel from '@rolldown/plugin-babel';
 // Zero dynamic imports, zero web_accessible_resources required — works inside
 // sandboxed srcdoc/blob iframes and strict-CSP pages.
 export default defineConfig({
-  plugins: [
-    react(),
-    babel({ presets: [reactCompilerPreset()] }),
-  ],
+  plugins: [react(), babel({ presets: [reactCompilerPreset()] })],
   define: {
+    ...accountBuild,
     'process.env.NODE_ENV': JSON.stringify('production'),
   },
   publicDir: false,

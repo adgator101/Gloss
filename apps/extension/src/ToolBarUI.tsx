@@ -34,6 +34,7 @@ import { SavedWordEditor } from './components/SavedWordEditor';
 import { StatsPanel } from './components/StatsPanel';
 import { StudioLauncher } from './components/StudioLauncher';
 import { StudyPanel } from './components/StudyPanel';
+import { accounts, readAccount } from '../../../packages/account/src/account.ts';
 import { SyncAuthCard } from './components/SyncAuthCard';
 import type { ThemeTokens } from './styles/theme';
 import { WordDefinitionCard } from './components/WordDefinitionCard';
@@ -415,6 +416,7 @@ const ToolBarUI = () => {
   }, []);
 
   const refreshAuthAndSync = useCallback(async () => {
+    if (accounts) return;
     const [authRes, syncRes] = await Promise.all([
       sendRuntimeMessage<AuthResponse>({ action: 'auth_get_state' }),
       sendRuntimeMessage<SyncResponse>({ action: 'sync_get_state' }),
@@ -449,37 +451,38 @@ const ToolBarUI = () => {
     });
 
     if (hasChromeStorage()) {
-      chrome.storage.local.get(['currentSelectionExplanation', 'requestedPopupTab'], (result) => {
-        if (chrome.runtime.lastError) return;
-        if (result.currentSelectionExplanation) {
-          const data = result.currentSelectionExplanation as DictionaryResponse;
-          setWordData(data);
-          const word = Array.isArray(data) ? (data[0]?.word ?? '') : (data.queriedWord ?? '');
-          const sourceLabel = Array.isArray(data) ? mapSourceLabel(data[0]?.source) : undefined;
-          setQueriedWord(word);
-          setCurrentSourceLabel(sourceLabel);
-          currentSnapshotRef.current = {
-            word,
-            data,
-            error: null,
-            sourceLabel,
-          };
-        }
-        const reqTab = result.requestedPopupTab as string | undefined;
-        if (reqTab) {
-          if (reqTab === 'saved') setActiveTab('wordbook');
-          else if (
-            reqTab === 'lookup' ||
-            reqTab === 'wordbook' ||
-            reqTab === 'study' ||
-            reqTab === 'stats' ||
-            reqTab === 'settings'
-          ) {
-            setActiveTab(reqTab);
+      if (!accounts)
+        chrome.storage.local.get(['currentSelectionExplanation', 'requestedPopupTab'], (result) => {
+          if (chrome.runtime.lastError) return;
+          if (result.currentSelectionExplanation) {
+            const data = result.currentSelectionExplanation as DictionaryResponse;
+            setWordData(data);
+            const word = Array.isArray(data) ? (data[0]?.word ?? '') : (data.queriedWord ?? '');
+            const sourceLabel = Array.isArray(data) ? mapSourceLabel(data[0]?.source) : undefined;
+            setQueriedWord(word);
+            setCurrentSourceLabel(sourceLabel);
+            currentSnapshotRef.current = {
+              word,
+              data,
+              error: null,
+              sourceLabel,
+            };
           }
-          void chrome.storage.local.remove('requestedPopupTab');
-        }
-      });
+          const reqTab = result.requestedPopupTab as string | undefined;
+          if (reqTab) {
+            if (reqTab === 'saved') setActiveTab('wordbook');
+            else if (
+              reqTab === 'lookup' ||
+              reqTab === 'wordbook' ||
+              reqTab === 'study' ||
+              reqTab === 'stats' ||
+              reqTab === 'settings'
+            ) {
+              setActiveTab(reqTab);
+            }
+            void chrome.storage.local.remove('requestedPopupTab');
+          }
+        });
 
       chrome.commands?.getAll?.((commands) => {
         if (chrome.runtime.lastError) return;
@@ -491,6 +494,7 @@ const ToolBarUI = () => {
         changes: Record<string, chrome.storage.StorageChange>,
         area: string,
       ) => {
+        if (accounts) return;
         if (area === 'session' && changes.glossAuthState) {
           setAuthState(
             (changes.glossAuthState.newValue as AuthState | undefined) ?? DEFAULT_AUTH_STATE,
@@ -555,13 +559,14 @@ const ToolBarUI = () => {
       settingsRef.current = next;
       setSettings(next);
       wordService
-        .saveSettings(next)
+        .saveSettings(accounts ? patch : next)
         .then((saved) => {
           settingsRef.current = saved;
           setSettings(saved);
           void sendRuntimeMessage({ action: 'settings_updated', settings: saved });
         })
         .catch((err: unknown) => {
+          if (accounts) location.reload();
           showToast('error', err instanceof Error ? err.message : 'Failed to save setting.');
         });
     },
@@ -653,8 +658,10 @@ const ToolBarUI = () => {
 
         if (Array.isArray(data) && data.length > 0) {
           // The normal path updates the popup via storage.onChanged.
-          if (!handledByBackground) {
-            const history = await wordService.saveSearchToHistory(data[0].word || word);
+          if (accounts || !handledByBackground) {
+            const history = handledByBackground
+              ? await wordService.getSearchHistory()
+              : await wordService.saveSearchToHistory(data[0].word || word);
             if (reqId === searchRequestIdRef.current) setHistory(history);
           }
           void refreshCacheAndStats();
@@ -1134,44 +1141,45 @@ const ToolBarUI = () => {
             >
               <BookOpen size={13} /> Studio
             </button>
-            {/* Compact Google Account + Sync Pill */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('settings')}
-              title={
-                isSignedIn
-                  ? `${authState.user?.email} · Sync: ${syncBadge.label}`
-                  : 'Sign in with Google to sync your wordbook'
-              }
-              aria-label={
-                isSignedIn
-                  ? `Account ${authState.user?.email}, sync ${syncBadge.label}`
-                  : 'Open sync settings'
-              }
-              className="gloss-interactive"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                padding: '4px 8px',
-                borderRadius: 9999,
-                border: `1px solid ${isSignedIn ? syncBadge.border : tokens.border}`,
-                background: isSignedIn ? syncBadge.bg : tokens.surfaceAlt,
-                color: isSignedIn ? syncBadge.color : tokens.textMuted,
-                fontSize: 10.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              {syncState.status === 'syncing' ? (
-                <Loader2 size={11} className="animate-spin" />
-              ) : isSignedIn ? (
-                <Cloud size={11} />
-              ) : (
-                <CloudOff size={11} />
-              )}
-              <span>{isSignedIn ? syncBadge.label : 'Sync'}</span>
-            </button>
+            {!accounts && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                title={
+                  isSignedIn
+                    ? `${authState.user?.email} · Sync: ${syncBadge.label}`
+                    : 'Sign in with Google to sync your wordbook'
+                }
+                aria-label={
+                  isSignedIn
+                    ? `Account ${authState.user?.email}, sync ${syncBadge.label}`
+                    : 'Open sync settings'
+                }
+                className="gloss-interactive"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '4px 8px',
+                  borderRadius: 9999,
+                  border: `1px solid ${isSignedIn ? syncBadge.border : tokens.border}`,
+                  background: isSignedIn ? syncBadge.bg : tokens.surfaceAlt,
+                  color: isSignedIn ? syncBadge.color : tokens.textMuted,
+                  fontSize: 10.5,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {syncState.status === 'syncing' ? (
+                  <Loader2 size={11} className="animate-spin" />
+                ) : isSignedIn ? (
+                  <Cloud size={11} />
+                ) : (
+                  <CloudOff size={11} />
+                )}
+                <span>{isSignedIn ? syncBadge.label : 'Sync'}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -2146,25 +2154,27 @@ const ToolBarUI = () => {
             style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
           >
             {/* Google Account & Cloud Sync */}
-            <SyncAuthCard
-              tokens={tokens}
-              authState={authState}
-              syncState={syncState}
-              autoSync={settings.autoSync ?? false}
-              googleClientId={settings.googleClientId ?? ''}
-              isBusy={authBusy}
-              onSignIn={(clientId) => void handleSignIn(clientId)}
-              onSignOut={() => void handleSignOut()}
-              onSyncNow={() => void handleSyncNow()}
-              onToggleAutoSync={() => updateSettings({ autoSync: !settings.autoSync })}
-              onSaveClientId={(clientId) => {
-                updateSettings({ googleClientId: clientId || undefined });
-                showToast(
-                  'success',
-                  clientId ? 'OAuth Client ID saved.' : 'Cleared custom OAuth Client ID.',
-                );
-              }}
-            />
+            {!accounts && (
+              <SyncAuthCard
+                tokens={tokens}
+                authState={authState}
+                syncState={syncState}
+                autoSync={settings.autoSync ?? false}
+                googleClientId={settings.googleClientId ?? ''}
+                isBusy={authBusy}
+                onSignIn={(clientId) => void handleSignIn(clientId)}
+                onSignOut={() => void handleSignOut()}
+                onSyncNow={() => void handleSyncNow()}
+                onToggleAutoSync={() => updateSettings({ autoSync: !settings.autoSync })}
+                onSaveClientId={(clientId) => {
+                  updateSettings({ googleClientId: clientId || undefined });
+                  showToast(
+                    'success',
+                    clientId ? 'OAuth Client ID saved.' : 'Cleared custom OAuth Client ID.',
+                  );
+                }}
+              />
+            )}
 
             {/* Lookup & Subtitles */}
             <section
@@ -2734,17 +2744,25 @@ const ToolBarUI = () => {
         <BackupDialog
           action={backup}
           data={async () => {
-            const { glossPracticeVault } = await chrome.storage.local.get('glossPracticeVault');
+            const practice = accounts
+              ? (await readAccount()).data.practice
+              : await decryptPractice(
+                  (await chrome.storage.local.get('glossPracticeVault')).glossPracticeVault as
+                    | string
+                    | undefined,
+                );
             return {
               savedWords: activeSavedWords,
               stats,
-              ...(glossPracticeVault
-                ? { practice: await decryptPractice(glossPracticeVault as string) }
-                : {}),
+              ...(practice?.length ? { practice } : {}),
             };
           }}
           dark={resolvedMode === 'dark'}
-          notice="Local words stay readable on this device. Drive encryption is managed separately in Studio."
+          notice={
+            accounts
+              ? 'This file is separate from your account. Keep the backup passphrase safe.'
+              : 'Local words stay readable on this device. Drive encryption is managed separately in Studio.'
+          }
           onClose={() => setBackup(null)}
           onRestore={async (data) => {
             const merged = await wordService.upsertSavedWords(

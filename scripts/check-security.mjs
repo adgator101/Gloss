@@ -42,13 +42,30 @@ for (const dir of ['dist', 'dist-firefox']) {
   checkCsp(manifest.content_security_policy.extension_pages);
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.permissions.includes('offscreen'), dir === 'dist');
-  assert.ok(!manifest.host_permissions?.length);
+  const origin = process.env.GLOSS_STUDIO_ORIGIN;
+  if (process.env.GLOSS_OFFLINE_TEST !== '1') {
+    assert.ok(!manifest.permissions.includes('identity'));
+    assert.doesNotMatch(manifest.content_security_policy.extension_pages, /googleapis\.com/);
+  }
+  if (origin) {
+    const target = new URL(origin);
+    assert.equal(target.origin, origin);
+    assert.ok(
+      target.protocol === 'https:' ||
+        (process.env.GLOSS_TEST_DATABASE === '1' && target.hostname === '127.0.0.1'),
+    );
+    assert.deepEqual(manifest.host_permissions, [target.protocol + '//' + target.hostname + '/*']);
+    assert.ok(
+      manifest.content_security_policy.extension_pages
+        .split(';')
+        .some((rule) => rule.trim().startsWith('connect-src ') && rule.split(' ').includes(origin)),
+    );
+  } else assert.ok(!manifest.host_permissions?.length);
 }
 
 // Guard the public configuration boundary and check final artifacts, including
 // generated JS. Avoid echoing matching text (which might include credentials).
-const credentials =
-  /\bsk-(?:proj-)?[\w-]{32,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAIza[\w-]{35}/i;
+const credentials = /\bsk-(?:proj-)?[\w-]{32,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAIza[\w-]{35}/i;
 const clientCredentialNames =
   /\b(?:client_secret|google_client_secret|gloss_session_key|(?:openai|azure_speech|speechace)_api_key)\b/i;
 const serverDirs = new Set(['apps/web/server', 'apps/web/api', 'apps/api/src']);
@@ -60,6 +77,7 @@ for (const dir of [
   'apps/landing/src',
   'apps/extension/src',
   'packages/core/src',
+  'packages/account/src',
   'packages/backup-ui/src',
   'apps/web/dist',
   'apps/landing/dist',
@@ -79,6 +97,7 @@ for (const dir of [
       assert.ok(!clientCredentialNames.test(body), `Server credential identifier in ${file}`);
     }
     if (dir.endsWith('/src') && !isServerDir) {
+      assert.ok(!/\blocalStorage\b/.test(body), `Local storage in ${file}`);
       assert.ok(!body.includes('dangerouslySetInnerHTML'), `Unsafe HTML in ${file}`);
       const source =
         dir === 'apps/extension/src'

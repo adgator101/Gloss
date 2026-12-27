@@ -1,3 +1,4 @@
+import { accounts } from '../../../packages/account/src/account.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { GlossLogo } from './components/GlossLogo';
@@ -173,6 +174,8 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [selectionCoords, setSelectionCoords] = useState<SelectionCoords | null>(null);
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
+  const [accountSaved, setAccountSaved] = useState('');
+  const statusRequest = useRef(0);
   const [savedWords, setSavedWords] = useState<SavedWord[]>([]);
   const [selectionPill, setSelectionPill] = useState<SelectionPillState | null>(null);
   const [hoveredWordRect, setHoveredWordRect] = useState<HoveredWordRect | null>(null);
@@ -239,6 +242,13 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       return;
     }
 
+    if (accounts) {
+      void chrome.runtime
+        .sendMessage({ action: 'account_display' })
+        .then((result) => setSettings(normalizeSettings(result?.settings)))
+        .catch(() => {});
+      return;
+    }
     wordService
       .getSettings()
       .then(setSettings)
@@ -506,6 +516,18 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
         }
       : undefined;
 
+    if (accounts) {
+      const id = ++statusRequest.current;
+      void chrome.runtime
+        .sendMessage({ action: 'account_toggle', entry, contextSentence: meta?.contextSentence })
+        .then((result) => {
+          if (id !== statusRequest.current) return;
+          if (!result || result.error) setSaveError(result?.error || 'Could not save this word.');
+          else setAccountSaved(result.saved ? entry.word : '');
+        })
+        .catch(() => setSaveError('Could not save this word. Reopen Gloss Studio.'));
+      return;
+    }
     wordService
       .toggleSavedWord(entry, { ...meta, preferredAccent: settingsRef.current.preferredAccent })
       .then(({ list }) => {
@@ -848,9 +870,27 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     };
   }, [closePopup, handleGoBack, handleToggleSave, lookupWord, pauseVideoIfNeeded]);
 
-  const isCurrentSaved = currentEntry
-    ? savedWords.some((item) => item.word.toLowerCase() === currentEntry.word.toLowerCase())
-    : false;
+  const displayedWord = currentEntry?.word;
+  useEffect(() => {
+    if (!accounts || !displayedWord) return;
+    let live = true;
+    const id = ++statusRequest.current;
+    void chrome.runtime
+      .sendMessage({ action: 'account_status', entry: { word: displayedWord } })
+      .then((result) => {
+        if (live && id === statusRequest.current)
+          setAccountSaved(result?.saved ? displayedWord : '');
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [displayedWord]);
+  const isCurrentSaved = accounts
+    ? !!displayedWord && accountSaved === displayedWord
+    : currentEntry
+      ? savedWords.some((item) => item.word.toLowerCase() === currentEntry.word.toLowerCase())
+      : false;
 
   const suggestions = wordData && !Array.isArray(wordData) ? wordData.suggestions : undefined;
 

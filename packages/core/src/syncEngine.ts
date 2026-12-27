@@ -56,6 +56,7 @@ export async function prepareSync(
     remote &&
     !migrating &&
     direction === 'both' &&
+    result.payload.meta.historyClearedAt === remote.meta.historyClearedAt &&
     JSON.stringify(parseSyncPayload({ ...result.payload, meta: remote.meta })) ===
       JSON.stringify(remote);
   const content =
