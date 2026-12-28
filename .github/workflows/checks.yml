@@ -20,11 +20,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql postgresql-contrib
           npm run test:postgres
-      - run: npm run build:firefox
-      - run: npm run build:web
-      - run: npm run build:landing
+      - run: npm run build:test-extension
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test
+      - run: npm run test:e2e
       - run: npm run test:extension
-      - run: npm run check:security
+      - run: npm run test:account
       - run: npm audit --audit-level=high

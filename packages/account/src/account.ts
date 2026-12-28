@@ -94,7 +94,12 @@ export async function api<T>(
   });
   if (response.status === 401) {
     if (current) expire();
-    throw new SignedOut('Sign in again to continue.');
+    const error = new SignedOut('Sign in again to continue.');
+    error.development =
+      !extensionPage &&
+      ['localhost', '127.0.0.1'].includes(location.hostname) &&
+      response.headers.get('X-Gloss-Development') === 'private-postgres';
+    throw error;
   }
   if (response.status === 403 && current) expire();
   if (response.status === 409)
@@ -104,10 +109,16 @@ export async function api<T>(
   if (response.status === 413)
     throw new Error('The encrypted wordbook exceeds the account size limit.');
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
-    throw new Error('The Gloss account service is unavailable. Try again later.');
+    throw new Error(
+      ['localhost', '127.0.0.1'].includes(location.hostname)
+        ? 'The local account API is unavailable. Start it from the repository root with npm run dev:local-api, then retry.'
+        : 'The Gloss account service is unavailable. Try again later.',
+    );
   return response.json();
 }
-export class SignedOut extends Error {}
+export class SignedOut extends Error {
+  development = false;
+}
 
 async function status(grant?: Grant) {
   return api<State>('library', undefined, grant);

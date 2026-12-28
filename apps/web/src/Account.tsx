@@ -30,6 +30,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [recovery, setRecovery] = useState(false);
+  const [development, setDevelopment] = useState(false);
   function apply(state: Awaited<ReturnType<typeof inspectAccount>>) {
     setProfile(state.profile);
     setStage(state.stage);
@@ -53,6 +54,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
       .catch((err) => {
         if (!live) return;
         if (err instanceof SignedOut) {
+          setDevelopment(err.development);
           setStage('signin');
           if (location.hash === '#sync-error')
             setError('Google sign-in did not finish. Please try again.');
@@ -108,6 +110,11 @@ export function AccountGate({ children }: { children: ReactNode }) {
           await linkExtension(value);
           apply(await inspectAccount());
         } else {
+          if (development) {
+            await api('local/session', {});
+            apply(await inspectAccount());
+            return;
+          }
           const { url } = await api<{ url: string }>('auth/google/start', {});
           if (new URL(url).origin !== 'https://accounts.google.com')
             throw new Error('Invalid sign-in address.');
@@ -169,8 +176,9 @@ export function AccountGate({ children }: { children: ReactNode }) {
             </>
           ) : (
             <p>
-              Practice your saved words on the web and in the extension. Your encrypted wordbook
-              travels with your account.
+              {development
+                ? 'This development account saves your encrypted wordbook in PostgreSQL on this computer.'
+                : 'Practice your saved words on the web and in the extension. Your encrypted wordbook travels with your account.'}
             </p>
           ))}
         {stage === 'create' && (
@@ -235,7 +243,9 @@ export function AccountGate({ children }: { children: ReactNode }) {
               : stage === 'signin'
                 ? embedded
                   ? 'Link extension'
-                  : 'Sign in with Google'
+                  : development
+                    ? 'Continue with local account'
+                    : 'Sign in with Google'
                 : stage === 'create'
                   ? 'Create recovery key'
                   : stage === 'confirm'

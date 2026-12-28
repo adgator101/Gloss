@@ -6,7 +6,7 @@ import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Pool } from 'pg';
-import { PostgresApiStore } from '../src/store.ts';
+import { AccountLimitError, PostgresApiStore } from '../src/store.ts';
 import { testApi } from '../tests/suite.ts';
 
 // Start a private cluster with no TCP listener. Never read DATABASE_URL or touch
@@ -72,7 +72,71 @@ describe('PostgreSQL security integration', () => {
     rmSync(host, { recursive: true, force: true });
   });
 
+  if (process.env.GLOSS_TEST_DATABASE === '1') {
+    it(
+      'saves from Chromium and restores practice on a different device through PostgreSQL',
+      { timeout: 90_000 },
+      async () => {
+        const e2e = await import(new URL('../../../e2e/account.postgres.ts', import.meta.url).href);
+        await e2e.browserAccount(store);
+      },
+    );
+  }
+
+  // The API suite ends by exhausting the auth rate limit in the future.
   testApi('HTTP with a restricted database role', () => store);
+
+  it('rejects oversized snapshots and serializes competing writes at the record limit', async () => {
+    const user = await store.upsertGoogleUser('quota-test', 'quota@example.org');
+    const bytes = 16 * 1024 * 1024;
+    const previous = 'a'.repeat(100);
+    await store.putLibrary(user.id, 0, previous);
+    await assert.rejects(store.putLibrary(user.id, 1, 'b'.repeat(bytes + 1)), { code: '23514' });
+    assert.deepEqual(await store.getLibrary(user.id), { version: 1, envelope: previous });
+    const record = {
+      recordId: 'overflow',
+      recordType: 'word' as const,
+      expectedVersion: 0,
+      iv: 'a'.repeat(16),
+      ciphertext: 'b'.repeat(32),
+      deleted: false,
+      updatedAtMs: 1,
+    };
+    await assert.rejects(
+      store.putRecord(user.id, { ...record, ciphertext: 'a'.repeat(bytes + 1) }),
+      AccountLimitError,
+    );
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.current_user_id',$1,true)", [user.id]);
+      await client.query(
+        `INSERT INTO vault_records(user_id,record_id,record_type,version,iv,ciphertext,updated_at_ms)
+       SELECT $1,i::text,'word',1,repeat('a',16),repeat('b',32),1 FROM generate_series(1,9999) AS i`,
+        [user.id],
+      );
+      await client.query('COMMIT');
+    } finally {
+      client.release();
+    }
+    const pair = await Promise.allSettled(
+      ['a', 'b'].map((recordId) => store.putRecord(user.id, { ...record, recordId })),
+    );
+    assert.equal(
+      pair.filter((result) => result.status === 'fulfilled' && result.value.ok).length,
+      1,
+    );
+    assert.equal(
+      pair.filter(
+        (result) => result.status === 'rejected' && result.reason instanceof AccountLimitError,
+      ).length,
+      1,
+    );
+    assert.equal(
+      (await store.putRecord(user.id, { ...record, recordId: '1', expectedVersion: 1 })).ok,
+      true,
+    );
+  });
 
   it('scopes login, refresh, token resolution and revocation to the verified identity', async () => {
     const first = await store.upsertGoogleUser('identity-1', 'old@example.org');

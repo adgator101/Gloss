@@ -25,7 +25,7 @@ function pcmWav(samples: number) {
   return wav;
 }
 
-async function startFixture(
+export async function startFixture(
   store: ApiStore,
   overrides: Record<string, string | undefined> = {},
   now = Date.now,
@@ -238,6 +238,11 @@ async function startFixture(
 
   return {
     base,
+    config,
+    oauthForBrowser(nonce: string, sub: string) {
+      lastNonce = nonce;
+      nextSub = sub;
+    },
     store,
     signIn,
     getLastFetch: () => ({ url: lastFetchUrl, init: lastFetchInit }),
@@ -363,6 +368,23 @@ export function testApi(name: string, createStore: () => ApiStore) {
       assert.equal(last.records.length, 1);
       assert.equal(last.records[0].deleted, true);
       assert.ok(last.cursor > second.cursor);
+    });
+
+    it('never exposes the workstation sign-in route in the deployable handler', async () => {
+      const response = await fetch(fx.base + '/v1/local/session', {
+        method: 'POST',
+        headers: {
+          Origin: fx.config.webOrigin,
+          'Content-Type': 'application/json',
+          'Sec-Fetch-Site': 'same-origin',
+        },
+        body: '{}',
+      });
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.get('set-cookie'), null);
+      const me = await fetch(fx.base + '/v1/auth/me');
+      assert.equal(me.status, 401);
+      assert.equal(me.headers.get('x-gloss-development'), null);
     });
 
     it('reports health features and enforces strict CORS allow-list', async () => {
