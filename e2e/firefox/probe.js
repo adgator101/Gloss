@@ -59,7 +59,7 @@ async function studio() {
       await browser.storage.local.get(['glossLearningStats', 'glossPracticeVault']);
     return stats?.totalReviews === 1 && vault && !JSON.stringify(vault).includes('crescent');
   });
-  await click('History');
+  await click('history', 'button[aria-label=History]');
   await until('missed-word', () => hasText('1 of 1 missed'));
   await click('close-history', 'button[aria-label=Close]');
   stage = 'session-storage';

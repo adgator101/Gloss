@@ -60,10 +60,11 @@ test('local midnight rolls the goal, and lookups and reviews share one streak ac
 test('sync combines adjacent streaks, bounded daily counts and explicit goal edits without duplicating reviews', () => {
   let left = changeDailyGoal(empty, 5, date(1));
   for (let day = 1; day <= 28; day++) left = updateStatsAfterReview(left, 'easy', date(day));
-  assert.equal(left.activity?.length, ACTIVITY_WINDOW);
+  assert.equal(left.activity?.length, 28);
+  const year = { day: '2026-03-01', reviews: 1 };
   assert.equal(statsSchema.safeParse(left).success, true);
   assert.equal(
-    statsSchema.safeParse({ ...left, activity: [...left.activity!, ...left.activity!] }).success,
+    statsSchema.safeParse({ ...left, activity: Array(ACTIVITY_WINDOW + 1).fill(year) }).success,
     false,
   );
   const right = updateStatsAfterLookup(empty, date(29));

@@ -1,4 +1,4 @@
-import { learningProgress, studyDay, XP_PER_LEVEL } from '@gloss/core';
+import { learningProgress, studyDay } from '@gloss/core';
 import { useMemo, useState } from 'react';
 import { Award, BookOpen, Database, Flame, Search, Target, Trash2 } from 'lucide-react';
 import { getWordSRS, isDueForReview } from '../services/srsService';
@@ -237,7 +237,7 @@ export const StatsPanel = ({
               background: tokens.accent,
               borderRadius: 6,
               height: '100%',
-              width: `${(progress.xpInLevel * 100) / XP_PER_LEVEL}%`,
+              width: `${(progress.xpInLevel * 100) / progress.levelSize}%`,
             }}
           />
         </div>

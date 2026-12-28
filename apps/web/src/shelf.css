@@ -1,0 +1,150 @@
+.shelf {
+  position: relative;
+  min-width: 0;
+}
+/* The board. Books stand on it, so it is drawn under them. */
+.shelf::after {
+  content: '';
+  display: block;
+  height: 16px;
+  background: var(--board, #c9cfe2);
+  border-bottom: 5px solid #0000002e;
+}
+.shelf-books {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  /* Room for a book to lift. */
+  padding-top: 18px;
+}
+.shelf-books::-webkit-scrollbar {
+  display: none;
+}
+.book {
+  position: relative;
+  display: flex;
+  flex: none;
+  justify-content: center;
+  padding: 20px 0 22px;
+  border-radius: 3px 3px 0 0;
+  background:
+    linear-gradient(90deg, #ffffff38, transparent 12%, transparent 80%, #00000033),
+    var(--cloth, var(--other));
+  color: white;
+}
+/* Stamped rules at the head and tail of the spine. */
+.book:not(.turned)::before,
+.book:not(.turned)::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  height: 5px;
+  border-block: 1.5px solid #ffffffa8;
+}
+.book:not(.turned)::before {
+  top: 9px;
+}
+.book:not(.turned)::after {
+  bottom: 9px;
+}
+.spine-word {
+  writing-mode: vertical-rl;
+  font: 700 var(--type, 18px) / 1 var(--serif);
+  align-self: center;
+  max-height: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obi {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  height: 34px;
+  background: #fff;
+  color: var(--cloth);
+  font: 800 13px/1 var(--sans);
+}
+.obi::before {
+  content: 'new';
+}
+.book[data-stage='new'] {
+  padding-bottom: 42px;
+}
+.gilt {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2.5px var(--gold);
+}
+.book[data-stage='mastered'] .spine-word {
+  color: #ffd977;
+}
+/* Fore-edge out: boards on both sides, pages between. */
+.turned {
+  padding: 0;
+  background: #4a4d6e;
+}
+.pages {
+  position: absolute;
+  inset: 5px 5px 0;
+  background: repeating-linear-gradient(90deg, #fffdf6 0 2px, #d8d3c2 2px 3px);
+}
+button.book {
+  transition: translate 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+button.book:is(:hover, :focus-visible):not(:disabled) {
+  translate: 0 -14px;
+}
+button.book:focus-visible {
+  outline-color: var(--ink);
+  outline-offset: -4px;
+  outline-width: 4px;
+}
+.on-wall button.book:focus-visible {
+  outline-color: #fff;
+}
+.slot {
+  display: flex;
+  align-items: flex-end;
+  flex: none;
+}
+.shelf-more {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 4px;
+  flex: none;
+  width: 58px;
+  height: 136px;
+  margin-left: 5px;
+  border: 2px dashed currentColor;
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1.1;
+}
+.shelf-more:hover {
+  background: #ffffff55;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .slot .book {
+    animation: shelve 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+    animation-delay: calc(min(var(--i, 0), 14) * 24ms);
+  }
+  @keyframes shelve {
+    from {
+      transform: translateY(40%);
+      opacity: 0;
+    }
+  }
+  .book.grow {
+    transition: height 0.9s 0.35s cubic-bezier(0.3, 1.4, 0.5, 1);
+  }
+}

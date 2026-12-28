@@ -1,37 +1,54 @@
-import { useState } from 'react';
-import { ArrowRight, ChevronDown, History, Search, Tag, LayoutGrid, Rows3 } from 'lucide-react';
+import { useState, type CSSProperties } from 'react';
+import { ArrowRight, ChevronDown, LayoutGrid, Library, Rows3, Search, Tag } from 'lucide-react';
 import {
   getWordSRS,
   isDueForReview,
   practiceKey,
+  recallChance,
+  wordStage,
   type computeWordStats,
   type SavedWord,
 } from '@gloss/core';
-
+import { Book } from './Shelf.tsx';
+import { clothFor, isDue } from './books.ts';
 import { SkillResults } from './WordSkills.tsx';
-import './wordbook.css';
 import type { useWordProgress } from './useWordProgress.ts';
+import './wordbook.css';
+
+const views = [
+  { id: 'shelf', label: 'Shelf view', Icon: Library },
+  { id: 'cards', label: 'Card view', Icon: LayoutGrid },
+  { id: 'list', label: 'List view', Icon: Rows3 },
+] as const;
+
+const sorts = {
+  newest: 'Newest first',
+  az: 'A to Z',
+  strongest: 'Remembered longest',
+  fading: 'Fading first',
+  kind: 'Part of speech',
+};
+type Sort = keyof typeof sorts;
 
 export function Wordbook({
   activity,
   onPick,
-  onHistory,
+  onOpen,
   busy,
   words,
   now,
   overview,
-  edit,
 }: {
   activity: ReturnType<typeof useWordProgress>;
   onPick: (item: SavedWord) => void;
-  onHistory: (item: SavedWord) => void;
+  onOpen: (item: SavedWord) => void;
   busy: boolean;
   words: SavedWord[];
   now: number;
   overview: ReturnType<typeof computeWordStats>;
-  edit: (item: SavedWord) => void;
 }) {
-  const [cards, setCards] = useState(true);
+  const [view, setView] = useState<(typeof views)[number]['id']>('shelf');
+  const [sort, setSort] = useState<Sort>('newest');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All words');
   const [tag, setTag] = useState('');
@@ -46,37 +63,49 @@ export function Wordbook({
   const term = search.trim().toLowerCase();
   const needsRecall = (item: SavedWord) =>
     activity.skills.get(practiceKey(item.word))?.recall !== 'first';
-  const visible = words.filter((item) => {
-    if (filter === 'Need recall' && !needsRecall(item)) return false;
-    if (filter === 'Due now' && !isDueForReview(item, now)) return false;
-    if (filter === 'Mastered' && getWordSRS(item, now).status !== 'mastered') return false;
-    if (activeTag && !item.tags?.includes(activeTag)) return false;
-    return [
-      item.word,
-      item.definition,
-      item.contextSentence,
-      item.notes,
-      item.sourceTitle,
-      ...(item.tags ?? []),
-    ].some((text) => text?.toLowerCase().includes(term));
-  });
+  const order: Record<Sort, (a: SavedWord, b: SavedWord) => number> = {
+    newest: (a, b) => b.savedAt - a.savedAt,
+    az: (a, b) => a.word.localeCompare(b.word),
+    strongest: (a, b) => (b.srs?.interval ?? 0) - (a.srs?.interval ?? 0),
+    fading: (a, b) => (recallChance(a.srs, now) ?? 2) - (recallChance(b.srs, now) ?? 2),
+    kind: (a, b) => clothFor(a).localeCompare(clothFor(b)) || a.word.localeCompare(b.word),
+  };
+  const visible = words
+    .filter((item) => {
+      if (filter === 'Need recall' && !needsRecall(item)) return false;
+      if (filter === 'Due now' && !isDueForReview(item, now)) return false;
+      if (filter === 'Mastered' && getWordSRS(item, now).status !== 'mastered') return false;
+      if (activeTag && !item.tags?.includes(activeTag)) return false;
+      return [
+        item.word,
+        item.definition,
+        item.contextSentence,
+        item.notes,
+        item.sourceTitle,
+        ...(item.tags ?? []),
+      ].some((text) => text?.toLowerCase().includes(term));
+    })
+    .sort(order[sort]);
+  const kinds = (['noun', 'verb', 'adjective', 'adverb', 'other'] as const)
+    .map((cloth) => ({ cloth, count: words.filter((w) => clothFor(w) === cloth).length }))
+    .filter((row) => row.count);
 
   return (
     <section className="collection">
       <div className="tools">
         <label className="search">
-          <Search />
+          <Search aria-hidden="true" />
           <input
             type="search"
             aria-label="Search words"
-            placeholder="Search words, notes…"
+            placeholder="Search words, notes, sources"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </label>
         {tags.length > 0 && (
-          <label className="tag-filter">
-            <Tag />
+          <label className="picker">
+            <Tag aria-hidden="true" />
             <select
               aria-label="Filter by tag"
               value={activeTag}
@@ -87,9 +116,23 @@ export function Wordbook({
                 <option key={name}>{name}</option>
               ))}
             </select>
-            <ChevronDown />
+            <ChevronDown aria-hidden="true" />
           </label>
         )}
+        <label className="picker">
+          <select
+            aria-label="Sort words"
+            value={sort}
+            onChange={(e) => setSort(e.target.value as Sort)}
+          >
+            {Object.entries(sorts).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown aria-hidden="true" />
+        </label>
       </div>
       <div className="browse-options">
         <div className="tabs">
@@ -105,63 +148,96 @@ export function Wordbook({
           ))}
         </div>
         <div className="view-choice" role="group" aria-label="Wordbook view">
-          <button
-            aria-label="Card view"
-            title="Card view"
-            aria-pressed={cards}
-            onClick={() => setCards(true)}
-          >
-            <LayoutGrid />
-          </button>
-          <button
-            aria-label="List view"
-            title="List view"
-            aria-pressed={!cards}
-            onClick={() => setCards(false)}
-          >
-            <Rows3 />
-          </button>
+          {views.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              aria-label={label}
+              title={label}
+              aria-pressed={view === id}
+              onClick={() => setView(id)}
+            >
+              <Icon />
+            </button>
+          ))}
         </div>
       </div>
       {activity.error && <p role="alert">{activity.error}</p>}
-      {visible.length ? (
-        <ul className={cards ? 'word-list cards' : 'word-list'}>
+      {!visible.length ? (
+        <div className="no-match">
+          <p>No words match these filters.</p>
+          <button className="btn" onClick={resetFilters}>
+            Clear filters
+          </button>
+        </div>
+      ) : view === 'shelf' ? (
+        <>
+          <div className="bookcase" role="group" aria-label="Your words">
+            {visible.map((item, i) => (
+              <span
+                className="slot entry"
+                key={practiceKey(item.word)}
+                data-due={isDue(item, now) || undefined}
+                style={{ '--i': i } as CSSProperties}
+              >
+                <Book
+                  item={item}
+                  reviews={activity.reviews.get(practiceKey(item.word))?.length}
+                  disabled={busy}
+                  label={item.word + (isDue(item, now) ? ', due for review' : '')}
+                  onOpen={() => onOpen(item)}
+                />
+              </span>
+            ))}
+          </div>
+          <div className="shelf-key">
+            <ul>
+              {kinds.map(({ cloth, count }) => (
+                <li key={cloth} data-cloth={cloth}>
+                  <i aria-hidden="true" />
+                  {count} {cloth === 'other' ? 'other' : cloth + (count === 1 ? '' : 's')}
+                </li>
+              ))}
+            </ul>
+            <p>
+              Taller books will stay in memory longer. Thicker ones have had more practice. A ribbon
+              means it’s time to review.
+            </p>
+          </div>
+        </>
+      ) : (
+        <ul className={view === 'cards' ? 'word-list cards' : 'word-list'}>
           {visible.map((item) => {
-            const status = getWordSRS(item, now).status;
-            const due = isDueForReview(item, now);
+            const due = isDue(item, now);
+            const stage = wordStage(item);
+            const chance = recallChance(item.srs, now);
             const tags = item.tags?.filter((t) => t !== 'Starter' && t !== activeTag);
             return (
-              <li data-due={due} className="word-row" key={practiceKey(item.word)}>
+              <li className="word-row" key={practiceKey(item.word)} data-cloth={clothFor(item)}>
                 <button
                   className="entry"
-                  title="Edit word"
+                  title="Open this word"
                   disabled={busy}
-                  onClick={() => edit(item)}
+                  onClick={() => onOpen(item)}
                 >
                   <span className="entry-word">
                     <strong>{item.word}</strong> <em>{item.partOfSpeech}</em>
                   </span>
-                  <span>
+                  <span className="entry-body">
                     <span className="meaning">{item.definition}</span>
-                    {!!tags?.length && <span className="tags">{tags.join(' · ')}</span>}
+                    {!!tags?.length && <span className="tags">{tags.join(', ')}</span>}
                     <SkillResults skills={activity.skills.get(practiceKey(item.word))} />
                   </span>
-                  {!cards && <span className={'status ' + status}>{status}</span>}
                 </button>
                 <div className="word-actions">
-                  {cards && (
-                    <span className="card-state">
-                      {due && status !== 'new' ? 'Due now' : status}
-                    </span>
-                  )}
-                  <button
-                    aria-label={'History for ' + item.word}
-                    title="View word history"
-                    disabled={busy || !activity.sessions}
-                    onClick={() => onHistory(item)}
-                  >
-                    <History />
-                  </button>
+                  <span className="card-state">
+                    {due
+                      ? 'Due now'
+                      : chance !== undefined
+                        ? Math.round(chance * 100) + '% likely to recall'
+                        : stage === 'new'
+                          ? 'New'
+                          : stage}
+                  </span>
                   <button
                     className="practice-word"
                     aria-label={'Practice ' + item.word}
@@ -169,20 +245,13 @@ export function Wordbook({
                     disabled={busy || !activity.sessions}
                     onClick={() => onPick(item)}
                   >
-                    {cards && 'Practice'} <ArrowRight />
+                    Practice <ArrowRight />
                   </button>
                 </div>
               </li>
             );
           })}
         </ul>
-      ) : (
-        <div className="no-match">
-          No words match these filters.{' '}
-          <button className="btn" onClick={resetFilters}>
-            Clear filters
-          </button>
-        </div>
       )}
     </section>
   );

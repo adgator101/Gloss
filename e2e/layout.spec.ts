@@ -1,6 +1,6 @@
 import { accessibilityIssues } from './accessibility.ts';
 import type { Page } from '@playwright/test';
-import { button, click, expect, fits, navigate, openStudio, test } from './fixtures.ts';
+import { button, click, expect, fits, navigate, openStudio, openWord, test } from './fixtures.ts';
 
 test('Studio fits small phones, tablets and laptops with empty and populated libraries', async ({
   page,
@@ -97,7 +97,8 @@ test('a narrow screen can set up a sentence for a chosen word and edit its last 
   await navigate(page, 'Wordbook');
   await page.getByLabel('Filter by tag').selectOption('journal');
   await expect(page.locator('.entry')).toHaveCount(1);
-  await page.locator('.entry').click();
+  await openWord(page, 'lucid');
+  await click(page, 'Edit word');
   await expect(page.getByLabel('Context sentence')).toHaveValue('A lucid explanation helped me.');
   await page.getByLabel('Tags').clear();
   await click(page, 'Save changes');
@@ -118,12 +119,11 @@ test('Today shows a capture in context and waits for the learner to start', asyn
   await expect(row).toContainText(sentence);
   await expect(row.locator('mark')).toHaveText('routes');
   await expect(page.locator('.word-focus')).toHaveCount(0);
-  await expect(page.getByRole('main')).not.toContainText('Directs something along a path.');
   await expect(page.locator('main .primary:visible')).toHaveText('Start practice');
   await accessibility(page);
   await click(page, 'Start practice');
   await expect(page.locator('.headword')).toHaveText('routes');
-  await expect(page.locator('.queue')).toHaveCount(0);
+  await expect(page.locator('.wall')).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe('#practice');
   await page.goBack();
   await expect(row).toBeVisible();
@@ -142,7 +142,7 @@ test('Wordbook keeps search, filters and word actions when moving between cards 
   await openStudio(page);
   await click(page, 'Add all five');
   await navigate(page, 'Wordbook');
-  await expect(page.locator('.cards .entry')).toHaveCount(5);
+  await expect(page.locator('.bookcase .entry')).toHaveCount(5);
   await page.getByLabel('Search words').fill('glean');
   await expect(page.locator('.entry')).toHaveCount(1);
   await click(page, 'List view');
@@ -155,6 +155,15 @@ test('Wordbook keeps search, filters and word actions when moving between cards 
   await fits(page);
   await click(page, 'Card view');
   await fits(page);
+  await page.getByLabel('Search words').clear();
+  await page.getByLabel('Sort words').selectOption('A to Z');
+  await expect(page.locator('.entry strong')).toHaveText([
+    'deft',
+    'glean',
+    'linger',
+    'lucid',
+    'nuance',
+  ]);
   await click(page, 'Practice glean');
   await expect(page.locator('.headword')).toHaveText('glean');
 });
@@ -175,7 +184,7 @@ test('Flashcards and Sentence builder launch directly and allow ungraded correct
   await accessibility(page);
   await click(page, 'Flip back');
   await expect(deck).not.toContainText('Clear and easy');
-  await click(page, 'Close');
+  await click(page, 'Exit practice');
   await games.getByRole('button', { name: /Sentence builder/ }).click();
   const bank = page.getByRole('group', { name: 'Word bank' });
   await bank.getByRole('button').first().click();
@@ -207,21 +216,51 @@ test('the activity chart separates review volume, exercise results and lifetime 
   await click(page, 'Flashcards');
   await click(page, 'Reveal meaning');
   await page.getByRole('button', { name: /^Again/i }).click();
-  await click(page, 'Close');
+  await expect(page.getByRole('dialog')).toContainText('comes back in 10 minutes');
+  await click(page, 'Exit practice');
   await navigate(page, 'Progress');
   const activity = page.getByRole('region', { name: 'Review activity' });
-  await expect(activity.getByRole('heading')).toHaveText('1 review');
-  await expect(page.locator('.lifetime')).toContainText('50%');
+  const detail = activity.locator('.day-detail');
+  await expect(activity).toContainText('2 days with your words');
+  await expect(activity).toContainText('2 reviews in the past year');
+  await expect(page.getByRole('region', { name: 'All time' })).toContainText('50%');
+  await expect(detail.getByRole('heading')).toHaveText('Today');
+  await expect(detail).toContainText('0%');
   await expect(page.locator('.day-words')).toHaveCount(0);
-  await click(page, '14 days');
-  await expect(activity.getByRole('heading')).toHaveText('2 reviews');
-  const bars = page.getByRole('group', { name: 'Reviews by date' }).getByRole('button');
-  await expect(bars).toHaveCount(14);
-  await bars.nth(6).click();
+  const day = activity.getByRole('slider', { name: 'Day' });
+  await expect(day).toHaveAttribute('aria-valuetext', 'Sunday, March 8, 1 review');
+  await day.press('ArrowLeft');
+  await expect(day).toHaveAttribute('aria-valuetext', 'Sunday, March 1, 1 review');
+  await expect(detail).toContainText('5 words');
   await expect(page.locator('.day-words')).toContainText('lucid');
   await page.setViewportSize({ width: 320, height: 740 });
   await fits(page);
   await accessibility(page);
   await page.locator('.day-words button').first().click();
-  await expect(page.getByRole('dialog')).toContainText('lucid');
+  await expect(page.getByRole('dialog', { name: 'lucid' })).toContainText('1 practice day');
+});
+
+test('Progress describes the collection and saves a picture of the week on this device', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-03-04T11:00:00+05:45'));
+  await openStudio(page);
+  await click(page, 'Add all five');
+  await page.getByLabel('Daily guess').fill('lucid');
+  await click(page, 'Check answer');
+  await click(page, 'Exit practice');
+  await navigate(page, 'Progress');
+  const week = page.getByRole('region', { name: 'This week' });
+  await expect(week.getByRole('heading')).toHaveText('You collected 5 words this week');
+  const pending = page.waitForEvent('download');
+  await click(page, 'Save as a picture');
+  expect((await pending).suggestedFilename()).toBe('gloss-week-2026-03-02.png');
+  await page.getByRole('button', { name: 'L, 2' }).click();
+  await expect(page.locator('.collection-facts .word-links')).toContainText('linger');
+  await page.getByText('How do I earn XP?').click();
+  await accessibility(page);
+  // Without a review this week, look back at the last one instead of at zeros.
+  await page.clock.setFixedTime(new Date('2026-03-09T09:00:00+05:45'));
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Last week' })).toContainText('5 words');
 });

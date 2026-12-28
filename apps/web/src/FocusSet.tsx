@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { ArrowRight, Check, CircleCheck, Clock3, RotateCcw, X } from 'lucide-react';
-import { drillSkill, XP_PER_CORRECT, type PracticeAttempt, type SavedWord } from '@gloss/core';
+import { attemptXp, drillSkill, type PracticeAttempt, type SavedWord } from '@gloss/core';
 import './focusSet.css';
 
 export interface FocusSlot {
@@ -115,7 +115,7 @@ export function FocusRecap({
   }, []);
   const attempts = finished.flatMap((row) => row.attempts);
   const first = attempts.filter((a) => !a.retry);
-  const xp = attempts.filter((a) => a.correct).length * XP_PER_CORRECT;
+  const xp = attempts.reduce((sum, a) => sum + attemptXp(a), 0);
   const earliest = finished
     .map((row) => row.item.srs?.dueAt)
     .filter((date): date is number => date !== undefined)
@@ -137,7 +137,7 @@ export function FocusRecap({
         </p>
         {earliest !== undefined && (
           <p className="set-review">
-            <Clock3 /> Next review for this set ·{' '}
+            <Clock3 /> Next review for this set{' '}
             {new Date(earliest).toLocaleString(undefined, {
               weekday: 'short',
               month: 'short',

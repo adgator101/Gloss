@@ -1,4 +1,5 @@
 import { mergeActivity, mergedStreak } from './progress.ts';
+import { statsXp } from './xp.ts';
 import { mergePractice } from './practiceLog.ts';
 import { DEFAULT_LEARNING_STATS, DEFAULT_SETTINGS } from './wordType.ts';
 import type {
@@ -435,6 +436,10 @@ export function mergeStats(local: LearningStats, remote: LearningStats): Learnin
     ...(activity.length ? { activity } : {}),
     todayReviews,
     todayLookups,
+    ...(safeLocal.xp !== undefined || safeRemote.xp !== undefined
+      ? { xp: Math.max(statsXp(safeLocal), statsXp(safeRemote)) }
+      : {}),
+    ...((remoteUpdated > localUpdated ? safeRemote : safeLocal).muted ? { muted: true } : {}),
     ...(updatedAt > 0 ? { updatedAt } : {}),
   };
 }

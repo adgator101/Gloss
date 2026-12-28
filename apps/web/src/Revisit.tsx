@@ -5,13 +5,12 @@ import {
   drillSkill,
   practiceKey,
   revisitTargets,
-  XP_PER_CORRECT,
+  attemptXp,
   type PracticeSession,
   type RevisitRow,
   type SavedWord,
 } from '@gloss/core';
 import { WordResult } from './FocusSet.tsx';
-import './revisit.css';
 
 const skills = {
   meaning: 'Match the meaning',
@@ -19,6 +18,7 @@ const skills = {
   typing: 'Type from memory',
   context: 'Fill in the blank',
   builder: 'Rebuild the sentence',
+  card: 'Flip the card',
   form: 'Choose the word form',
   phrase: 'Complete the phrase',
 };
@@ -67,7 +67,7 @@ export function RevisitList({
               {row.drills.map((kind) => (
                 <p key={kind}>{skills[kind]}</p>
               ))}
-              {row.waiting && <p>Later recall · Try tomorrow</p>}
+              {row.waiting && <p>Later recall: try tomorrow</p>}
               {row.needsSentence && <p>Add a sentence in Wordbook</p>}
             </div>
           </li>
@@ -82,7 +82,7 @@ export function RevisitList({
           {preview
             ? expanded
               ? 'Hide details'
-              : 'See details · ' + rows.length + ' words'
+              : 'See all ' + rows.length + ' words'
             : expanded
               ? 'Show fewer words'
               : 'Show all ' + ordered.length + ' words'}
@@ -94,7 +94,7 @@ export function RevisitList({
             Practice missed words <ArrowRight />
           </button>
           <span>
-            {count} {count === 1 ? 'exercise' : 'exercises'} · retries if needed
+            {count} {count === 1 ? 'exercise' : 'exercises'}, retries if needed
           </span>
         </div>
       )}
@@ -122,7 +122,7 @@ export function RevisitRecap({
   const rows = activePracticeStats([session], words);
   const first = session.attempts.filter((a) => !a.retry);
   const passed = first.filter((a) => a.correct).length;
-  const xp = session.attempts.filter((a) => a.correct).length * XP_PER_CORRECT;
+  const xp = session.attempts.reduce((sum, a) => sum + attemptXp(a), 0);
   const waiting = revisit.some(
     (row) => row.waiting && rows.some((r) => r.item.word === row.item.word),
   );

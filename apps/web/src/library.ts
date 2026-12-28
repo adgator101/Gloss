@@ -11,7 +11,11 @@ import {
   mergeHistory,
   type ExtensionSettings,
   type LookupHistoryEntry,
+  gradeMatch,
   gradePractice,
+  rateCard,
+  type PracticeSession,
+  type SRSRating,
   type PracticeRound,
   savedWordSchema,
   statsSchema,
@@ -198,7 +202,7 @@ export async function legacyLibrary(next?: Library): Promise<Library> {
 
 // Re-read for each attempt. Captures in another tab must survive a long session.
 // The revision check in accessLibrary protects the write during encryption.
-export async function recordPractice(round: PracticeRound, answer: string, target?: SavedWord) {
+async function readLatest(target?: SavedWord) {
   const current = await accessLibrary();
   if (target) {
     const latest = current.savedWords.find((w) => w.word === target.word && !w.deletedAt);
@@ -212,20 +216,75 @@ export async function recordPractice(round: PracticeRound, answer: string, targe
       throw new Error('This word changed. Reload to practice the latest version.');
     }
   }
-  const log = await decryptPractice(current.practiceVault);
-  const prior = log.find((s) => s.id === round.session.id);
-  if ((prior?.attempts.length ?? 0) !== round.session.attempts.length)
-    throw new Error('This session changed in another tab. Start a new session.');
-  const result = gradePractice(round, current.savedWords, current.stats, answer);
-  const sessions = mergePractice(log, [result.round.session]);
+  return { current, log: await decryptPractice(current.practiceVault) };
+}
+
+async function write(
+  { current, log }: Awaited<ReturnType<typeof readLatest>>,
+  session: PracticeSession,
+  { savedWords, stats }: Pick<Library, 'savedWords' | 'stats'>,
+) {
+  const sessions = mergePractice(log, [session]);
   const practiceVault = await encryptPractice(sessions);
-  const library = await accessLibrary({
-    ...current,
-    savedWords: result.savedWords,
-    stats: result.stats,
-    practiceVault,
+  const library = await accessLibrary({ ...current, savedWords, stats, practiceVault });
+  return { library, sessions, practiceVault };
+}
+
+function checkSession(log: PracticeSession[], session: PracticeSession) {
+  const prior = log.find((s) => s.id === session.id);
+  if ((prior?.attempts.length ?? 0) !== session.attempts.length)
+    throw new Error('This session changed in another tab. Start a new session.');
+}
+
+export async function recordPractice(
+  round: PracticeRound,
+  answer: string,
+  target?: SavedWord,
+  evidence: { ms?: number; hint?: boolean } = {},
+) {
+  const latest = await readLatest(target);
+  const { current, log } = latest;
+  checkSession(log, round.session);
+  const result = gradePractice(
+    round,
+    current.savedWords,
+    current.stats,
+    answer,
+    Date.now(),
+    Math.random,
+    { ...evidence, log: log.filter((s) => s.id !== round.session.id) },
+  );
+  const saved = await write(latest, result.round.session, result);
+  return { ...saved, round: result.round, correct: result.correct, xp: result.xp };
+}
+
+export async function recordCard(
+  session: PracticeSession | undefined,
+  target: SavedWord,
+  rating: SRSRating,
+  ms: number,
+) {
+  const latest = await readLatest(target);
+  const { current, log } = latest;
+  if (session) checkSession(log, session);
+  const result = rateCard(session, target, current.savedWords, current.stats, rating, Date.now(), {
+    ms,
+    log: log.filter((s) => s.id !== session?.id),
   });
-  return { library, round: result.round, correct: result.correct, sessions, practiceVault };
+  const saved = await write(latest, result.session, result);
+  return { ...saved, session: result.session, xp: result.xp };
+}
+
+export async function recordMatch(
+  round: PracticeRound,
+  pairs: { word: string; missed: boolean; ms: number }[],
+  ms: number,
+) {
+  const latest = await readLatest();
+  const { current, log } = latest;
+  const result = gradeMatch(round, pairs, current.savedWords, current.stats, ms, Date.now(), log);
+  const saved = await write(latest, result.round.session, result);
+  return { ...saved, session: result.round.session, xp: result.xp };
 }
 
 export const samples = [

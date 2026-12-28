@@ -1100,6 +1100,7 @@ export const saveLearningStats = async (stats: LearningStats): Promise<LearningS
 export const recordWordReview = async (
   word: string,
   rating: SRSRating,
+  xp?: number,
 ): Promise<{ word: SavedWord | null; stats: LearningStats; list: SavedWord[] }> => {
   return mutate(
     SAVED_WORDS_KEY,
@@ -1117,7 +1118,7 @@ export const recordWordReview = async (
       const now = Date.now();
       const updated = { ...item, srs: scheduleReview(item.srs, rating, now), updatedAt: now };
       const list = capSavedWordList(raw.map((entry) => (entry === item ? updated : entry)));
-      const stats = updateStatsAfterReview(current, rating, now);
+      const stats = updateStatsAfterReview(current, rating, now, { xp });
       // One write lets other extension pages observe the schedule and XP together.
       await db.set({ [SAVED_WORDS_KEY]: list, [LEARNING_STATS_KEY]: stats });
       return { word: updated, stats, list: list.filter((entry) => !entry.deletedAt) };

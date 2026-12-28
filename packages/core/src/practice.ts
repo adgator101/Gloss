@@ -9,6 +9,8 @@ import {
 } from './srsService.ts';
 import { practiceKey, type DrillKind, type PracticeSession } from './practiceLog.ts';
 import { drillSkill, wordActivity, type WordProgress } from './wordProgress.ts';
+import { dayIndex, reachesGoal, studyDay } from './progress.ts';
+import { GOAL_XP, PERFECT_XP, scoreAnswer, sumXp, type XpLine } from './xp.ts';
 import type { LearningStats, SavedWord, SRSRating } from './wordType.ts';
 
 type Random = () => number;
@@ -23,6 +25,8 @@ export interface Drill {
   retry?: boolean;
   hint?: string;
   tip?: string;
+  // Tiles in the bank that don't belong to the sentence.
+  decoys?: number;
 }
 
 export interface PracticeRound {
@@ -301,6 +305,24 @@ function scramble(sentence: string, rng: Random) {
   return tiles;
 }
 
+const plain = (token: string) => token.replace(/[^\p{L}\p{M}’'-]/gu, '').toLowerCase();
+
+function addDecoys(drill: Drill, pool: SavedWord[], rng: Random): Drill {
+  const used = new Set(drill.choices.map(plain));
+  const spare = new Set<string>();
+  for (const word of shuffle(pool, rng)) {
+    for (const token of (word.contextSentence || word.example || '').split(/\s+/u)) {
+      const text = plain(token);
+      if (text.length > 2 && !used.has(text) && text !== practiceKey(word.word)) spare.add(text);
+    }
+    if (spare.size > 12) break;
+  }
+  const extra = shuffle([...spare], rng).slice(0, 2);
+  return extra.length
+    ? { ...drill, choices: shuffle([...drill.choices, ...extra], rng), decoys: extra.length }
+    : drill;
+}
+
 function sentenceFor(target: SavedWord, kind: DrillKind) {
   for (const source of ['reading', 'example'] as const) {
     const text = (source === 'reading' ? target.contextSentence : target.example)
@@ -537,9 +559,17 @@ export function startPractice(
   const questions: Drill[] = [];
   if (mode === 'typing' || mode === 'builder') {
     // A suitable sentence might occur after the first eight due words.
+    const { skills } = wordActivity(active, history, now);
     for (const word of pool) {
       const drill = makeDrill(mode, word, active, rng);
-      if (drill) questions.push(drill);
+      // Once a word has been used correctly, spare tiles keep the sentence
+      // from solving itself by elimination.
+      if (drill)
+        questions.push(
+          mode === 'builder' && skills.get(practiceKey(word.word))?.usage === 'first'
+            ? addDecoys(drill, active, rng)
+            : drill,
+        );
       if (questions.length === 8) break;
     }
     if (!questions.length) {
@@ -583,10 +613,189 @@ export function startPractice(
   return { session: { id: crypto.randomUUID(), mode, startedAt: now, attempts: [] }, questions };
 }
 
+// Which placed tiles already follow the sentence. One missing or extra tile
+// should not mark everything after it as wrong.
+export function tilesInOrder(placed: string[], answer: string) {
+  const goal = answer.split(' ');
+  const length = Array.from({ length: placed.length + 1 }, () =>
+    new Array<number>(goal.length + 1).fill(0),
+  );
+  for (let i = placed.length - 1; i >= 0; i--)
+    for (let j = goal.length - 1; j >= 0; j--)
+      length[i][j] =
+        placed[i] === goal[j]
+          ? 1 + length[i + 1][j + 1]
+          : Math.max(length[i + 1][j], length[i][j + 1]);
+  const kept = placed.map(() => false);
+  for (let i = 0, j = 0; i < placed.length && j < goal.length; ) {
+    if (placed[i] === goal[j]) {
+      kept[i++] = true;
+      j++;
+    } else if (length[i + 1][j] >= length[i][j + 1]) i++;
+    else j++;
+  }
+  return kept;
+}
+
 export function checkAnswer(drill: Drill, input: string) {
   const normalize = (value: string) =>
     value.normalize('NFC').trim().replace(/\s+/gu, ' ').replaceAll('’', "'").toLowerCase();
   return normalize(input) === normalize(drill.answer);
+}
+
+// Leaving a question open must not count as minutes of practice.
+const clampMs = (ms?: number) => Math.min(120_000, Math.max(0, Math.round(ms ?? 0)));
+
+function daysSince(word: SavedWord, now: number) {
+  const last = word.srs?.lastReviewedAt;
+  return last ? Math.max(0, dayIndex(studyDay(now)) - dayIndex(studyDay(last))) : 0;
+}
+
+// A review that has come due is never extra, however soon it follows a miss.
+function practicedToday(log: PracticeSession[], word: SavedWord, kind: DrillKind, now: number) {
+  if (word.srs && word.srs.status !== 'new' && word.srs.dueAt <= now) return false;
+  const today = studyDay(now);
+  return log.some(
+    (session) =>
+      studyDay(session.startedAt) === today &&
+      session.attempts.some(
+        (a) =>
+          a.correct &&
+          a.kind === kind &&
+          practiceKey(a.word) === practiceKey(word.word) &&
+          studyDay(a.at ?? session.startedAt) === today,
+      ),
+  );
+}
+
+// One deck is one session, so its ratings sit next to the other practice.
+export function rateCard(
+  session: PracticeSession | undefined,
+  target: SavedWord,
+  words: SavedWord[],
+  stats: LearningStats,
+  rating: SRSRating,
+  now = Date.now(),
+  { ms, log = [] }: { ms?: number; log?: PracticeSession[] } = {},
+) {
+  const word = words.find((w) => w.word === target.word && !w.deletedAt);
+  if (!word) throw new Error('This word is no longer available. Start a new deck.');
+  const xp = scoreAnswer({
+    kind: 'card',
+    correct: rating !== 'again',
+    repeat: practicedToday(session ? [...log, session] : log, word, 'card', now),
+  });
+  const earned = sumXp(xp);
+  if (reachesGoal(stats, now)) xp.push({ reason: 'goal', xp: GOAL_XP, label: 'Daily goal' });
+  const deck: PracticeSession = session ?? {
+    id: crypto.randomUUID(),
+    mode: 'cards',
+    startedAt: now,
+    attempts: [],
+  };
+  const next: PracticeSession = {
+    ...deck,
+    completedAt: now,
+    attempts: [
+      ...deck.attempts,
+      {
+        word: word.word,
+        kind: 'card',
+        correct: rating !== 'again',
+        retry: false,
+        at: now,
+        days: daysSince(word, now),
+        rating,
+        xp: sumXp(xp),
+        ...(ms === undefined ? {} : { ms: clampMs(ms) }),
+      },
+    ],
+  };
+  const srs = scheduleReview(word.srs, rating, now);
+  return {
+    session: next,
+    savedWords: words.map((w) => (w === word ? { ...w, srs, updatedAt: now } : w)),
+    stats: updateStatsAfterReview(stats, rating, now, { xp: earned, ms: clampMs(ms) }),
+    xp,
+  };
+}
+
+export const MATCH_MIN = 4;
+export function startMatch(
+  words: SavedWord[],
+  now = Date.now(),
+  rng: Random = Math.random,
+): PracticeRound {
+  const seen = new Set<string>();
+  const pool = words.filter((w) => {
+    const meaning = practiceKey(w.definition);
+    if (w.deletedAt || !w.word.trim() || !meaning || seen.has(meaning)) return false;
+    seen.add(meaning);
+    return true;
+  });
+  if (pool.length < MATCH_MIN) throw new Error('Save ' + MATCH_MIN + ' words to play Match.');
+  // Start with the words due soonest, then mix in others so rounds vary.
+  const due = getDueWords(pool, now).slice(0, 4);
+  const rest = shuffle(
+    pool.filter((w) => !due.includes(w)),
+    rng,
+  );
+  const targets = shuffle([...due, ...rest].slice(0, 6), rng);
+  return {
+    session: { id: crypto.randomUUID(), mode: 'match', startedAt: now, attempts: [] },
+    questions: targets.map((w) => ({
+      kind: 'meaning',
+      word: w.word,
+      prompt: w.word,
+      answer: w.definition,
+      choices: [],
+      partOfSpeech: w.partOfSpeech,
+    })),
+  };
+}
+
+// A round is saved once, when the board is clear. Every mismatched word is a
+// miss followed by the retry that cleared it.
+export function gradeMatch(
+  round: PracticeRound,
+  pairs: { word: string; missed: boolean; ms: number }[],
+  words: SavedWord[],
+  stats: LearningStats,
+  ms: number,
+  now = Date.now(),
+  log: PracticeSession[] = [],
+) {
+  let state = {
+    round: {
+      ...round,
+      questions: pairs.map(({ word }) => round.questions.find((q) => q.word === word)!),
+    },
+    savedWords: words,
+    stats,
+  };
+  const xp: XpLine[] = [];
+  const answer = (input: string, time: number) => {
+    const next = gradePractice(
+      state.round,
+      state.savedWords,
+      state.stats,
+      input,
+      now,
+      Math.random,
+      {
+        ms: time,
+        log,
+      },
+    );
+    xp.push(...next.xp);
+    state = next;
+  };
+  for (const [i, pair] of pairs.entries())
+    answer(pair.missed ? '' : state.round.questions[i].answer, pair.ms);
+  while (state.round.session.attempts.length < state.round.questions.length)
+    answer(state.round.questions[state.round.session.attempts.length].answer, 0);
+  const session = { ...state.round.session, completedAt: now, ms: Math.round(ms) };
+  return { ...state, round: { ...state.round, session }, xp };
 }
 
 export function gradePractice(
@@ -596,6 +805,7 @@ export function gradePractice(
   input: string,
   now = Date.now(),
   rng: Random = Math.random,
+  { ms, hint, log = [] }: { ms?: number; hint?: boolean; log?: PracticeSession[] } = {},
 ) {
   const { session } = round;
   const questions = [...round.questions];
@@ -606,13 +816,38 @@ export function gradePractice(
   const correct = checkAnswer(question, input);
   const previous = session.attempts.filter((a) => a.word === word.word);
   const rating: SRSRating = !correct ? 'again' : previous.some((a) => !a.correct) ? 'hard' : 'good';
-  const attempts = [
+  const retry = !!question.retry;
+  const days = daysSince(word, now);
+  const firstTry = [...session.attempts, { correct, retry }];
+  const run = firstTry.length - 1 - firstTry.findLastIndex((a) => !a.correct || a.retry);
+  const xp = scoreAnswer({
+    kind: question.kind,
+    correct,
+    retry,
+    hint,
+    days,
+    run,
+    match: session.mode === 'match',
+    repeat: practicedToday([...log, session], word, question.kind, now),
+  });
+  const attempts: PracticeSession['attempts'] = [
     ...session.attempts,
-    { word: word.word, kind: question.kind, correct, retry: !!question.retry },
+    {
+      word: word.word,
+      kind: question.kind,
+      correct,
+      retry,
+      at: now,
+      days,
+      ...(ms === undefined ? {} : { ms: clampMs(ms) }),
+      ...(hint ? { hint } : {}),
+    },
   ];
   if (!correct && !question.retry) {
     const choices =
-      question.kind === 'builder' ? scramble(question.answer, rng) : shuffle(question.choices, rng);
+      question.kind === 'builder' && !question.decoys
+        ? scramble(question.answer, rng)
+        : shuffle(question.choices, rng);
     questions.push({ ...question, choices, retry: true });
     // Reserve a retry for every first miss without an endless loop. In a hard
     // round, trade an unseen primary exercise for a retry before the 12th slot.
@@ -623,15 +858,23 @@ export function gradePractice(
   }
   const srs = scheduleReview(word.srs, rating, now, previous.length > 0);
   const savedWords = words.map((w) => (w === word ? { ...w, srs, updatedAt: now } : w));
+  const finished = attempts.length === questions.length;
+  if (finished && attempts.length >= 5 && attempts.every((a) => a.correct))
+    xp.push({ reason: 'perfect', xp: PERFECT_XP, label: 'Perfect round' });
+  // The goal bonus is added by the stats update, once a day.
+  const earned = sumXp(xp);
+  if (reachesGoal(stats, now)) xp.push({ reason: 'goal', xp: GOAL_XP, label: 'Daily goal' });
+  attempts[attempts.length - 1].xp = sumXp(xp);
   const updated: PracticeSession = {
     ...session,
     attempts,
-    ...(attempts.length === questions.length ? { completedAt: now } : {}),
+    ...(finished ? { completedAt: now } : {}),
   };
   return {
     round: { questions, session: updated },
     savedWords,
-    stats: updateStatsAfterReview(stats, rating, now),
+    stats: updateStatsAfterReview(stats, rating, now, { xp: earned, ms: clampMs(ms) }),
     correct,
+    xp: xp as XpLine[],
   };
 }

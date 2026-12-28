@@ -1,4 +1,4 @@
-import { XP_PER_CORRECT } from '@gloss/core';
+import { CARD_XP, XP_PER_CORRECT } from '@gloss/core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -24,7 +24,7 @@ interface StudyPanelProps {
   tokens: ThemeTokens;
   savedWords: SavedWord[];
   ttsFallback: boolean;
-  onRateWord: (word: string, rating: SRSRating) => Promise<void> | void;
+  onRateWord: (word: string, rating: SRSRating, xp?: number) => Promise<void> | void;
   onPlayAudio?: (url: string) => void;
   onSpeakTts?: (word: string) => void;
   onOpenLookup: () => void;
@@ -123,7 +123,7 @@ export const StudyPanel = ({
       setIsRating(true);
       setRateErrorState(null);
       try {
-        await onRateWord(currentCard.word, rating);
+        await onRateWord(currentCard.word, rating, CARD_XP);
         setSessionReviewed((prev) => prev + 1);
         setFlippedWordKey(null);
         setPracticeDeck((remaining) => {

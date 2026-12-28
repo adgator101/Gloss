@@ -12,6 +12,7 @@ import {
   gradePractice,
   importEncryptedVault,
   mergePractice,
+  MAX_PRACTICE_SESSIONS,
   mergeSyncPayloads,
   openSyncPayload,
   activePracticeStats,
@@ -194,7 +195,7 @@ test('a corrected miss still has a short SM-2 interval and repeated success cann
   assert.equal(library[0].srs?.repetitions, 1);
 });
 
-test('history merges partial and completed records by ID and keeps the most recent 100', () => {
+test('history merges partial and completed records by ID and keeps the most recent sessions', () => {
   const completed = {
     ...journal[0],
     completedAt: now + 1,
@@ -202,12 +203,12 @@ test('history merges partial and completed records by ID and keeps the most rece
   };
   assert.deepEqual(mergePractice(journal, [completed], journal), [completed]);
   assert.deepEqual(mergePractice([completed], journal), [completed]);
-  const many = Array.from({ length: 120 }, (_, i) => ({
+  const many = Array.from({ length: MAX_PRACTICE_SESSIONS + 20 }, (_, i) => ({
     ...completed,
     id: String(i),
     startedAt: i,
   }));
-  assert.equal(mergePractice(many).length, 100);
+  assert.equal(mergePractice(many).length, MAX_PRACTICE_SESSIONS);
   assert.equal(mergePractice(many).at(-1)?.startedAt, 20);
 });
 

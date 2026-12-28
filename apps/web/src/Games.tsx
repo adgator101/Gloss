@@ -1,114 +1,145 @@
-import { ArrowRight } from 'lucide-react';
-import { canBuildSentence, getDueWords } from '@gloss/core';
-import type { DashboardProps } from './Dashboard.tsx';
+import { canBuildSentence, getDueWords, MATCH_MIN, practiceKey, type SavedWord } from '@gloss/core';
+import type { DashboardProps } from './MorePractice.tsx';
+import type { useWordProgress } from './useWordProgress.ts';
 import './games.css';
 
-export function DeckArt() {
-  return (
-    <svg
-      className="game-art"
-      viewBox="0 0 100 84"
-      aria-hidden="true"
-      stroke="#1d524b"
-      strokeWidth="2.4"
-      strokeLinejoin="round"
-      strokeLinecap="round"
-    >
-      <g transform="rotate(-16 46 44)">
-        <rect x="11" y="11" width="55" height="60" rx="7" fill="#75bda5" />
-        <rect x="17" y="17" width="43" height="48" rx="4" fill="#aeebd4" />
-      </g>
-      <g transform="rotate(12 55 42)">
-        <rect x="28" y="10" width="55" height="66" rx="7" fill="#fcfff5" />
-        <path d="M55 20l5 10 11 2-8 8 2 11-10-5-10 5 2-11-8-8 11-2Z" fill="#ffcc58" />
-        <path d="M40 60h30m-23 6h17" />
-      </g>
-      <path d="M77 9l3-6m6 11 7-5m-3 13h6" stroke="#ba6c21" strokeWidth="3" />
-    </svg>
-  );
-}
+export type GameActions = { review: () => void; addSentence: () => void; match: () => void };
 
-export function TileArt() {
-  return (
-    <svg
-      className="game-art"
-      viewBox="0 0 104 82"
-      aria-hidden="true"
-      stroke="#254468"
-      strokeWidth="2.4"
-      strokeLinejoin="round"
-      strokeLinecap="round"
-    >
-      <g transform="rotate(-6 53 44)">
-        <rect x="5" y="38" width="29" height="32" rx="6" fill="#95bcea" />
-        <rect x="5" y="34" width="29" height="31" rx="6" fill="#fffdf6" />
-        <rect x="39" y="38" width="22" height="32" rx="6" fill="#d59945" />
-        <rect x="39" y="34" width="22" height="31" rx="6" fill="#ffcc5b" />
-        <path d="M13 56l6-13 6 13m-10-4h8m24-9v12h7" strokeWidth="3" />
-        <rect
-          x="66"
-          y="35"
-          width="32"
-          height="34"
-          fill="none"
-          rx="6"
-          strokeDasharray="3 6"
-          stroke="#7497bc"
-        />
-      </g>
-      <g transform="rotate(13 70 22)">
-        <rect x="60" y="6" width="29" height="31" rx="6" fill="#7ca8da" />
-        <rect x="60" y="2" width="29" height="31" rx="6" fill="#d8ecff" />
-        <path d="M79 11h-9v14h9m-9-7h8" strokeWidth="3" />
-      </g>
-      <path d="M27 24Q29 7 50 11m-6-6 7 6-8 6" fill="none" stroke="#3970aa" strokeWidth="3" />
-    </svg>
-  );
-}
+// Shown only on the covers, when no saved word is safe to print there.
+const spare = (
+  [
+    ['margin', 'The space beside the text on a page.', 'She wrote her best ideas in the margin.'],
+    ['shelf', 'A flat board that holds books.', 'He left the last shelf empty for later.'],
+  ] as const
+).map(
+  ([word, definition, example]): SavedWord => ({
+    word,
+    definition,
+    example,
+    partOfSpeech: 'noun',
+    phonetic: null,
+    savedAt: 0,
+  }),
+);
 
-export type GameActions = { review: () => void; addSentence: () => void };
+const seconds = (ms: number) => (ms / 1000).toFixed(1) + ' s';
+
+// The covers are set with the learner's own words. Words that are due, or are
+// the answer to today's recall, never appear on them.
 export function Games({
   review,
   addSentence,
+  match,
   words,
   now,
   busy,
   start,
-}: GameActions & Pick<DashboardProps, 'words' | 'busy' | 'start'> & { now: number }) {
-  const count = Math.min(10, getDueWords(words, now).length || words.length);
+  activity,
+  secret = new Set(),
+}: GameActions &
+  Pick<DashboardProps, 'words' | 'busy' | 'start'> & {
+    now: number;
+    activity: ReturnType<typeof useWordProgress>;
+    secret?: Set<SavedWord>;
+  }) {
+  const cards = Math.min(10, getDueWords(words, now).length || words.length);
   const sentences = Math.min(8, words.filter(canBuildSentence).length);
+  const open = words.filter((w) => !secret.has(w));
+  const short = (item: SavedWord) => Array.from(item.word).length <= 11;
+  const own = new Set(words.map((w) => practiceKey(w.word)));
+  const others = spare.filter((w) => !own.has(practiceKey(w.word)));
+  const shown = [...open.filter(short), ...others, ...spare];
+  const sentence =
+    [...open, ...others].find((w) => {
+      const text = w.contextSentence || w.example;
+      return text && canBuildSentence(w) && text.length < 70;
+    }) ?? spare[0];
+  const tokens = (sentence.contextSentence || sentence.example)!.split(/\s+/u).slice(0, 7);
+  // A fixed jumble. Shuffling on every render would make the cover flicker.
+  const jumble = [5, 3, 6, 2, 4].filter((i) => i < tokens.length);
+  const tile = (i: number) => (
+    <i key={i} data-key={practiceKey(tokens[i]).startsWith(practiceKey(sentence.word))}>
+      {tokens[i]}
+    </i>
+  );
+  const best = activity.records.match;
+  const ready = words.length >= MATCH_MIN || !words.length;
   return (
-    <section className="play-modes" aria-label="Practice games">
-      <button className="launch-deck" onClick={review} disabled={busy}>
-        <DeckArt />
-        <span>
-          <strong>Flashcards</strong>
-          <span>
-            {count
-              ? 'Flip and rate ' + count + (count === 1 ? ' card' : ' cards')
-              : 'Add 5 starters and flip'}
-          </span>
-        </span>
-        <ArrowRight />
-      </button>
-      <button
-        className="launch-builder"
-        onClick={() => (!words.length || sentences ? start('builder') : addSentence())}
-        disabled={busy}
-      >
-        <TileArt />
-        <span>
+    <section className="games" aria-label="Practice games">
+      <h2>Play with your words</h2>
+      <div className="covers">
+        <button
+          className="cover cover-builder"
+          onClick={() => (!words.length || sentences ? start('builder') : addSentence())}
+          disabled={busy}
+        >
           <strong>Sentence builder</strong>
-          <span>
+          <span className="cover-note">
             {!words.length
               ? 'Add 5 starters and build'
               : sentences
-                ? 'Rebuild ' + sentences + (sentences === 1 ? ' sentence' : ' sentences')
+                ? sentences === 1
+                  ? 'Rebuild a sentence you saved'
+                  : 'Rebuild ' + sentences + ' of your sentences'
                 : 'Add a sentence to play'}
           </span>
-        </span>
-        <ArrowRight />
-      </button>
+          <span className="cover-art" aria-hidden="true">
+            <span className="tiles">{jumble.map(tile)}</span>
+            <span className="tiles stick">{[0, 1].map(tile)}</span>
+          </span>
+        </button>
+        <button className="cover cover-match" onClick={match} disabled={busy || !ready}>
+          <strong>Match</strong>
+          <span className="cover-note">
+            {!words.length
+              ? 'Add 5 starters and pair up'
+              : !ready
+                ? 'Save ' + MATCH_MIN + ' words to play'
+                : best
+                  ? 'Beat your best, ' + seconds(best.ms)
+                  : 'Pair words with meanings, fast'}
+          </span>
+          <span className="cover-art pairs" aria-hidden="true">
+            {shown.slice(0, 2).map((w) => (
+              <span key={w.word}>
+                <i>{w.word}</i>
+                <i>{w.definition}</i>
+              </span>
+            ))}
+          </span>
+        </button>
+        <button className="cover cover-cards" onClick={review} disabled={busy}>
+          <strong>Flashcards</strong>
+          <span className="cover-note">
+            {cards
+              ? 'Flip and rate ' + cards + (cards === 1 ? ' card' : ' cards')
+              : 'Add 5 starters and flip'}
+          </span>
+          <span className="cover-art deck-art" aria-hidden="true">
+            <i />
+            <i />
+            <i>{shown[1 % shown.length].word}</i>
+          </span>
+        </button>
+        <button className="cover cover-typing" onClick={() => start('typing')} disabled={busy}>
+          <strong>Typing recall</strong>
+          <span className="cover-note">
+            {words.length
+              ? 'Type ' + Math.min(8, words.length) + ' from their meanings'
+              : 'Add 5 starters and type'}
+          </span>
+          <span className="cover-art keys-art" aria-hidden="true">
+            <span>{shown[0].definition}</span>
+            <span>
+              {Array.from(shown[0].word)
+                .slice(0, 9)
+                .map((letter, i) => (
+                  <i key={i}>{i < 2 ? letter : ''}</i>
+                ))}
+            </span>
+          </span>
+        </button>
+      </div>
     </section>
   );
 }

@@ -749,8 +749,8 @@ const ToolBarUI = () => {
     [editingWord, showToast],
   );
 
-  const handleRateWord = useCallback(async (word: string, rating: SRSRating) => {
-    const result = await wordService.recordWordReview(word, rating);
+  const handleRateWord = useCallback(async (word: string, rating: SRSRating, xp?: number) => {
+    const result = await wordService.recordWordReview(word, rating, xp);
     setSavedWords(result.list);
     setStats(result.stats);
     if (!result.word)

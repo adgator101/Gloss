@@ -1,18 +1,3 @@
-.recall-stars,
-.spell-tools,
-.spell-tools button,
-.game-clue,
-.recall-intro,
-.recall-finish {
-  display: flex;
-  align-items: center;
-}
-.pip {
-  display: block;
-  flex: none;
-  width: 92px;
-  overflow: visible;
-}
 .pip-head,
 .pip-eyes,
 .pip-bounce,
@@ -21,105 +6,53 @@
   transform-box: fill-box;
 }
 .recall-stars {
+  display: flex;
   gap: 4px;
-  color: #a7741e;
 }
 .recall-stars svg {
-  width: 19px;
-  height: 19px;
-  fill: #fffcf4;
+  width: 24px;
+  height: 24px;
+  color: var(--ink);
+  stroke-width: 1.8;
 }
 .recall-stars .lit {
-  fill: #ffbf31;
-  color: #965e09;
+  fill: var(--gold);
+}
+[data-theme='recall'] .recall-stars .lit,
+.summary .recall-stars .lit {
+  fill: var(--ink);
 }
 .game-clue {
-  gap: 28px;
-  margin-bottom: 36px;
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  margin-bottom: 24px;
 }
 .game-clue .pip {
-  width: 135px;
-}
-.game-clue .drill-label {
-  color: var(--brand);
-}
-.practice .exercise .game-clue .drill-prompt p {
-  font: 400 clamp(26px, 3.3vw, 40px)/1.25 var(--serif);
-  letter-spacing: -0.035em;
-  text-wrap: pretty;
-  margin: 8px 0 0;
+  width: clamp(104px, 15vw, 168px);
 }
 .game-clue .drill-prompt {
-  margin: 0;
-}
-.game-clue small {
-  display: block;
-  margin-top: 10px;
-  font-size: 17px;
-  color: var(--muted);
-}
-.practice .game-milestone {
-  font-weight: 700;
-}
-.recall-game .practice-header .lit {
-  animation: pip-pop 0.32s ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-  .recall-game .practice-header .lit {
-    animation: none;
-  }
-}
-@media (max-width: 400px) {
-  .recall-game .practice-header .recall-stars {
-    gap: 2px;
-  }
-  .recall-game .practice-header .recall-stars svg {
-    width: 14px;
-    height: 14px;
-  }
-}
-.practice .exercise:has(.game-clue) {
-  padding-bottom: 12px;
-}
-.practice .exercise:has(.game-clue) + .answer-strip:not(.success, .missed) {
-  border-top: 1px solid var(--line);
-  padding-top: 22px;
-}
-.practice.recall-game {
-  background: linear-gradient(#fff8e7, #fff 30%);
-}
-.recall-intro {
-  gap: 12px;
-  margin-bottom: 15px;
-}
-.recall-intro .pip {
-  width: 70px;
-}
-.focus-question .recall-intro h3 {
-  margin: 0;
-}
-.feedback-buddy .pip {
-  width: 76px;
-}
-.recall-finish {
-  flex-direction: column;
-  gap: 8px;
-}
-.recall-finish .pip {
-  width: 108px;
-}
-.recall-finish .recall-stars svg {
-  width: 26px;
-  height: 26px;
+  margin-bottom: 0;
 }
 .recall-play {
-  min-width: 0;
   width: 100%;
+  min-width: 0;
   container-type: inline-size;
 }
 .spell-board {
   position: relative;
   min-width: 0;
+}
+input.recall-field {
+  display: block;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 16px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  font-size: 22px;
 }
 .spell-board.slotted input.recall-field {
   position: absolute;
@@ -129,41 +62,38 @@
   margin: 0;
   padding: 0;
   border: 0;
-  font-size: 18px;
   opacity: 0;
-  width: 100%;
   cursor: text;
 }
 .letter-tray {
   display: flex;
-  gap: clamp(3px, 1cqw, 9px);
+  gap: clamp(3px, 1cqw, 8px);
   pointer-events: none;
 }
 .letter {
+  position: relative;
   display: grid;
   place-items: center;
-  flex: 0 1 62px;
+  flex: 0 1 64px;
   min-width: 0;
-  max-width: 16cqw;
+  max-width: calc(100cqw / var(--letters, 6));
   aspect-ratio: 0.87;
-  max-height: 72px;
-  min-height: 38px;
-  font-size: clamp(17px, 7cqw, 34px);
-  font-weight: 750;
-  text-transform: uppercase;
-  background: #f6f8f6;
+  max-height: 74px;
+  min-height: 40px;
+  border: 2px solid #8a90ab;
+  border-bottom: 5px solid #8a90ab;
+  border-radius: clamp(5px, 1.6cqw, 9px);
+  background: white;
   color: var(--ink);
-  border: 1.6px solid #b4c6bc;
-  border-bottom-width: 4px;
-  border-radius: clamp(6px, 2cqw, 12px);
+  font-size: clamp(17px, 7cqw, 36px);
+  font-weight: 800;
+  text-transform: uppercase;
   pointer-events: auto;
   cursor: text;
-  position: relative;
   user-select: none;
 }
-.letter.filled {
-  background: #eaf4ed;
-  border-color: #76a392;
+.practice .letter {
+  border-color: var(--ink);
 }
 .letter-tray:has(.letter:nth-child(9)) .letter {
   font-size: clamp(15px, 5.6cqw, 32px);
@@ -171,87 +101,73 @@
 .letter-tray:has(.letter:nth-child(11)) .letter {
   font-size: clamp(14px, 4.7cqw, 30px);
 }
-.slotted:focus-within .letter.current,
-.slotted:focus-within .letter.selected {
-  outline: 2px solid var(--brand);
+.letter.filled {
+  border-color: var(--ink);
+}
+.slotted:focus-within .letter:is(.current, .selected),
+.slotted:focus-within .letter-tray:not(:has(.current)) .letter:last-child {
+  outline: 3px solid var(--brand);
   outline-offset: 2px;
-  border-color: var(--brand);
-  background: #fff;
+}
+.practice[data-theme='typing'] .slotted:focus-within .letter:is(.current, .selected) {
+  outline-color: var(--gold);
 }
 .slotted:focus-within .letter.current:not(.filled)::before {
   content: '';
-  height: 48%;
-  width: 2px;
-  background: var(--brand);
   position: absolute;
-}
-.slotted:focus-within .letter-tray:not(:has(.current)) .letter:last-child {
-  box-shadow: 0 0 0 2px var(--brand);
+  width: 3px;
+  height: 46%;
+  background: var(--ink);
 }
 .judged .letter {
   cursor: auto;
 }
 .judged .letter.matched {
-  background: #146854;
-  border-color: #084b3b;
+  background: var(--good);
+  border-color: #054a33;
   color: white;
 }
 .judged .letter.changed {
-  background: #ffe5bf;
-  border-color: #c56e25;
-  color: #742f10;
-  border-style: dashed;
+  background: var(--rust-soft);
+  border-color: var(--rust);
+  color: var(--rust);
 }
 .spell-tools {
-  min-height: 45px;
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: 6px;
   flex-wrap: wrap;
-  color: var(--muted);
-  font-size: 15px;
-  font-weight: 560;
+  gap: 6px;
+  min-height: 48px;
+  margin-top: 8px;
 }
 .spell-tools button {
-  color: #85500d;
-  gap: 5px;
-  font-weight: 680;
-  padding: 9px 0 9px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-weight: 700;
 }
 .spell-tools button:hover {
   text-decoration: underline;
 }
 .spell-tools svg {
-  width: 17px;
-  height: 17px;
-  fill: #ffe497;
+  width: 18px;
+  height: 18px;
 }
-.recall-play:has(.judged) {
-  padding-bottom: 30px;
-}
-@media (max-width: 590px) {
+@media (max-width: 640px) {
   .game-clue {
-    gap: 12px;
-    margin-bottom: 24px;
     flex-direction: column;
-    text-align: center;
-  }
-  .game-clue .drill-label {
-    justify-content: center;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 18px;
   }
   .game-clue .pip {
-    width: 100px;
+    width: 84px;
   }
-  .game-clue .drill-label span {
-    font-size: 14px;
-  }
-  .practice .exercise .game-clue .drill-prompt p {
-    font-size: 25px;
-  }
-  .practice .letter-tray {
-    justify-content: center;
-  }
-  .feedback-buddy .pip {
-    width: 50px;
+  .recall-stars svg {
+    width: 20px;
+    height: 20px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -292,10 +208,6 @@
   }
   .judged .letter:nth-child(n + 5) {
     animation-delay: 0.16s;
-  }
-  .earned-xp,
-  .recall-finish .lit {
-    animation: pip-pop 0.35s ease-out;
   }
 }
 @keyframes pip-read {
@@ -344,22 +256,4 @@
   100% {
     transform: none;
   }
-}
-
-.empty-desk .play-starters {
-  display: inline-flex;
-  gap: 7px;
-  align-items: center;
-  justify-content: center;
-  margin-top: 18px;
-  min-height: 42px;
-  font-weight: 650;
-  font-size: 15px;
-  color: #805312;
-}
-.empty-desk .play-starters svg {
-  width: 17px;
-}
-.empty-desk .play-starters:hover {
-  text-decoration: underline;
 }

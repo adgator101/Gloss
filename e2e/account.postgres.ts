@@ -134,7 +134,7 @@ export async function browserAccount(store: ApiStore) {
     await click(studio, 'Play now');
     await studio.getByRole('textbox', { name: 'Your answer' }).fill('crescent');
     await click(studio, 'Check answer');
-    await expect(studio.getByRole('dialog').getByRole('status')).toContainText('+10 XP');
+    await expect(studio.getByRole('dialog').getByRole('status')).toContainText('+15 XP');
     expect(await studio.evaluate(async () => await indexedDB.databases())).toEqual([]);
     const practiced = await library();
     expect(practiced!.version).toBeGreaterThan(captured!.version);
@@ -149,7 +149,7 @@ export async function browserAccount(store: ApiStore) {
     await click(other, 'Unlock');
     await expect(other.getByRole('alert')).toContainText('Could not unlock');
     await unlock(other);
-    await expect(other.getByRole('banner')).toContainText('80 XP to go');
+    await expect(other.getByRole('banner')).toContainText('75 XP to go');
     await expect(other.getByRole('region', { name: 'Daily recall' })).toContainText(
       'Come back tomorrow',
     );
@@ -179,7 +179,7 @@ export async function browserAccount(store: ApiStore) {
     // A previous browser user may have left words behind. Only the confirmed
     // import may combine these with the current encrypted account.
     await bundled.reload();
-    await expect(bundled.getByRole('banner')).toContainText('80 XP to go');
+    await expect(bundled.getByRole('banner')).toContainText('75 XP to go');
     // Both standalone games must write to the same encrypted account. The
     // other client should see four reviews but just three logged exercises.
     const games = bundled.getByRole('region', { name: 'Practice games' });
@@ -194,15 +194,15 @@ export async function browserAccount(store: ApiStore) {
       await bank.getByRole('button', { name: tile, exact: true }).click();
     }
     await click(bundled, 'Check answer');
-    await expect(bundled.getByRole('dialog').getByRole('status')).toContainText('+10 XP');
+    await expect(bundled.getByRole('dialog').getByRole('status')).toContainText('+15 XP');
     await click(bundled, 'Exit practice');
     expect((await library())?.version).toBe(practiced!.version + 2);
     await studio.goto(base + '/#progress');
     await studio.reload();
     await unlock(studio);
-    await expect(studio.locator('.activity h2')).toHaveText('4 reviews');
+    await expect(studio.locator('.day-detail dl')).toContainText('Reviews4Correct100%XP45');
     await expect(studio.locator('.day-words')).toContainText('3/3 correct');
-    await expect(studio.locator('.lifetime')).toContainText('40');
+    await expect(studio.locator('.lifetime')).toContainText('45');
     await expect(studio.locator('.lifetime')).toContainText('100%');
     expect(await studio.evaluate(() => localStorage.length)).toBe(0);
     expect(await studio.evaluate(async () => await indexedDB.databases())).toEqual([]);
@@ -231,8 +231,8 @@ export async function browserAccount(store: ApiStore) {
     await studio.goto(base + '/#wordbook');
     await studio.reload();
     await unlock(studio);
-    await expect(studio.getByRole('button', { name: 'Practice lantern' })).toBeVisible();
-    await expect(studio.getByRole('button', { name: 'Practice crescent' })).toBeVisible();
+    await expect(studio.getByRole('button', { name: 'lantern' })).toBeVisible();
+    await expect(studio.getByRole('button', { name: 'crescent' })).toBeVisible();
     await click(bundled, 'Sign out');
     await expect(bundled.getByLabel('Linking code')).toBeVisible();
     expect(await worker.evaluate(() => chrome.storage.session.get('glossAccount'))).toEqual({});

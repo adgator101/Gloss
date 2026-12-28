@@ -104,10 +104,10 @@ test(
       const typing = await practicePage;
       await typing.getByLabel('Your answer').fill('crescent');
       await typing.getByRole('button', { name: 'Check answer' }).click();
-      await expect(typing.getByRole('dialog').getByRole('status')).toContainText('+10 XP');
+      await expect(typing.getByRole('dialog').getByRole('status')).toContainText('+15 XP');
       await typing.getByRole('button', { name: 'See results' }).click();
       await typing.getByRole('button', { name: 'Done' }).click();
-      await expect(studio.getByRole('banner')).toContainText('10 XP');
+      await expect(studio.getByRole('banner')).toContainText('15 XP');
       await popup.bringToFront();
       await popup.getByRole('tab', { name: 'Lookup', exact: true }).click();
       await expect(launcher.getByRole('heading')).toHaveText('No reviews due');
@@ -120,7 +120,7 @@ test(
       await early.close();
       await popup.bringToFront();
       await popup.getByRole('tab', { name: 'Stats', exact: true }).click();
-      await expect(popup.getByText('10 XP', { exact: true })).toBeVisible();
+      await expect(popup.getByText('15 XP', { exact: true })).toBeVisible();
       await expect(popup.getByText(/15 reviews today/)).toBeVisible();
       const local = await worker.evaluate(() =>
         chrome.storage.local.get(['glossLearningStats', 'glossPracticeVault', 'savedWords']),
@@ -162,7 +162,7 @@ test(
         .click();
       await popup.getByRole('button', { name: 'See results' }).click();
       await expect(popup.getByText('2/2 · +20 XP')).toBeVisible();
-      await expect(studio.getByRole('banner')).toContainText('30 XP');
+      await expect(studio.getByRole('banner')).toContainText('35 XP');
       const quiz = await worker.evaluate(() =>
         chrome.storage.local.get(['glossLearningStats', 'savedWords']),
       );
@@ -188,7 +188,8 @@ test(
       await popup.getByRole('button', { name: 'Show answer' }).click();
       await popup.getByRole('button', { name: 'Again 10m · 1' }).click();
       await expect(popup.getByText('You reviewed 2 words this session.')).toBeVisible();
-      await expect(studio.getByRole('banner')).toContainText('40 XP');
+      // Both ratings earn the same, so “Again” is never a costly answer.
+      await expect(studio.getByRole('banner')).toContainText('45 XP');
       await expect(studio.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
         'value',
         '5',
@@ -196,7 +197,7 @@ test(
 
       await popup.getByRole('button', { name: 'Toggle color theme' }).click();
       await popup.getByRole('tab', { name: 'Stats', exact: true }).click();
-      await expect(popup.getByRole('banner')).toContainText('40 XP');
+      await expect(popup.getByRole('banner')).toContainText('45 XP');
       expect(await accessibilityIssues(popup)).toEqual([]);
 
       await worker.evaluate(() =>

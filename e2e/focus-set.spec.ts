@@ -52,7 +52,7 @@ test('focus sets end with a precise recap and never cycle through future reviews
   }
   await expect(recap).toContainText('3 words practiced');
   await expect(recap).toContainText('8 of 9 right on the first try');
-  await expect(recap).toContainText('+90 XP');
+  await expect(recap).toContainText('+121 XP');
   await expect(recap.getByRole('listitem').filter({ hasText: 'glean' })).toContainText(
     'Recall on retry',
   );
@@ -71,12 +71,12 @@ test('focus sets end with a precise recap and never cycle through future reviews
   await finishStarter(page, 4);
   await click(page, 'See recap');
   await expect(recap).toContainText('2 words practiced');
-  await expect(recap).toContainText('+60 XP');
+  await expect(recap).toContainText('+76 XP');
   await expect(button(page, 'Start next set')).toHaveCount(0);
   await click(page, 'Back to Today');
-  await expect(page.getByRole('banner')).toContainText('150 XP');
+  await expect(page.getByRole('banner')).toContainText('197 XP');
   const schedule = page.getByRole('region', { name: 'Review schedule' });
-  await expect(page.getByRole('heading', { name: 'Practiced today · 5 words' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '5 words practiced today' })).toBeVisible();
   await expect(schedule).toContainText('Next review today');
   await expect(schedule.locator('time')).toHaveAttribute(
     'datetime',
@@ -107,9 +107,9 @@ test('focus sets end with a precise recap and never cycle through future reviews
   await click(page, 'Check word');
   await click(page, 'See recap');
   await expect(recap).toContainText('1 of 1 right on the first try');
-  await expect(recap).toContainText('+10 XP');
+  await expect(recap).toContainText('+15 XP');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('banner')).toContainText('160 XP');
+  await expect(page.getByRole('banner')).toContainText('212 XP');
 });
 
 test('a learner can switch views without losing a typed answer or a private draft', async ({
@@ -152,7 +152,7 @@ test('a learner can switch views without losing a typed answer or a private draf
   await expect(page.locator('h1')).toHaveText('Progress');
   await navigate(page, 'Today');
   await expect(page.getByRole('region', { name: 'Review schedule' })).toContainText('Next review');
-  await expect(page.getByRole('heading', { name: 'Practiced today · 1 word' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '1 word practiced today' })).toBeVisible();
   expect((await localLibrary(page))?.stats.totalReviews).toBe(3);
 });
 
@@ -208,7 +208,7 @@ test('opening Focus directly leaves an empty library alone and hides the next-da
   await expect(page.getByRole('status')).toContainText('remembered it on another day');
   await click(page, 'See recap');
   await expect(page.getByRole('region', { name: 'Focus results' })).toContainText('1 of 1');
-  await expect(page.getByRole('region', { name: 'Focus results' })).toContainText('+10 XP');
+  await expect(page.getByRole('region', { name: 'Focus results' })).toContainText('+20 XP');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('banner')).toContainText('40 XP');
+  await expect(page.getByRole('banner')).toContainText('58 XP');
 });

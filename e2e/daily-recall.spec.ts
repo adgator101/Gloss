@@ -21,7 +21,8 @@ test('daily stars survive a pause, a miss and recovery, then reset for a new stu
   await page.keyboard.type('i');
   await expect(input).toHaveValue('lucid');
   await page.keyboard.press('Enter');
-  await expect(game.getByRole('status')).toContainText('+10 XP');
+  // The first letter was a hint, so this pays the same as choosing an answer.
+  await expect(game.locator('.gains')).toContainText('+10 XP');
   await expect(game.getByRole('img')).toHaveAccessibleName('1 of 3 stars');
   await click(page, 'Exit practice');
   await page.reload();
@@ -84,7 +85,7 @@ test('Today grades the first tile guess once and keeps the game answers out of r
   await guess.fill('lucid');
   await guess.press('Enter');
   const game = page.getByRole('dialog', { name: 'Daily recall' });
-  await expect(game.getByRole('status')).toContainText('+10 XP');
+  await expect(game.locator('.gains')).toContainText('+15 XP');
   await expect(game.getByRole('img')).toHaveAccessibleName('1 of 3 stars');
   await click(page, 'Continue');
   await expect(game).toContainText('To gather information');
