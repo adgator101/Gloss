@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Flame, History } from 'lucide-react';
 import type { LearningStats, learningProgress } from '@gloss/core';
 import { pages } from './books.ts';
-import { LevelBadge } from './Level.tsx';
+import { LevelBadge } from '../../../packages/mascot/src/LevelBadge.tsx';
 
 export function Topbar({
   page,
@@ -27,11 +27,11 @@ export function Topbar({
   return (
     <header className="topbar" hidden={hidden}>
       <div className="topbar-inner">
-        <a href="#today" className="brand" title="Gloss Studio home" onClick={goHome}>
+        <a href="#today" className="brand" title="Gloss home" onClick={goHome}>
           <img src="./favicon.svg" alt="" width="32" height="32" />
           <span>Gloss</span>
         </a>
-        <nav aria-label="Studio">
+        <nav aria-label="Main">
           {pages.map(({ id, title }) => (
             <a
               key={id}

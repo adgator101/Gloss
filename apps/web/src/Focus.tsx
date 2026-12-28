@@ -1,4 +1,5 @@
-import { Pip, RecallField } from './Recall.tsx';
+import { RecallField } from './Recall.tsx';
+import { Pip } from '../../../packages/mascot/src/Pip.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, BookOpen, Check, Clock3, PencilLine, RotateCcw } from 'lucide-react';
 import {

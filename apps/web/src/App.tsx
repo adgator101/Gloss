@@ -51,7 +51,7 @@ import { Cards } from './Cards.tsx';
 import { Match } from './Match.tsx';
 import { Feel } from './feel.ts';
 import { Goal } from './Goal.tsx';
-import { PipLevel } from './rank.ts';
+import { PipLevel } from '../../../packages/mascot/src/rank.ts';
 import { setMuted } from './sound.ts';
 import { GoalPicker, Modal, SentenceSetup, WordEditor } from './Dialogs.tsx';
 
@@ -418,6 +418,8 @@ export default function App() {
       await starterWords('5 starter words added.');
       window.scrollTo(0, 0);
     });
+  const addSuggested = (item: SavedWord) =>
+    void run(() => save({ savedWords: mergeImport(savedWords, [item]).merged }, 'Word saved.'));
   const addWord = () => open({ editor: undefined });
   const importWords = () => file.current?.click();
   const goHome = () => {
@@ -602,14 +604,7 @@ export default function App() {
                       studyWord(item);
                     })
                   }
-                  edit={edit}
                   addSamples={addSamples}
-                  now={now}
-                  add={(item) =>
-                    void run(() =>
-                      save({ savedWords: mergeImport(savedWords, [item]).merged }, 'Word saved.'),
-                    )
-                  }
                 />
               </div>
             </>
@@ -647,6 +642,7 @@ export default function App() {
               onPick={studyWord}
               onOpen={viewHistory}
               busy={busy}
+              add={addSuggested}
             />
           )}
           {!focused && page.id === 'wordbook' && (

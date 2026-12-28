@@ -49,29 +49,29 @@ export interface ThemeTokens {
 
 export const LIGHT_THEME: ThemeTokens = {
   mode: 'light',
-  bg: '#f4f6fa',
+  bg: '#e9edf6',
   surface: '#ffffff',
-  surfaceAlt: '#eef2f7',
-  surfaceHover: '#e2e8f0',
-  border: '#dde3ec',
-  borderSubtle: '#eef2f7',
-  text: '#0f172a',
-  textSecondary: '#334155',
+  surfaceAlt: '#f3f5fb',
+  surfaceHover: '#dfe4f1',
+  border: '#d3d9e8',
+  borderSubtle: '#e6eaf4',
+  text: '#1b1d3f',
+  textSecondary: '#33365c',
   // >= 4.5:1 on both #ffffff and #eef2f7
-  textMuted: '#475569',
+  textMuted: '#555a75',
   // >= 4.5:1 on #ffffff (~5.4:1) and #eef2f7 (~4.8:1)
-  textSubtle: '#5b6778',
-  accent: '#2563eb',
-  accentHover: '#1d4ed8',
-  accentSoft: '#eff6ff',
-  accentBorder: '#bfdbfe',
-  accentText: '#1d4ed8',
-  focusRing: 'rgba(37, 99, 235, 0.45)',
-  bookmarkActive: '#b45309',
-  bookmarkBg: '#fef3c7',
-  success: '#15803d',
-  successBg: '#dcfce7',
-  successBorder: '#bbf7d0',
+  textSubtle: '#5b6079',
+  accent: '#2f55e0',
+  accentHover: '#1f3cab',
+  accentSoft: '#e8edff',
+  accentBorder: '#c3cffa',
+  accentText: '#2747c4',
+  focusRing: 'rgba(47, 85, 224, 0.45)',
+  bookmarkActive: '#7a5200',
+  bookmarkBg: '#ffe7ab',
+  success: '#0a6b49',
+  successBg: '#dff3ea',
+  successBorder: '#b4dfcc',
   warning: '#b45309',
   warningBg: '#fef3c7',
   warningBorder: '#fde68a',
@@ -81,41 +81,42 @@ export const LIGHT_THEME: ThemeTokens = {
   mastered: '#6d28d9',
   masteredBg: '#f3e8ff',
   masteredBorder: '#ddd6fe',
-  danger: '#b91c1c',
-  dangerBg: '#fef2f2',
-  dangerBorder: '#fecaca',
-  pillBg: '#eef2f7',
-  pillText: '#334155',
-  pillHoverBg: '#e2e8f0',
-  skeleton: '#e2e8f0',
+  danger: '#b9331b',
+  dangerBg: '#ffe6df',
+  dangerBorder: '#f6c3b6',
+  pillBg: '#f3f5fb',
+  pillText: '#33365c',
+  pillHoverBg: '#dfe4f1',
+  skeleton: '#e6eaf4',
   elevationSm: '0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 1px rgba(15, 23, 42, 0.03)',
   elevationMd: '0 4px 12px rgba(15, 23, 42, 0.07), 0 1px 3px rgba(15, 23, 42, 0.04)',
   shadow: '0 18px 44px rgba(15, 23, 42, 0.16), 0 4px 14px rgba(15, 23, 42, 0.08)',
-  dropShadow: 'drop-shadow(0 12px 28px rgba(15, 23, 42, 0.18)) drop-shadow(0 2px 6px rgba(15, 23, 42, 0.08))',
+  dropShadow:
+    'drop-shadow(0 12px 28px rgba(15, 23, 42, 0.18)) drop-shadow(0 2px 6px rgba(15, 23, 42, 0.08))',
 };
 
 export const DARK_THEME: ThemeTokens = {
   mode: 'dark',
-  bg: '#0b1120',
-  surface: '#111827',
-  surfaceAlt: '#1a2333',
-  surfaceHover: '#283548',
-  border: '#263244',
-  borderSubtle: '#1a2333',
-  text: '#f8fafc',
-  textSecondary: '#cbd5e1',
+  bg: '#14152b',
+  surface: '#1f2140',
+  surfaceAlt: '#2a2d50',
+  surfaceHover: '#373b63',
+  border: '#3a3e66',
+  borderSubtle: '#2f3257',
+  text: '#f5f6ff',
+  textSecondary: '#d6d9ee',
   // >= 4.5:1 on #111827 (~7.5:1) and #1a2333 (~6.2:1)
-  textMuted: '#a3b3c6',
+  textMuted: '#b3b8d6',
   // >= 4.5:1 on #111827 (~6.1:1) and #1a2333 (~5.0:1)
-  textSubtle: '#94a3b8',
-  accent: '#3b82f6',
-  accentHover: '#60a5fa',
-  accentSoft: 'rgba(59, 130, 246, 0.16)',
-  accentBorder: 'rgba(96, 165, 250, 0.36)',
-  accentText: '#93c5fd',
+  textSubtle: '#a9aecb',
+  accent: '#5b7bea',
+  accentHover: '#8aa1f3',
+  accentSoft: 'rgba(91, 123, 234, 0.2)',
+  accentBorder: 'rgba(138, 161, 243, 0.4)',
+  accentText: '#aebdf9',
   focusRing: 'rgba(96, 165, 250, 0.55)',
-  bookmarkActive: '#fbbf24',
-  bookmarkBg: 'rgba(251, 191, 36, 0.16)',
+  bookmarkActive: '#ffc233',
+  bookmarkBg: 'rgba(255, 194, 51, 0.18)',
   success: '#4ade80',
   successBg: 'rgba(74, 222, 128, 0.14)',
   successBorder: 'rgba(74, 222, 128, 0.3)',
@@ -131,19 +132,23 @@ export const DARK_THEME: ThemeTokens = {
   danger: '#f87171',
   dangerBg: 'rgba(248, 113, 113, 0.14)',
   dangerBorder: 'rgba(248, 113, 113, 0.32)',
-  pillBg: '#1e293b',
-  pillText: '#cbd5e1',
-  pillHoverBg: '#2e3d52',
-  skeleton: '#1e293b',
+  pillBg: '#2a2d50',
+  pillText: '#d6d9ee',
+  pillHoverBg: '#373b63',
+  skeleton: '#2f3257',
   elevationSm: '0 1px 3px rgba(0, 0, 0, 0.35)',
   elevationMd: '0 6px 16px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.25)',
   shadow: '0 22px 50px rgba(0, 0, 0, 0.55), 0 4px 16px rgba(0, 0, 0, 0.35)',
-  dropShadow: 'drop-shadow(0 16px 32px rgba(0, 0, 0, 0.55)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35))',
+  dropShadow:
+    'drop-shadow(0 16px 32px rgba(0, 0, 0, 0.55)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35))',
 };
 
 export function resolveTheme(mode: ThemeMode): ResolvedTheme {
   if (mode === 'light' || mode === 'dark') return mode;
-  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+  if (
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-color-scheme: dark)').matches
+  ) {
     return 'dark';
   }
   return 'light';
@@ -151,28 +156,4 @@ export function resolveTheme(mode: ThemeMode): ResolvedTheme {
 
 export function getThemeTokens(mode: ThemeMode): ThemeTokens {
   return resolveTheme(mode) === 'dark' ? DARK_THEME : LIGHT_THEME;
-}
-
-// Align the popup with Studio while leaving the in-page tooltip theme independent.
-export function getPopupTokens(mode: ResolvedTheme): ThemeTokens {
-  return mode === 'dark'
-    ? {
-        ...DARK_THEME,
-        accent: '#6b4cde',
-        accentSoft: '#30275a',
-        accentBorder: '#584590',
-        accentText: '#c9bcff',
-      }
-    : {
-        ...LIGHT_THEME,
-        bg: '#f8f8fd',
-        surfaceAlt: '#f3f2fb',
-        text: '#211f3c',
-        border: '#e5e5f0',
-        accent: '#6243d8',
-        accentHover: '#4528b6',
-        accentSoft: '#f1edff',
-        accentBorder: '#dcd4ff',
-        accentText: '#5636c9',
-      };
 }

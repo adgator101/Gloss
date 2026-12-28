@@ -54,6 +54,11 @@ The core experience is to save an English word while reading, open Studio on any
 | Progress | `Progress.tsx`, `Activity.tsx`, `Insights.tsx`, `shareWeek.ts`, `packages/core/src/insights.ts`. Weekly recap with a picture to save, study calendar, memory estimates, forecast, collection facts, personal bests, skills and ranks. |
 | Wordbook | `Wordbook.tsx`, `WordHistory.tsx`. Stack, shelf, card and list views share search, tags, filters and sorting. A word opens one page with its meaning, source, memory curve and practice days. |
 
+| Extension | `Popup.tsx`, `PopupSettings.tsx`, `Door.tsx`, `FloatingToolTip.tsx`, `WordDefinitionCard.tsx`. One popup screen for lookup and starting practice. Linking and unlocking happen in the popup, and a local build links itself. The in-page card offers a choice of meaning. Statistics, quizzes, editing, backups and the goal live only in the app. |
+| Shared look | `packages/mascot`. Pip, ranks and the level badge for the app and the popup. |
+
+The product is called **Gloss** everywhere people can see. `studio` survives only in paths, settings and older notes.
+
 **Visual rules from user review.** Figtree everywhere, with Besley only for the Daily recall clue and Sentence builder. White sections on a tinted page. Few things per page, one main action. No rotated words by default.
 
 **Scoring and data limits.** See [README.md](README.md#today-wordbook-and-progress) for the XP table. Attempts record time, response time, days since the last review, hints, ratings and XP. The log keeps 250 sessions and the daily ledger 371 days. Flashcards are logged but never count as a tested skill. Libraries without recorded XP start from ten per correct answer. Older attempts and days have no times or XP, so treat a missing value as unknown, not zero. Memory percentages are uncalibrated estimates.

@@ -377,7 +377,7 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
 
       if (method === 'POST' && path === '/v1/auth/pair') {
         if (origin !== config.webOrigin || req.headers.authorization)
-          throw new HttpError(403, 'Use Studio to link an extension.');
+          throw new HttpError(403, 'Use the Gloss website to link an extension.');
         const { user } = await requireAuth(req);
         await enforceRateLimit('pair:' + user.id, 5, 60_000);
         const code = randomBytes(24).toString('base64url');

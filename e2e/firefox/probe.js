@@ -33,7 +33,7 @@ async function popup() {
       },
     ],
   });
-  await click('open-studio', 'button[title="Open Gloss Studio"]');
+  await click('open-studio', 'button[title="Open Gloss"]');
 }
 
 async function studio() {

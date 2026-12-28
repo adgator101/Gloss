@@ -13,6 +13,8 @@ export interface SaveWordMeta {
   contextSentence?: string;
   sourceUrl?: string;
   sourceTitle?: string;
+  // Playback position when the word came from a video.
+  mediaTime?: number;
   notes?: string;
   tags?: string[];
   accent?: AccentTag;
@@ -290,6 +292,67 @@ export function normalizeWiktionaryHtml(html: string): string {
   });
 
   return decoded.replace(/\s+/g, ' ').trim();
+}
+
+// Put the meaning the reader chose first. Every save path uses the first one.
+export function withMeaning(entry: DictionaryEntry, meaning: number, definition: number) {
+  const chosen = entry.meanings[meaning];
+  const first = chosen?.definitions[definition];
+  if (!first) return entry;
+  return {
+    ...entry,
+    meanings: [
+      { ...chosen, definitions: [first, ...chosen.definitions.filter((d) => d !== first)] },
+      ...entry.meanings.filter((m) => m !== chosen),
+    ],
+  };
+}
+
+function videoId(url: URL) {
+  const host = url.hostname.replace(/^(www|m)\./, '');
+  const id =
+    host === 'youtu.be'
+      ? url.pathname.slice(1)
+      : host === 'youtube.com' && url.pathname === '/watch'
+        ? url.searchParams.get('v')
+        : null;
+  return id && /^[\w-]{11}$/.test(id) ? id : undefined;
+}
+
+// Drop everything a page puts after its path, because it may identify the
+// reader. A YouTube address is rebuilt from its validated video and time.
+export function cleanSourceUrl(raw: string | undefined, seconds?: number) {
+  if (!raw || raw.length > 2048 || !isSafeHttpUrl(raw)) return undefined;
+  const url = new URL(raw);
+  if (url.username || url.password) return undefined;
+  const video = videoId(url);
+  if (video) {
+    const time =
+      Number.isFinite(seconds) && seconds! >= 1 ? '&t=' + Math.floor(seconds!) + 's' : '';
+    return 'https://www.youtube.com/watch?v=' + video + time;
+  }
+  url.search = '';
+  url.hash = '';
+  return url.href;
+}
+
+// Reopen a word where it was found. Browsers scroll to and highlight the saved
+// sentence when it is still on the page, and open the page normally if not.
+export function sourceLink(item: Pick<SavedWord, 'sourceUrl' | 'contextSentence'>) {
+  if (!item.sourceUrl || !isSafeHttpUrl(item.sourceUrl)) return undefined;
+  const url = new URL(item.sourceUrl);
+  if (videoId(url)) {
+    const total = Number.parseInt(url.searchParams.get('t') ?? '', 10);
+    const time = total
+      ? Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0')
+      : undefined;
+    return { href: url.href, time };
+  }
+  const sentence = item.contextSentence?.replace(/^…|…$/g, '').trim();
+  if (sentence && sentence.length <= 300 && !url.hash)
+    // A bare hyphen or comma has a meaning of its own in a text fragment.
+    url.hash = ':~:text=' + encodeURIComponent(sentence).replaceAll('-', '%2D');
+  return { href: url.href, time: undefined };
 }
 
 export function entryToSavedWord(entry: DictionaryEntry, meta?: SaveWordMeta): SavedWord {

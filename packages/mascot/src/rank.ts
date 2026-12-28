@@ -16,5 +16,5 @@ export const rankIndex = (level: number) => ranks.findLastIndex((rank) => rank.l
 export const withArticle = (title: string) => (/^[AE]/.test(title) ? 'an ' : 'a ') + title;
 export const gearAt = (level: number) => gear[rankIndex(level)];
 
-// Pip dresses for the learner's own level everywhere in Studio.
+// Pip dresses for the learner's own level everywhere.
 export const PipLevel = createContext(1);

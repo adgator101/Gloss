@@ -4,9 +4,9 @@ import { accountArea, type Area } from './accountStorage.ts';
 import { deleteWordRecord } from '@gloss/core';
 import {
   buildLookupCandidates,
+  cleanSourceUrl,
   entryToSavedWord,
   getPhoneticText,
-  isSafeHttpUrl,
   MAX_WORD_LENGTH,
   normalizeAudioUrl,
   preferAccent,
@@ -646,7 +646,7 @@ const getSearchHistory = async (db?: Area): Promise<string[]> => {
 // of the preference. Check it at the write boundary, including on a re-save.
 async function captureContext(
   db: Area,
-  meta?: Pick<SaveWordMeta, 'sourceUrl' | 'sourceTitle' | 'contextSentence'>,
+  meta?: Pick<SaveWordMeta, 'sourceUrl' | 'sourceTitle' | 'contextSentence' | 'mediaTime'>,
 ) {
   try {
     const result = await (db ?? (await readArea())).get(SETTINGS_KEY);
@@ -656,18 +656,8 @@ async function captureContext(
     if (accounts) throw error;
     return null;
   }
-  const url = meta?.sourceUrl;
-  let sourceUrl: string | undefined;
-  if (url && url.length <= 2048 && isSafeHttpUrl(url)) {
-    const parsed = new URL(url);
-    if (!parsed.username && !parsed.password) {
-      parsed.search = '';
-      parsed.hash = '';
-      sourceUrl = parsed.href;
-    }
-  }
   return {
-    sourceUrl,
+    sourceUrl: cleanSourceUrl(meta?.sourceUrl, meta?.mediaTime),
     sourceTitle: meta?.sourceTitle?.slice(0, 500),
     contextSentence: meta?.contextSentence?.slice(0, 16_000),
   };
@@ -908,7 +898,8 @@ const getSavedWords = async (): Promise<SavedWord[]> => {
 
 const toggleSavedWord = async (
   entry: DictionaryEntry,
-  meta?: SaveWordMeta,
+  // A retry must never remove a word that the first attempt did save.
+  { keep, ...meta }: SaveWordMeta & { keep?: boolean } = {},
 ): Promise<{ saved: boolean; list: SavedWord[] }> => {
   if (!canUseStorage()) return { saved: false, list: [] };
   return mutate(SAVED_WORDS_KEY, async (db) => {
@@ -921,6 +912,7 @@ const toggleSavedWord = async (
     let nextRaw: SavedWord[];
 
     if (existingIdx >= 0 && !raw[existingIdx].deletedAt) {
+      if (keep) return { saved: true, list: raw.filter((item) => !item.deletedAt) };
       // Soft-delete with tombstone so cloud sync propagates deletions.
       saved = false;
       nextRaw = raw.map((item, idx) => (idx === existingIdx ? deleteWordRecord(item, now) : item));

@@ -98,9 +98,7 @@ async function run() {
       await wait(150);
     }
     assert.ok(passed, 'Firefox extension test timed out');
-    console.log(
-      'Passed popup, Studio, encrypted history, Drive migration, automatic sync and lock',
-    );
+    console.log('Passed popup, app, encrypted history, Drive migration, automatic sync and lock');
     await rpc('session.end');
   } finally {
     socket?.close();

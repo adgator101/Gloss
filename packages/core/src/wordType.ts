@@ -370,6 +370,8 @@ export type ExtensionMessage =
   | { action: 'trigger_explanation'; text?: string; triggerId?: number }
   | { action: 'claim_trigger'; triggerId: number }
   | { action: 'show_empty_hint' }
+  | { action: 'capture_context'; text: string }
+  | { action: 'save_notice'; word: string; ok: boolean; locked?: boolean }
   | {
       action: 'fetch_word';
       text: string;

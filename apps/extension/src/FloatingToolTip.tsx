@@ -1,7 +1,8 @@
 import { accounts } from '../../../packages/account/src/account.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { GlossLogo } from './components/GlossLogo';
+import { PipFace } from './components/PipFace';
+import { SaveNotice } from './components/SaveNotice';
 import TooltipUI from './components/TooltipUI';
 import {
   disposeSubtitleService,
@@ -86,21 +87,6 @@ function isExtensionContextValid(): boolean {
   }
 }
 
-function formatSourceLabel(source?: DictionarySource): string | undefined {
-  switch (source) {
-    case 'free-dictionary':
-      return 'Dictionary';
-    case 'wiktionary':
-      return 'Wiktionary';
-    case 'datamuse':
-      return 'Datamuse';
-    case 'cache':
-      return 'Cache';
-    default:
-      return undefined;
-  }
-}
-
 function rectToPageAnchor(rect: DOMRect): PageAnchor {
   return {
     pageX: rect.left + rect.width / 2 + window.scrollX,
@@ -131,6 +117,12 @@ function getSelectionAnchor(): {
 
   const contextSentence = text ? extractContextSentenceFromRange(range, text) : undefined;
   return { text, anchor: rectToPageAnchor(rect), rect, contextSentence };
+}
+
+// Where the main video is, for a link back to this moment.
+function playbackTime(): number | undefined {
+  const video = findAllVideos().find((v) => v.currentTime > 0 && v.clientWidth > 200);
+  return video?.currentTime;
 }
 
 function anchorToViewport(anchor: PageAnchor | null): SelectionCoords | null {
@@ -165,6 +157,8 @@ function filterActiveSavedWords(raw: unknown): SavedWord[] {
   );
 }
 
+const openGloss = () => void chrome.runtime.sendMessage({ action: 'account_open' }).catch(() => {});
+
 function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
   const [isPopupVisible, setIsPopupVisible] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -172,6 +166,11 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
   const [queriedWord, setQueriedWord] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveLocked, setSaveLocked] = useState(false);
+  const [notice, setNotice] = useState<{ word: string; ok: boolean; locked?: boolean }>();
+  // An interrupted save waits here, in this tab only, until Gloss is unlocked.
+  const pendingSave = useRef<Record<string, unknown> | undefined>(undefined);
+  const mediaTimeRef = useRef<number | undefined>(undefined);
   const [selectionCoords, setSelectionCoords] = useState<SelectionCoords | null>(null);
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
   const [accountSaved, setAccountSaved] = useState('');
@@ -183,8 +182,6 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
   const [navStack, setNavStack] = useState<HistorySnapshot[]>([]);
   const [isPinned, setIsPinned] = useState(false);
   const [currentContext, setCurrentContext] = useState<string | undefined>(undefined);
-  const [fetchSource, setFetchSource] = useState<DictionarySource | undefined>(undefined);
-  const [isCached, setIsCached] = useState(false);
   const [prefersDark, setPrefersDark] = useState(() =>
     Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches),
   );
@@ -312,8 +309,6 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     currentSnapshotRef.current = null;
     currentContextRef.current = undefined;
     setCurrentContext(undefined);
-    setFetchSource(undefined);
-    setIsCached(false);
     resumePausedVideo();
   }, [resumePausedVideo]);
 
@@ -330,6 +325,8 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       const cleaned = sanitizeWord(rawText);
       setSelectionPill(null);
       setSaveError(null);
+      setSaveLocked(false);
+      if (!options?.pushHistory && !options?.bypassCache) mediaTimeRef.current = playbackTime();
 
       // Update navigation stack outside state updater (React 19 StrictMode safe).
       if (options?.pushHistory && currentSnapshotRef.current) {
@@ -352,8 +349,6 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       if (!cleaned) {
         setWordData(null);
         setQueriedWord('');
-        setFetchSource(undefined);
-        setIsCached(false);
         setErrorMessage(
           'Highlight a word on any page and click the Gloss button, or use the shortcut.',
         );
@@ -366,8 +361,6 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       if (!isLookupCandidate(rawText)) {
         setWordData(null);
         setQueriedWord(cleaned);
-        setFetchSource(undefined);
-        setIsCached(false);
         setErrorMessage('Select a single word or a short phrase (up to 4 words).');
         setSelectionCoords(anchorToViewport(anchor));
         setIsLoading(false);
@@ -378,8 +371,6 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       if (!isExtensionContextValid()) {
         setWordData(null);
         setQueriedWord(cleaned);
-        setFetchSource(undefined);
-        setIsCached(false);
         setErrorMessage('Gloss was updated. Please refresh this tab and try again.');
         setSelectionCoords(anchorToViewport(anchor));
         setIsLoading(false);
@@ -401,8 +392,6 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       }
 
       setErrorMessage(null);
-      setFetchSource(undefined);
-      setIsCached(false);
       setIsLoading(true);
       setIsPopupVisible(true);
 
@@ -450,8 +439,6 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
           }
 
           setWordData(response.data);
-          setFetchSource(response.source);
-          setIsCached(Boolean(response.cached));
           setErrorMessage(null);
           currentSnapshotRef.current = {
             word: cleaned,
@@ -499,52 +486,93 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     setErrorMessage(previous.error);
     currentContextRef.current = previous.contextSentence;
     setCurrentContext(previous.contextSentence);
-    setFetchSource(previous.source);
-    setIsCached(Boolean(previous.cached));
     currentSnapshotRef.current = previous;
     setIsLoading(false);
   }, []);
 
-  const handleToggleSave = useCallback((entry: DictionaryEntry) => {
-    setSaveError(null);
-    const shouldSaveContext = settingsRef.current.saveContextSentence !== false;
-    const meta = shouldSaveContext
-      ? {
-          contextSentence: currentContextRef.current,
-          sourceUrl: window.location.href,
-          sourceTitle: document.title,
+  const sendSave = useCallback((message: Record<string, unknown>) => {
+    const id = ++statusRequest.current;
+    const entry = message.entry as DictionaryEntry;
+    void chrome.runtime
+      .sendMessage(message)
+      .then((result) => {
+        // Only a refused login is worth waiting for. Everything else is reported.
+        pendingSave.current = result?.locked ? { ...message, keep: true } : undefined;
+        if (id !== statusRequest.current) return;
+        setSaveLocked(Boolean(result?.locked));
+        if (!result || result.error) setSaveError(result?.error || 'Could not save this word.');
+        else {
+          setSaveError(null);
+          setAccountSaved(result.saved ? entry.word : '');
         }
-      : undefined;
-
-    if (accounts) {
-      const id = ++statusRequest.current;
-      void chrome.runtime
-        .sendMessage({ action: 'account_toggle', entry, contextSentence: meta?.contextSentence })
-        .then((result) => {
-          if (id !== statusRequest.current) return;
-          if (!result || result.error) setSaveError(result?.error || 'Could not save this word.');
-          else setAccountSaved(result.saved ? entry.word : '');
-        })
-        .catch(() => setSaveError('Could not save this word. Reopen Gloss Studio.'));
-      return;
-    }
-    wordService
-      .toggleSavedWord(entry, { ...meta, preferredAccent: settingsRef.current.preferredAccent })
-      .then(({ list }) => {
-        setSavedWords(filterActiveSavedWords(list));
       })
-      .catch((err: unknown) => {
-        const msg =
-          err instanceof Error && err.message
-            ? err.message
-            : 'Could not save word. Please try again.';
-        setSaveError(msg);
-      });
+      .catch(() => setSaveError('Could not save this word. Reload this page and try again.'));
   }, []);
+
+  // Coming back to the tab after unlocking finishes the save once.
+  useEffect(() => {
+    if (!accounts) return;
+    const retry = () => {
+      if (document.visibilityState !== 'visible' || !pendingSave.current) return;
+      const message = pendingSave.current;
+      pendingSave.current = undefined;
+      sendSave(message);
+    };
+    window.addEventListener('focus', retry);
+    document.addEventListener('visibilitychange', retry);
+    return () => {
+      window.removeEventListener('focus', retry);
+      document.removeEventListener('visibilitychange', retry);
+    };
+  }, [sendSave]);
+
+  const handleToggleSave = useCallback(
+    (entry: DictionaryEntry) => {
+      setSaveError(null);
+      const shouldSaveContext = settingsRef.current.saveContextSentence !== false;
+      const meta = shouldSaveContext
+        ? {
+            contextSentence: currentContextRef.current,
+            sourceUrl: window.location.href,
+            sourceTitle: document.title,
+            mediaTime: mediaTimeRef.current,
+          }
+        : undefined;
+
+      if (accounts) {
+        sendSave({
+          action: 'account_toggle',
+          entry,
+          contextSentence: meta?.contextSentence,
+          mediaTime: meta?.mediaTime,
+        });
+        return;
+      }
+      wordService
+        .toggleSavedWord(entry, { ...meta, preferredAccent: settingsRef.current.preferredAccent })
+        .then(({ list }) => {
+          setSavedWords(filterActiveSavedWords(list));
+        })
+        .catch((err: unknown) => {
+          const msg =
+            err instanceof Error && err.message
+              ? err.message
+              : 'Could not save word. Please try again.';
+          setSaveError(msg);
+        });
+    },
+    [sendSave],
+  );
 
   const handleTogglePin = useCallback(() => {
     setIsPinned((prev) => !prev);
   }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(undefined), notice.ok ? 2600 : 7000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   // Poll/observe active native HTML5 <track> cues when Subtitle Mode is enabled.
   useEffect(() => {
@@ -604,7 +632,11 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
   }, [settings.subtitleModeEnabled]);
 
   useEffect(() => {
-    const messageListener = (request: ExtensionMessage) => {
+    const messageListener = (
+      request: ExtensionMessage,
+      _sender: chrome.runtime.MessageSender,
+      respond: (value: unknown) => void,
+    ) => {
       if (request?.action === 'trigger_explanation') {
         const { text: selectedText, anchor, contextSentence } = getSelectionAnchor();
         const text = selectedText || request.text || '';
@@ -626,6 +658,12 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
         }
 
         lookupWord(text, anchor, { contextSentence });
+      } else if (request?.action === 'capture_context') {
+        if (settingsRef.current.saveContextSentence === false) return;
+        const { contextSentence } = getSelectionAnchor();
+        respond({ contextSentence, mediaTime: playbackTime() });
+      } else if (request?.action === 'save_notice') {
+        setNotice({ word: request.word, ok: request.ok, locked: request.locked });
       } else if (request?.action === 'show_empty_hint') {
         lookupWord('', null);
       } else if (request?.action === 'settings_updated' && request.settings) {
@@ -1049,9 +1087,11 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
             animation: 'gloss-pill-in 0.14s cubic-bezier(0.16, 1, 0.3, 1)',
           }}
         >
-          <GlossLogo size={22} />
+          <PipFace size={26} />
         </button>
       )}
+
+      {notice && <SaveNotice tokens={tokens} {...notice} onUnlock={openGloss} />}
 
       {/* Definition Tooltip */}
       {isPopupVisible && (
@@ -1062,6 +1102,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
           queriedWord={queriedWord}
           errorMessage={errorMessage}
           saveError={saveError}
+          onUnlock={saveLocked ? openGloss : undefined}
           selectionCoords={selectionCoords}
           isSaved={isCurrentSaved}
           isPinned={isPinned}
@@ -1072,9 +1113,6 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
           compactMode={Boolean(settings.compactMode)}
           showSynonymsCount={settings.showSynonymsCount}
           contextSentence={currentContext}
-          sourceUrl={settings.saveContextSentence !== false ? window.location.href : undefined}
-          sourceLabel={formatSourceLabel(fetchSource)}
-          isCached={isCached}
           suggestions={suggestions}
           pronounceActionRef={pronounceActionRef}
           onTogglePin={handleTogglePin}
@@ -1082,13 +1120,8 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
           onLookupWord={(nextWord) =>
             lookupWord(nextWord, pageAnchorRef.current, { pushHistory: true })
           }
-          onBypassCache={(word) =>
-            lookupWord(word, pageAnchorRef.current, {
-              bypassCache: true,
-              contextSentence: currentContextRef.current,
-            })
-          }
           onToggleSave={handleToggleSave}
+          onChoose={(entry) => (currentEntryRef.current = entry)}
           onClose={closePopup}
         />
       )}

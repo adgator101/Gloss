@@ -211,12 +211,6 @@ mark {
   background: linear-gradient(transparent 58%, #ffd97a 58% 94%, transparent 94%);
   color: inherit;
 }
-.pip {
-  display: block;
-  flex: none;
-  width: 92px;
-  overflow: visible;
-}
 :is(.studio, .studio-modal, .practice) [role='alert'] {
   color: var(--rust);
   background: var(--rust-soft);

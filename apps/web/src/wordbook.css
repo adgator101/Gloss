@@ -586,3 +586,125 @@
     animation-duration: 0.3s;
   }
 }
+
+/* Your words, with something to read and something to add beside them */
+.wordbook-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  align-items: start;
+  gap: 18px;
+}
+.wordbook-body > * {
+  min-width: 0;
+}
+.wordbook-body aside {
+  display: grid;
+  gap: 18px;
+}
+.wordbook-body .piles {
+  columns: 2 280px;
+}
+.piles.roomy {
+  display: grid;
+  gap: 3px;
+  columns: auto;
+}
+.piles.roomy .slot {
+  display: grid;
+  grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+  align-items: center;
+  gap: 22px;
+  padding: 0;
+}
+.pile-meaning {
+  color: var(--muted);
+  line-height: 1.4;
+}
+.spotlight {
+  border-top: 8px solid var(--cloth);
+}
+.spotlight > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.studio .spotlight h2 {
+  font-size: 28px;
+  overflow-wrap: anywhere;
+}
+.spotlight .spotlight-label {
+  font-weight: 600;
+}
+.spotlight blockquote {
+  margin: 8px 0 12px;
+  font-size: 18px;
+  line-height: 1.45;
+}
+.spotlight p {
+  color: var(--muted);
+}
+.spotlight a {
+  color: var(--brand);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.spotlight .link-btn {
+  margin-top: 8px;
+}
+.discover ul {
+  margin-top: 6px;
+}
+.discover li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+}
+.discover li + li {
+  border-top: 1px solid var(--line);
+}
+.discover strong {
+  font-size: 18px;
+}
+.discover em {
+  color: var(--cloth);
+  font-style: normal;
+  font-size: 15px;
+}
+.discover p {
+  color: var(--muted);
+  line-height: 1.35;
+}
+.discover :is(button, .discover-saved) {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--soft);
+}
+.discover button:hover:not(:disabled) {
+  background: var(--sun);
+}
+.discover-saved {
+  color: var(--good);
+}
+.discover svg {
+  width: 20px;
+}
+@media (max-width: 1000px) {
+  .wordbook-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 620px) {
+  .piles.roomy .slot {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding-bottom: 12px;
+  }
+}

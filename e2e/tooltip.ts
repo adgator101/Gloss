@@ -7,13 +7,13 @@ export async function tooltip(page: Page) {
   await host.waitFor({ state: 'attached' });
   expect(await host.evaluate((node) => node.shadowRoot === null)).toBe(true);
   const session = await page.context().newCDPSession(page);
-  return async (name: string, click = true) => {
+  return async (name: string, click = true, role = 'button') => {
     let box: number[] | undefined;
     await expect
       .poll(
         async () => {
           const { nodes } = await session.send('Accessibility.getFullAXTree');
-          const button = nodes.find((n) => n.role?.value === 'button' && n.name?.value === name);
+          const button = nodes.find((n) => n.role?.value === role && n.name?.value.includes(name));
           if (!button?.backendDOMNodeId) return false;
           box = (await session.send('DOM.getBoxModel', { backendNodeId: button.backendDOMNodeId }))
             .model.content;

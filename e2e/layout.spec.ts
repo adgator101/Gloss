@@ -266,3 +266,26 @@ test('Progress describes the collection and saves a picture of the week on this 
   await page.reload();
   await expect(page.getByRole('region', { name: 'Last week' })).toContainText('5 words');
 });
+
+test('the Wordbook explains a few words and offers new ones to collect', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-03-04T11:00:00+05:45'));
+  await openStudio(page);
+  await expect(page).toHaveTitle('Gloss');
+  await click(page, 'Add all five');
+  await navigate(page, 'Wordbook');
+  await expect(page.locator('.piles')).toContainText('Clear and easy to understand.');
+  await expect(page.getByRole('region', { name: 'A word to revisit' })).toContainText('“');
+  const discover = page.locator('.discover');
+  const add = discover.getByRole('button', { name: /^Add / });
+  await expect(add).toHaveCount(3);
+  const word = (await discover.locator('strong').first().textContent())!;
+  await add.first().click();
+  await expect(add).toHaveCount(2);
+  await expect(page.locator('.entry')).toHaveCount(6);
+  await expect(page.locator('.piles')).toContainText(word);
+  for (const width of [320, 768, 1280]) {
+    await page.setViewportSize({ width, height: 760 });
+    await fits(page);
+  }
+  await accessibility(page);
+});

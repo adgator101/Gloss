@@ -9,11 +9,12 @@ import {
   type XpLine,
   type XpReason,
 } from '@gloss/core';
-import { Pip } from './Recall.tsx';
-import { LevelBadge, LevelUp } from './Level.tsx';
+import { Pip } from '../../../packages/mascot/src/Pip.tsx';
+import { LevelUp } from './Level.tsx';
+import { LevelBadge } from '../../../packages/mascot/src/LevelBadge.tsx';
 import { FlatBook } from './Shelf.tsx';
 import { flatSize } from './books.ts';
-import { rankIndex } from './rank.ts';
+import { rankIndex } from '../../../packages/mascot/src/rank.ts';
 import { calm } from './feel.ts';
 import { play } from './sound.ts';
 

@@ -213,9 +213,7 @@ export function extractContextSentenceFromRange(
 
   const startNode = range.startContainer;
   let block: Element | null =
-    startNode.nodeType === Node.ELEMENT_NODE
-      ? (startNode as Element)
-      : startNode.parentElement;
+    startNode.nodeType === Node.ELEMENT_NODE ? (startNode as Element) : startNode.parentElement;
 
   const BLOCK_TAGS = new Set([
     'P',
@@ -262,7 +260,17 @@ export function extractContextSentenceFromRange(
 
   const needle = selectedText.trim().toLowerCase();
   const haystack = rawBlockText.toLowerCase();
-  const matchIdx = haystack.indexOf(needle);
+  // Count the text before the selection, so a repeated word keeps its own
+  // sentence even when links or emphasis split it across several nodes.
+  let before = 0;
+  if (chosen?.contains(range.startContainer)) {
+    const lead = range.cloneRange();
+    lead.selectNodeContents(chosen);
+    lead.setEnd(range.startContainer, range.startOffset);
+    before = lead.toString().replace(/\s+/g, ' ').trimStart().length;
+  }
+  const exact = haystack.indexOf(needle, Math.max(0, before - 1));
+  const matchIdx = exact >= 0 ? exact : haystack.indexOf(needle);
 
   if (matchIdx === -1) {
     return trimContextText(rawBlockText, maxLen);
@@ -272,7 +280,10 @@ export function extractContextSentenceFromRange(
   let sentenceStart = 0;
   for (let i = matchIdx - 1; i >= 0; i -= 1) {
     const ch = rawBlockText[i];
-    if ((ch === '.' || ch === '!' || ch === '?') && (i + 1 >= rawBlockText.length || /\s/.test(rawBlockText[i + 1]))) {
+    if (
+      (ch === '.' || ch === '!' || ch === '?') &&
+      (i + 1 >= rawBlockText.length || /\s/.test(rawBlockText[i + 1]))
+    ) {
       sentenceStart = i + 1;
       break;
     }
@@ -286,7 +297,10 @@ export function extractContextSentenceFromRange(
   const matchEnd = matchIdx + needle.length;
   for (let i = matchEnd; i < rawBlockText.length; i += 1) {
     const ch = rawBlockText[i];
-    if ((ch === '.' || ch === '!' || ch === '?') && (i + 1 >= rawBlockText.length || /\s/.test(rawBlockText[i + 1]))) {
+    if (
+      (ch === '.' || ch === '!' || ch === '?') &&
+      (i + 1 >= rawBlockText.length || /\s/.test(rawBlockText[i + 1]))
+    ) {
       sentenceEnd = i + 1;
       break;
     }
@@ -297,7 +311,12 @@ export function extractContextSentenceFromRange(
   }
 
   let snippet = rawBlockText.slice(sentenceStart, sentenceEnd).trim();
-  if (sentenceStart > 0 && rawBlockText[sentenceStart - 1] !== '.' && rawBlockText[sentenceStart - 1] !== '!' && rawBlockText[sentenceStart - 1] !== '?') {
+  if (
+    sentenceStart > 0 &&
+    rawBlockText[sentenceStart - 1] !== '.' &&
+    rawBlockText[sentenceStart - 1] !== '!' &&
+    rawBlockText[sentenceStart - 1] !== '?'
+  ) {
     const firstSpace = snippet.indexOf(' ');
     if (firstSpace > 0 && firstSpace < 16) snippet = snippet.slice(firstSpace + 1);
     snippet = `…${snippet}`;
@@ -390,7 +409,10 @@ function collectKnownHostShadowRoots(out: Set<ShadowRoot>): void {
     if (el.id === OWN_HOST_ID) continue;
     if (el.shadowRoot) {
       out.add(el.shadowRoot);
-      collectShadowRootsBounded(el.shadowRoot, out, { nodesVisited: 0, deadline: performance.now() + MAX_SHADOW_SCAN_MS });
+      collectShadowRootsBounded(el.shadowRoot, out, {
+        nodesVisited: 0,
+        deadline: performance.now() + MAX_SHADOW_SCAN_MS,
+      });
     }
   }
 }

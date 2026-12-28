@@ -4,7 +4,7 @@ import {
   MAX_PRACTICE_SESSIONS,
   drillSkill,
   getWordSRS,
-  isSafeHttpUrl,
+  sourceLink,
   memoryCurve,
   practiceKey,
   recallChance,
@@ -287,7 +287,7 @@ export function WordHistory({
   const chance = recallChance(item.srs, now);
   const typed = reviews.filter((r) => r.ms && (r.kind === 'typing' || r.kind === 'context'));
   const longest = Math.max(0, ...reviews.filter((r) => r.correct).map((r) => r.days ?? 0));
-  const source = item.sourceUrl && isSafeHttpUrl(item.sourceUrl) ? item.sourceUrl : undefined;
+  const source = sourceLink(item);
   const facts = [
     chance !== undefined && ['Likely to recall', Math.round(chance * 100) + '%'],
     reviews.length > 0 && [
@@ -318,8 +318,9 @@ export function WordHistory({
             <>
               {' '}
               from{' '}
-              <a href={source} target="_blank" rel="noopener noreferrer">
-                {item.sourceTitle || new URL(source).hostname}
+              <a href={source.href} target="_blank" rel="noopener noreferrer">
+                {item.sourceTitle || new URL(source.href).hostname}
+                {source.time && ' at ' + source.time}
               </a>
             </>
           )}

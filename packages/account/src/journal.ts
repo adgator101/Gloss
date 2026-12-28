@@ -5,7 +5,7 @@ import {
 } from '@gloss/core';
 import { accounts } from './account.ts';
 
-// Studio accepts an encrypted journal internally. Account journals are durable
+// The app accepts an encrypted journal internally. Account journals are durable
 // only inside the account envelope. This extra in-memory copy dies with the tab.
 let temporary: Promise<{ dek: CryptoKey; deviceId: string }> | undefined;
 function key() {

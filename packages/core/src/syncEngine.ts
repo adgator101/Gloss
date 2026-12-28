@@ -18,7 +18,7 @@ export async function prepareSync(
   if (binding && binding.ownerId !== ownerId)
     throw new DriveError('Use the Google account linked to this wordbook.');
   let key = binding?.key;
-  if (!key) throw new DriveError('Unlock encrypted sync in Studio.', 'locked');
+  if (!key) throw new DriveError('Unlock encrypted sync in Gloss.', 'locked');
   if (key.header.ownerId !== ownerId)
     throw new DriveError('The sync key belongs to a different account.');
   if (snapshot.format !== 'encrypted' && binding?.setupVersion !== snapshot.version) {

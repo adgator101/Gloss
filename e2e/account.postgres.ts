@@ -76,11 +76,6 @@ export async function browserAccount(store: ApiStore) {
     expect((await library())?.version).toBe(1);
     await click(studio, 'Link extension');
     const code = await studio.getByLabel('Linking code').inputValue();
-    const bundled = await context.newPage();
-    await bundled.goto(origin + '/studio/index.html');
-    await bundled.getByLabel('Linking code').fill(code);
-    await click(bundled, 'Link extension');
-    await unlock(bundled);
     await context.route('https://reader.example/**', (route) =>
       route.fulfill({
         contentType: 'text/html',
@@ -109,16 +104,29 @@ export async function browserAccount(store: ApiStore) {
     await reader.getByText('crescent', { exact: true }).dblclick();
     const press = await tooltip(reader);
     await press('Explain selected text with Gloss');
-    await press('Save to Wordbook');
-    await press('Remove from Wordbook', false);
+    // Saving before this browser is linked must not lose the word.
+    await press('Save word');
+    await press('Unlock to save', false);
+    expect((await library())?.version).toBe(1);
+    const bundled = await context.newPage();
+    await bundled.goto(origin + '/studio/index.html');
+    await bundled.getByLabel('Linking code').fill(code);
+    await click(bundled, 'Link extension');
+    await unlock(bundled);
+    await reader.bringToFront();
+    await reader.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await press('Remove', false);
+    // A second return to the tab has nothing left to repeat.
+    const once = (await library())!.version;
+    await reader.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await press('Remove', false);
+    expect((await library())!.version).toBe(once);
     const captured = await library();
     expect(captured!.version).toBeGreaterThan(1);
     expect(captured!.envelope).not.toMatch(/crescent|curved shape|reader.example|river snowy/);
     const popup = await context.newPage();
     await popup.goto(origin + '/index.html');
-    await expect(popup.getByRole('region', { name: 'Practice in Studio' })).toContainText(
-      'crescent',
-    );
+    await expect(popup.getByRole('region', { name: 'Recent words' })).toContainText('crescent');
     expect(await worker.evaluate(() => chrome.storage.local.get(null))).toEqual({});
     await studio.bringToFront();
     await studio.reload();

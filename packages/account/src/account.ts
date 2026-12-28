@@ -14,6 +14,7 @@ declare const __GLOSS_STUDIO_ORIGIN__: string | null;
 export const studioOrigin =
   typeof __GLOSS_STUDIO_ORIGIN__ === 'undefined' ? null : __GLOSS_STUDIO_ORIGIN__;
 export const accounts = studioOrigin !== null;
+export const localBuild = studioOrigin === 'http://localhost:5173';
 export const extensionPage = ['chrome-extension:', 'moz-extension:'].includes(
   globalThis.location?.protocol,
 );
@@ -38,7 +39,7 @@ async function getGrant(): Promise<Grant | undefined> {
   const grant = (await chrome.storage.session.get(SESSION))[SESSION] as Grant | undefined;
   if (current && current.grant?.id !== grant?.id) {
     expire();
-    throw new Error('The linked account changed. Reopen Studio.');
+    throw new Error('The linked account changed. Reopen Gloss.');
   }
   return grant;
 }
@@ -125,10 +126,9 @@ async function status(grant?: Grant) {
 }
 async function authorize(grant?: Grant): Promise<Access> {
   if (extensionPage) {
-    if (!grant) throw new SignedOut();
+    if (!grant) throw new SignedOut('Link Gloss to save words.');
     const binding = await deviceKey();
-    if (!binding || binding.id !== grant.id)
-      throw new Error('Open Studio and unlock your account to save words.');
+    if (!binding || binding.id !== grant.id) throw new SignedOut('Unlock Gloss to save words.');
     return { grant, key: binding.key };
   }
   if (!current) throw new SignedOut();
@@ -159,10 +159,14 @@ export async function inspectAccount() {
   }
   return { profile, stage: state.library ? ('unlock' as const) : ('create' as const) };
 }
-export async function linkExtension(code: string) {
+// The build for this computer belongs to one person, so it links by itself.
+export async function linkExtension(code = '') {
   if (!extensionPage || !chrome.storage.session)
     throw new Error('Extension session storage is required.');
-  const { token } = await api<{ token: string }>('auth/redeem', { code: code.trim() });
+  const { token } =
+    localBuild && !code
+      ? await api<{ token: string }>('local/link', {})
+      : await api<{ token: string }>('auth/redeem', { code: code.trim() });
   await deviceKey(null);
   await chrome.storage.session.remove(['glossDisplay', 'glossAccountRevision']);
   await chrome.storage.session.set({ [SESSION]: { token, id: crypto.randomUUID() } });

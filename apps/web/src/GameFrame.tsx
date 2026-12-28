@@ -7,7 +7,7 @@ import {
 } from 'react';
 import { Flame, Volume2, VolumeX, X } from 'lucide-react';
 import type { learningProgress, XpLine } from '@gloss/core';
-import { LevelBadge } from './Level.tsx';
+import { LevelBadge } from '../../../packages/mascot/src/LevelBadge.tsx';
 import { Feel } from './feel.ts';
 import './practice.css';
 
