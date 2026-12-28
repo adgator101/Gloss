@@ -159,10 +159,7 @@
   background: #edf5ee;
   border-radius: 17px;
 }
-.index-cards {
-  width: 83px;
-  flex: none;
-}
+
 .queue h2 {
   font-size: 25px;
   font-weight: 740;
@@ -183,11 +180,7 @@
   padding: 12px 21px;
   min-height: 48px;
 }
-.queue-check {
-  color: var(--brand);
-  width: 42px;
-  height: 42px;
-}
+
 .queue-words {
   margin-top: 44px;
 }
@@ -278,10 +271,7 @@
   text-align: center;
   padding: clamp(30px, 9vh, 106px) 0 clamp(48px, 11vh, 134px);
 }
-.empty-desk .index-cards {
-  width: 108px;
-  margin: 0 auto 22px;
-}
+
 .empty-desk h2 {
   font-size: 30px;
   letter-spacing: -0.035em;
@@ -364,9 +354,7 @@
   .queue p {
     font-size: 14px;
   }
-  .queue .index-cards {
-    width: 61px;
-  }
+
   .queue .btn {
     gap: 8px;
     padding-inline: 16px;
@@ -493,9 +481,7 @@
     min-height: 44px;
     padding-block: 9px;
   }
-  .queue .index-cards {
-    width: 57px;
-  }
+
   .queue-heading h2 {
     font-size: 17px;
   }
@@ -537,9 +523,7 @@
     padding: 16px;
     gap: 12px;
   }
-  .queue .index-cards {
-    width: 43px;
-  }
+
   .study-score {
     column-gap: 9px;
   }
@@ -548,11 +532,39 @@
   }
 }
 
-.account-gate {max-width:430px;width:calc(100% - 40px);margin:clamp(54px,13vh,142px) auto;overflow-wrap:anywhere;}
-.account-gate h1 {font-size:32px;margin:28px 0 12px;}
-.account-gate p {color:var(--muted);line-height:1.55;}
-.account-gate form {margin-top:24px;gap:18px;}
-.account-gate button[type=submit] {width:100%;}
-.account-gate .acknowledge {display:flex;gap:9px;align-items:center;}
-.account-gate [role=alert] {color:var(--rust);}
-.pair-code {display:block;width:100%;border:1px solid var(--line);border-radius:8px;padding:10px;}
+.account-gate {
+  max-width: 430px;
+  width: calc(100% - 40px);
+  margin: clamp(54px, 13vh, 142px) auto;
+  overflow-wrap: anywhere;
+}
+.account-gate h1 {
+  font-size: 32px;
+  margin: 28px 0 12px;
+}
+.account-gate p {
+  color: var(--muted);
+  line-height: 1.55;
+}
+.account-gate form {
+  margin-top: 24px;
+  gap: 18px;
+}
+.account-gate button[type='submit'] {
+  width: 100%;
+}
+.account-gate .acknowledge {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.account-gate [role='alert'] {
+  color: var(--rust);
+}
+.pair-code {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+}

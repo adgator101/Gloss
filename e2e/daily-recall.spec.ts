@@ -72,3 +72,47 @@ test('an empty wordbook offers an explicit game and never adds words just by ope
   ).toHaveAccessibleName('0 of 3 stars');
   expect((await localLibrary(page))?.stats.totalReviews).toBe(0);
 });
+
+test('Today grades the first tile guess once and keeps the game answers out of recent words', async ({
+  page,
+}) => {
+  await openStudio(page);
+  await click(page, 'Add all five');
+  const guess = page.getByRole('textbox', { name: 'Daily guess' });
+  await expect(guess).toBeVisible();
+  await expect(page.locator('.queue-words')).not.toContainText(/lucid|glean|nuance/);
+  await guess.fill('lucid');
+  await guess.press('Enter');
+  const game = page.getByRole('dialog', { name: 'Daily recall' });
+  await expect(game.getByRole('status')).toContainText('+10 XP');
+  await expect(game.getByRole('img')).toHaveAccessibleName('1 of 3 stars');
+  await click(page, 'Continue');
+  await expect(game).toContainText('To gather information');
+  await click(page, 'Exit practice');
+  await page.reload();
+  await expect(page.locator('.puzzle')).toContainText('To gather information');
+  expect((await localLibrary(page))?.stats.totalReviews).toBe(1);
+});
+
+test('a goal preset can be fine-tuned, cancelled and saved on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 670 });
+  await openStudio(page);
+  await click(page, 'Edit daily goal');
+  const goal = page.getByRole('dialog', { name: 'Daily goal' });
+  await goal.getByRole('button', { name: /Focused/ }).click();
+  await click(page, 'One more review');
+  await expect(goal.getByRole('status')).toContainText('16 to go');
+  await fits(page);
+  await page.keyboard.press('Escape');
+  await click(page, 'Edit daily goal');
+  await expect(goal.getByRole('spinbutton')).toHaveValue('10');
+  await goal.getByRole('button', { name: /Light/ }).click();
+  await click(page, 'One fewer review');
+  await click(page, 'Save goal');
+  await expect(goal).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
+    'max',
+    '4',
+  );
+});

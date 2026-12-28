@@ -6,7 +6,18 @@ import {
   type KeyboardEvent,
   type FormEvent,
 } from 'react';
-import { ArrowUpRight, Trash2, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Trash2,
+  X,
+  Minus,
+  Plus,
+  Sprout,
+  Flower2,
+  TreeDeciduous,
+  Trees,
+  Check,
+} from 'lucide-react';
 import {
   canBuildSentence,
   formatInterval,
@@ -37,6 +48,7 @@ export function Modal({
   useLayoutEffect(() => {
     const node = ref.current!;
     node.showModal();
+    node.querySelector<HTMLElement>('[data-initial]')?.focus({ preventScroll: true });
     return () => node.close();
   }, []);
   return (
@@ -64,6 +76,99 @@ export function Modal({
       </header>
       {children}
     </dialog>
+  );
+}
+
+const paces = [
+  { total: 5, label: 'Light', Icon: Sprout },
+  { total: 10, label: 'Steady', Icon: Flower2 },
+  { total: 15, label: 'Focused', Icon: TreeDeciduous },
+  { total: 20, label: 'Intense', Icon: Trees },
+];
+export function GoalPicker({
+  current,
+  reviews,
+  save,
+  onClose,
+  busy,
+  error,
+}: SaveProps & { current: number; reviews: number; save: (goal: number) => void }) {
+  const [choice, choose] = useState(String(current));
+  const goal = Number(choice);
+  const valid = Number.isInteger(goal) && goal > 0 && goal <= 200;
+  const remaining = goal - reviews;
+  return (
+    <Modal title="Daily goal" busy={busy} onClose={onClose}>
+      <form
+        className="pick-pace"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (valid && !busy) save(goal);
+        }}
+      >
+        <p>How much would you like to practice each day?</p>
+        <div className="pace-options" role="group" aria-label="Daily pace">
+          {paces.map(({ total, label, Icon }) => (
+            <button
+              key={total}
+              type="button"
+              disabled={busy}
+              aria-pressed={goal === total}
+              data-initial={current === total || undefined}
+              onClick={() => choose(String(total))}
+            >
+              <Icon />
+              <strong>{total}</strong>
+              {label}
+              {goal === total && <Check className="pace-check" />}
+            </button>
+          ))}
+        </div>
+        <div className="step-goal">
+          <button
+            type="button"
+            aria-label="One fewer review"
+            disabled={busy || goal <= 1}
+            onClick={() => choose(String(Math.max(1, goal - 1)))}
+          >
+            <Minus />
+          </button>
+          <label>
+            <input
+              aria-label="Reviews per day"
+              type="number"
+              min="1"
+              max="200"
+              required
+              value={choice}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => choose(e.target.value)}
+              disabled={busy}
+            />
+            reviews per day
+          </label>
+          <button
+            type="button"
+            aria-label="One more review"
+            disabled={busy || goal >= 200}
+            onClick={() => choose(String(goal + 1))}
+          >
+            <Plus />
+          </button>
+        </div>
+        <p role="status">
+          {valid
+            ? remaining > 0
+              ? reviews + ' done today · ' + remaining + ' to go'
+              : 'You’ve already reached this goal today!'
+            : 'Pick a number from 1 to 200.'}
+        </p>
+        {error && <p role="alert">{error}</p>}
+        <button type="submit" className="btn primary" disabled={busy || !valid}>
+          Save goal
+        </button>
+      </form>
+    </Modal>
   );
 }
 

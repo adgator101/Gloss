@@ -120,7 +120,8 @@ test('portable backup encrypts history and progress and rejects a wrong passphra
   expect(await localLibrary(other)).toBeUndefined();
   await field(other, 'secret').fill(pass);
   await click(other, 'Unlock and import');
-  await expect(other.getByText('Recent words')).toBeVisible();
+  await expect(other.getByRole('region', { name: 'Review schedule' })).toBeVisible();
+  expect((await localLibrary(other))?.savedWords).toHaveLength(5);
   await click(other, 'History');
   await expect(other.getByRole('dialog')).toContainText('Partial');
   await click(other, 'Close');

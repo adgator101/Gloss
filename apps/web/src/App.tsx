@@ -55,12 +55,18 @@ import { TodayFocus } from './Focus.tsx';
 import { FocusBar, FocusRecap, type FocusSlot } from './FocusSet.tsx';
 import { useWordProgress } from './useWordProgress.ts';
 import { Practice, PracticeHistory } from './Practice.tsx';
-import { Modal, Review, SentenceSetup, WordEditor } from './Dialogs.tsx';
+import { GoalPicker, Modal, Review, SentenceSetup, WordEditor } from './Dialogs.tsx';
 
 type Panel =
   | { editor: SavedWord | undefined }
   | { queue: SavedWord[] }
-  | { practice: PracticeRound; targeted?: true; challenge?: { earned: number; goal: number } }
+  | {
+      practice: PracticeRound;
+      targeted?: true;
+      challenge?: { earned: number; goal: number };
+      initialGuess?: string;
+      startingLevel?: number;
+    }
   | { history: PracticeSession[] }
   | { wordHistory: string; savedAt: number }
   | { backup: BackupAction }
@@ -572,6 +578,31 @@ export default function App() {
               onPick={studyWord}
               addWord={addWord}
               importWords={importWords}
+              play={(round, challenge, guess) =>
+                void run(async () => {
+                  if (!guess) {
+                    open({ practice: round, challenge });
+                    return;
+                  }
+                  setBusy(true);
+                  try {
+                    const result = await recordPractice(
+                      round,
+                      guess,
+                      words.find((w) => w.word === round.questions[0].word),
+                    );
+                    updatePractice(result.library, result.sessions);
+                    open({
+                      practice: result.round,
+                      challenge,
+                      initialGuess: guess,
+                      startingLevel: progress.level,
+                    });
+                  } finally {
+                    setBusy(false);
+                  }
+                })
+              }
             />
             <MorePractice
               {...dashboard}
@@ -644,42 +675,20 @@ export default function App() {
       </main>
 
       {panel === 'goal' ? (
-        <Modal title="Daily goal" {...modal}>
-          <form
-            className="editor"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const dailyGoal = Number(new FormData(event.currentTarget).get('goal'));
-              void run(async () => {
-                await save(
-                  { savedWords, stats: changeDailyGoal(stats, dailyGoal) },
-                  'Daily goal updated.',
-                );
-                open(null);
-              });
-            }}
-          >
-            <p>
-              Every answer and flashcard rating counts toward today’s goal. Your streak also counts
-              days when you look up a word.
-            </p>
-            <label>
-              Reviews per day
-              <input
-                type="number"
-                name="goal"
-                defaultValue={stats.dailyGoal}
-                min={1}
-                max={200}
-                required
-              />
-            </label>
-            {error && <p role="alert">{error}</p>}
-            <button type="submit" className="btn primary" disabled={busy}>
-              Save goal
-            </button>
-          </form>
-        </Modal>
+        <GoalPicker
+          {...modal}
+          reviews={progress.todayReviewed}
+          current={stats.dailyGoal}
+          save={(dailyGoal) =>
+            void run(async () => {
+              await save(
+                { savedWords, stats: changeDailyGoal(stats, dailyGoal) },
+                'Daily goal updated.',
+              );
+              open(null);
+            })
+          }
+        />
       ) : panel && typeof panel === 'object' && 'sentence' in panel ? (
         <SentenceSetup
           {...modal}
@@ -742,6 +751,8 @@ export default function App() {
             initial={panel.practice}
             targeted={panel.targeted}
             challenge={panel.challenge}
+            initialGuess={panel.initialGuess}
+            startingLevel={panel.startingLevel}
             revisit={activity.revisit}
             onRevisit={revisit}
             progress={progress}

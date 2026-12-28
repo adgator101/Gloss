@@ -348,6 +348,8 @@ export function Builder({
 
 interface Props extends RevisitProps {
   initial: PracticeRound;
+  initialGuess?: string;
+  startingLevel?: number;
   targeted?: boolean;
   challenge?: { earned: number; goal: number };
   progress: Progress;
@@ -359,6 +361,8 @@ interface Props extends RevisitProps {
 }
 
 export function Practice({
+  initialGuess,
+  startingLevel,
   challenge,
   initial,
   targeted,
@@ -371,16 +375,18 @@ export function Practice({
   start,
   startError,
 }: Props) {
-  const [initialLevel] = useState(progress.level);
+  const [initialLevel] = useState(startingLevel ?? progress.level);
   const [originalWords] = useState(words);
   const dialog = useRef<HTMLDialogElement>(null);
   const entry = useRef<HTMLInputElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const questionArea = useRef<HTMLElement>(null);
   const [round, setRound] = useState(initial);
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(initialGuess ?? '');
   const [picked, setPicked] = useState<number[]>([]);
-  const [feedback, setFeedback] = useState<boolean>();
+  const [feedback, setFeedback] = useState<boolean | undefined>(
+    initialGuess === undefined ? undefined : initial.session.attempts.at(-1)?.correct,
+  );
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);

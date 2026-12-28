@@ -1,14 +1,3 @@
-.daily-recall {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  margin-top: 12px;
-  padding: 14px 32px 14px 27px;
-  border-radius: 17px;
-  background: #fff6e1;
-  color: #403218;
-}
-.daily-recall h2,
 .recall-stars,
 .spell-tools,
 .spell-tools button,
@@ -17,41 +6,6 @@
 .recall-finish {
   display: flex;
   align-items: center;
-}
-.daily-recall h2 {
-  font-size: 21px;
-  font-weight: 760;
-  letter-spacing: -0.035em;
-  gap: 13px;
-  flex-wrap: wrap;
-  row-gap: 2px;
-}
-.daily-recall p {
-  font-size: 16px;
-  color: #695537;
-}
-.daily-recall .btn {
-  margin-left: auto;
-  gap: 12px;
-  font-weight: 720;
-  color: #5c3e15;
-  border: 1.5px solid #e3bb66;
-  background: #fffdf6;
-  min-width: 142px;
-  justify-content: center;
-}
-.daily-recall .btn:hover {
-  background: #ffdf90;
-  color: #412a03;
-}
-.daily-recall .daily-check {
-  margin-left: auto;
-  background: var(--brand);
-  border-radius: 50%;
-  color: white;
-  padding: 7px;
-  width: 34px;
-  height: 34px;
 }
 .pip {
   display: block;
@@ -274,57 +228,7 @@
 .recall-play:has(.judged) {
   padding-bottom: 30px;
 }
-@media (max-width: 900px) {
-  .daily-recall {
-    gap: 15px;
-    padding: 14px 21px 14px 17px;
-  }
-  .daily-recall .pip {
-    width: 69px;
-  }
-  .daily-recall .btn {
-    min-width: auto;
-  }
-  .daily-recall p {
-    font-size: 14px;
-  }
-  .daily-recall h2 {
-    font-size: 19px;
-  }
-}
 @media (max-width: 590px) {
-  .daily-recall {
-    display: grid;
-    grid-template-columns: 52px 1fr auto;
-    gap: 10px;
-    padding: 16px;
-  }
-  .daily-recall .pip {
-    width: 53px;
-  }
-  .daily-recall .btn {
-    font-size: 14px;
-    min-height: 40px;
-    padding: 8px;
-    gap: 4px;
-  }
-  .daily-recall h2 {
-    font-size: 17px;
-    line-height: 1.25;
-    gap: 5px;
-  }
-  .daily-recall p {
-    font-size: 13px;
-    line-height: 1.3;
-    margin-top: 4px;
-  }
-  .daily-recall .recall-stars {
-    gap: 2px;
-  }
-  .daily-recall .recall-stars svg {
-    width: 14px;
-    height: 14px;
-  }
   .game-clue {
     gap: 12px;
     margin-bottom: 24px;
@@ -348,25 +252,6 @@
   }
   .feedback-buddy .pip {
     width: 50px;
-  }
-}
-@media (max-width: 410px) {
-  .daily-recall .btn svg {
-    display: none;
-  }
-  .daily-recall .btn {
-    min-width: 68px;
-    max-width: 78px;
-    white-space: normal;
-    line-height: 1.1;
-  }
-  .daily-recall {
-    padding: 12px;
-    gap: 7px;
-    grid-template-columns: 46px 1fr auto;
-  }
-  .daily-recall .pip {
-    width: 46px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -411,9 +296,6 @@
   .earned-xp,
   .recall-finish .lit {
     animation: pip-pop 0.35s ease-out;
-  }
-  .daily-recall button:hover svg {
-    transform: translateX(2px);
   }
 }
 @keyframes pip-read {
@@ -464,10 +346,6 @@
   }
 }
 
-.empty-desk .pip {
-  width: clamp(90px, 15vh, 132px);
-  margin: 0 auto 15px;
-}
 .empty-desk .play-starters {
   display: inline-flex;
   gap: 7px;
@@ -484,12 +362,4 @@
 }
 .empty-desk .play-starters:hover {
   text-decoration: underline;
-}
-@media (max-height: 690px) {
-  .empty-desk:has(.pip) {
-    padding: 15px 0 26px;
-  }
-  .empty-desk .pip {
-    width: 74px;
-  }
 }
