@@ -123,6 +123,31 @@ export function Trail({ celebrate = false }: { celebrate?: boolean }) {
   );
 }
 
+export function WeekMarks({ progress }: { progress: ReturnType<typeof learningProgress> }) {
+  return (
+    <ol>
+      {progress.week.map(({ day, today, active, reviews }, index) => {
+        const label = new Date(day + 'T12:00:00').toLocaleDateString(undefined, {
+          weekday: 'long',
+        });
+        return (
+          <li
+            key={day}
+            aria-current={today ? 'date' : undefined}
+            title={label + ' · ' + reviews + ' reviews'}
+            aria-label={label + (active ? ', active' : '') + ', ' + reviews + ' reviews'}
+          >
+            <span className={active ? 'stamped' : ''}>
+              {active ? <Check aria-hidden="true" /> : null}
+            </span>
+            {'MTWTFSS'[index]}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function Week({ progress }: { progress: ReturnType<typeof learningProgress> }) {
   const days = progress.week.filter((day) => day.active).length;
   return (
@@ -132,26 +157,7 @@ export function Week({ progress }: { progress: ReturnType<typeof learningProgres
         <h2>This week</h2>
         <span>{days} / 7 days</span>
       </div>
-      <ol>
-        {progress.week.map(({ day, today, active, reviews }, index) => {
-          const label = new Date(day + 'T12:00:00').toLocaleDateString(undefined, {
-            weekday: 'long',
-          });
-          return (
-            <li
-              key={day}
-              aria-current={today ? 'date' : undefined}
-              title={label + ' · ' + reviews + ' reviews'}
-              aria-label={label + (active ? ', active' : '') + ', ' + reviews + ' reviews'}
-            >
-              <span className={active ? 'stamped' : ''}>
-                {active ? <Check aria-hidden="true" /> : null}
-              </span>
-              {'MTWTFSS'[index]}
-            </li>
-          );
-        })}
-      </ol>
+      <WeekMarks progress={progress} />
       <p>
         {progress.week.some((d) => d.active && d.today)
           ? 'Come back tomorrow for day ' + (progress.streak + 1) + '.'

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { useWordProgress } from './useWordProgress.ts';
+import { WeekMarks } from './Trail.tsx';
 import { RevisitList } from './Revisit.tsx';
 import { RecentPractice } from './WordHistory.tsx';
 import {
@@ -10,7 +11,10 @@ import {
   CalendarClock,
   Layers3,
   Play,
-  LockKeyhole,
+  ChartNoAxesColumn,
+  BookOpenCheck,
+  Trophy,
+  History,
   Pencil,
   Plus,
   Sparkles,
@@ -376,58 +380,25 @@ function ReviewPlan({
 
 function WeeklyReviews({ progress, stats }: Pick<DashboardProps, 'progress' | 'stats'>) {
   const { streak } = progress;
-  const active = progress.week.some((day) => day.today && day.active);
   const sum = progress.week.reduce((count, day) => count + day.reviews, 0);
-  const max = Math.max(...progress.week.map((day) => day.reviews), 1);
   return (
-    <section className="weekly-reviews">
-      <div className="section-heading">
-        <h2>
-          <Fire /> {stats.longestStreakDays ? streak + '-day streak' : 'Start a streak'}
-        </h2>
-        {stats.longestStreakDays > 0 && (
-          <span title="Your longest streak">Best {stats.longestStreakDays}</span>
-        )}
+    <div className="week-strip progress-week">
+      <div className="streak-copy">
+        <Fire />
+        <div>
+          <h2>{stats.longestStreakDays ? streak + '-day streak' : 'Start a streak'}</h2>
+          <p>
+            <span>
+              {sum} {sum === 1 ? 'review' : 'reviews'} since Monday
+            </span>
+            {stats.longestStreakDays > 0 && (
+              <span title="Your longest streak">Best {stats.longestStreakDays}</span>
+            )}
+          </p>
+        </div>
       </div>
-      <p>
-        {sum} {sum === 1 ? 'review' : 'reviews'} since Monday
-      </p>
-      <ol>
-        {progress.week.map(({ day, today, reviews, active }, index) => {
-          const height = Math.max(3, Math.round((reviews / max) * 72));
-          const date = new Date(day + 'T12:00:00').toLocaleDateString(undefined, {
-            weekday: 'long',
-          });
-          return (
-            <li
-              key={day}
-              aria-current={today ? 'date' : undefined}
-              aria-label={`${date}, ${reviews} reviews${active ? ', active' : ''}`}
-            >
-              <b>{reviews || '–'}</b>
-              <svg viewBox="0 0 24 72" aria-hidden="true">
-                <rect
-                  x="3"
-                  y={72 - height}
-                  width="18"
-                  height={height}
-                  rx={Math.min(5, height / 2)}
-                  fill={reviews ? 'currentColor' : 'var(--line)'}
-                />
-              </svg>
-              <span className={active ? 'active-day' : ''}>{'MTWTFSS'[index]}</span>
-            </li>
-          );
-        })}
-      </ol>
-      <p>
-        {active
-          ? 'Come back tomorrow for day ' + (streak + 1) + '.'
-          : streak
-            ? 'Practice today to keep it going.'
-            : 'Look up or review one word today.'}
-      </p>
-    </section>
+      <WeekMarks progress={progress} />
+    </div>
   );
 }
 
@@ -562,6 +533,7 @@ export function ProgressPage(
         <p>Opening practice history…</p>
       ) : weak.length ? (
         <RevisitList
+          compact
           rows={weak}
           onRevisit={props.onRevisit}
           onHistory={props.onHistory}
@@ -579,25 +551,38 @@ export function ProgressPage(
           </button>
         </>
       )}
-      <small>
-        <LockKeyhole /> Practice history is encrypted.
-      </small>
     </section>
   );
   return (
     <div className="progress-layout">
-      <Goals {...props} />
+      <section className="progress-snapshot" aria-label="Weekly progress">
+        <WeeklyReviews stats={stats} progress={progress} />
+        <Goals {...props} />
+      </section>
+      {revisitList}
       <div className="progress-main">
-        <section className="skill-summary">
-          <RecentPractice
-            words={words}
-            history={activity.history}
-            now={props.now}
-            onHistory={props.onHistory}
-            busy={busy}
-          />
-          {weak.length > 0 && revisitList}
-          <h2>Your words in practice</h2>
+        {activity.history.size > 0 && (
+          <details className="report">
+            <summary>
+              <History />
+              Recent practice
+              <ChevronDown />
+            </summary>
+            <RecentPractice
+              words={words}
+              history={activity.history}
+              now={props.now}
+              onHistory={props.onHistory}
+              busy={busy}
+            />
+          </details>
+        )}
+        <details className="report skill-summary">
+          <summary>
+            <BookOpenCheck />
+            Word skills
+            <ChevronDown />
+          </summary>
           {log &&
             (!words.length || !skills.size ? (
               <p>
@@ -650,22 +635,37 @@ export function ProgressPage(
                 </div>
               );
             })}
-        </section>
-        <dl className="totals">
-          {totals.map(([label, amount]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{amount.toLocaleString()}</dd>
-            </div>
-          ))}
-        </dl>
-        <section>
-          <div className="section-heading">
-            <h2>Milestones</h2>
+          <ReviewPlan
+            words={words}
+            now={props.now}
+            remembered={groups.find((group) => group.key === 'later')!.group.length}
+          />
+        </details>
+        <details className="report">
+          <summary>
+            <ChartNoAxesColumn />
+            All-time stats
+            <ChevronDown />
+          </summary>
+          <dl className="totals">
+            {totals.map(([label, amount]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{amount.toLocaleString()}</dd>
+              </div>
+            ))}
+          </dl>
+          <WordMix overview={overview} />
+        </details>
+        <details className="report">
+          <summary>
+            <Trophy />
+            Milestones
             <span>
               {milestones.filter((m) => m.count >= m.target).length} of {milestones.length} earned
             </span>
-          </div>
+            <ChevronDown />
+          </summary>
           <div className="milestones">
             {milestones.map(({ title, count, target, hint, Art }) => (
               <div className={'milestone' + (count >= target ? ' earned' : '')} key={title}>
@@ -686,8 +686,7 @@ export function ProgressPage(
               </div>
             ))}
           </div>
-        </section>
-        {weak.length === 0 && revisitList}
+        </details>
         <details className="level-rule">
           <summary>How do I earn XP?</summary>
           <p>
@@ -697,15 +696,6 @@ export function ProgressPage(
           </p>
         </details>
       </div>
-      <aside>
-        <ReviewPlan
-          words={words}
-          now={props.now}
-          remembered={groups.find((group) => group.key === 'later')!.group.length}
-        />
-        <WeeklyReviews progress={progress} stats={stats} />
-        <WordMix overview={overview} />
-      </aside>
     </div>
   );
 }

@@ -24,11 +24,13 @@ const skills = {
 };
 
 export function RevisitList({
+  compact = false,
   rows,
   onRevisit,
   onHistory,
   busy,
 }: {
+  compact?: boolean;
   rows: RevisitRow[];
   onRevisit: (rows: RevisitRow[]) => void;
   onHistory?: (item: SavedWord) => void;
@@ -36,11 +38,13 @@ export function RevisitList({
 }) {
   const count = revisitTargets(rows).length;
   const [expanded, setExpanded] = useState(false);
+  const preview = compact && count > 0 && rows.length > 2;
+  const limit = preview ? 4 : 6;
   const ordered = rows.toSorted((a, b) => Number(!a.drills.length) - Number(!b.drills.length));
   return (
-    <div className="revisit-list">
+    <div className={'revisit-list' + (preview && !expanded ? ' preview' : '')}>
       <ul>
-        {(expanded ? ordered : ordered.slice(0, 6)).map((row) => (
+        {(expanded ? ordered : ordered.slice(0, limit)).map((row) => (
           <li key={row.item.word}>
             <div>
               {onHistory ? (
@@ -69,13 +73,19 @@ export function RevisitList({
           </li>
         ))}
       </ul>
-      {ordered.length > 6 && (
+      {(preview || ordered.length > limit) && (
         <button
           className="link-btn"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >
-          {expanded ? 'Show fewer words' : 'Show all ' + ordered.length + ' words'}
+          {preview
+            ? expanded
+              ? 'Hide details'
+              : 'See details · ' + rows.length + ' words'
+            : expanded
+              ? 'Show fewer words'
+              : 'Show all ' + ordered.length + ' words'}
         </button>
       )}
       {count > 0 && (

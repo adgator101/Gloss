@@ -94,6 +94,7 @@ test('a saved word progresses from a reading to independent recall on a later da
   await expect(focus.locator('li[data-result=first]')).toHaveCount(4);
   await expect(page.getByRole('banner')).toContainText('40 XP');
   await navigate(page, 'Progress');
+  await page.locator('summary').filter({ hasText: 'Word skills' }).click();
   const later = page.locator('.progress-group').filter({ hasText: 'Remembered on another day' });
   await expect(page.locator('.skill-summary')).toContainText('From your last 2 sessions.');
   await expect(later).toContainText('1 of 5');

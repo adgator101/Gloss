@@ -70,6 +70,7 @@ test('a retry becomes first-try recall on a later day and opening the history ne
   await expect(focus.getByRole('status')).toContainText('remembered it');
   await navigate(page, 'Progress');
   await page.setViewportSize({ width: 320, height: 640 });
+  await page.locator('summary').filter({ hasText: 'Recent practice' }).click();
   const recent = page.getByRole('region', { name: 'Recent practice' });
   await expect(recent).toContainText('Last time you needed a retry.');
   await expect(recent).toContainText('remembered it on your first try.');
@@ -77,6 +78,7 @@ test('a retry becomes first-try recall on a later day and opening the history ne
   await click(page, 'History');
   await expect(page.getByRole('dialog')).toContainText('No recent misses left');
   await click(page, 'Close');
+  await page.locator('summary').filter({ hasText: 'Word skills' }).click();
   await expect(page.locator('.progress-words')).toHaveCount(1);
   await page.getByRole('button', { name: /Matched the meaning/ }).click();
   await expect(page.locator('.progress-words')).toHaveCount(1);
@@ -120,6 +122,7 @@ test('recent practice includes partial rounds and keeps each word and example se
   await focus.getByRole('button', { name: 'To gather information a little at a time.' }).click();
   await click(page, 'Try from memory');
   await navigate(page, 'Progress');
+  await page.locator('summary').filter({ hasText: 'Recent practice' }).click();
   const recent = page.getByRole('region', { name: 'Recent practice' });
   await expect(recent.getByRole('heading')).toHaveText('glean');
   await click(page, 'Next practiced word');

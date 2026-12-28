@@ -1,9 +1,9 @@
-.skill-summary .recent-practice {
-  background: #174a3f;
-  color: var(--paper);
+.recent-practice {
+  background: #edf6eb;
+  color: var(--ink);
   padding: 22px clamp(20px, 3vw, 36px) 23px;
   border-radius: 18px;
-  margin: -6px 0 30px;
+  margin: 0 0 18px;
   overflow-wrap: anywhere;
 }
 .recent-date,
@@ -22,7 +22,7 @@
   flex-wrap: wrap;
 }
 .recent-date {
-  color: #d7ebe1;
+  color: var(--muted);
   font-weight: 620;
   font-size: 14px;
 }
@@ -35,10 +35,11 @@
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  color: white;
+  color: var(--brand);
   border: 1px solid #89aa9f;
 }
 .recent-date button:hover {
+  color: white;
   background: var(--brand);
 }
 .recent-date svg {
@@ -51,20 +52,17 @@
   margin: 8px 0;
 }
 .recent-practice p {
-  color: var(--paper);
+  color: var(--muted);
   font-size: 17px;
   max-width: 47ch;
 }
 .recent-practice .link-btn {
-  color: var(--gold);
+  color: var(--brand);
   min-height: 36px;
   margin-top: 12px;
 }
 .recent-practice .link-btn:hover {
-  color: white;
-}
-.recent-practice button:focus-visible {
-  outline-color: var(--gold);
+  text-decoration: underline;
 }
 .focus-list li .link-btn {
   white-space: normal;
