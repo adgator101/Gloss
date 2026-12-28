@@ -76,7 +76,9 @@ test('focus sets end with a precise recap and never cycle through future reviews
   await click(page, 'Back to Today');
   await expect(page.getByRole('banner')).toContainText('197 XP');
   const schedule = page.getByRole('region', { name: 'Review schedule' });
-  await expect(page.getByRole('heading', { name: '5 words practiced today' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Review schedule' })).toContainText(
+    '5 words practiced today',
+  );
   await expect(schedule).toContainText('Next review today');
   await expect(schedule.locator('time')).toHaveAttribute(
     'datetime',
@@ -152,7 +154,9 @@ test('a learner can switch views without losing a typed answer or a private draf
   await expect(page.locator('h1')).toHaveText('Progress');
   await navigate(page, 'Today');
   await expect(page.getByRole('region', { name: 'Review schedule' })).toContainText('Next review');
-  await expect(page.getByRole('heading', { name: '1 word practiced today' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Review schedule' })).toContainText(
+    '1 word practiced today',
+  );
   expect((await localLibrary(page))?.stats.totalReviews).toBe(3);
 });
 

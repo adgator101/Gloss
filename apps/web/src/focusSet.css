@@ -12,7 +12,7 @@
   min-height: 84px;
 }
 .focus-bar h1 {
-  font: 700 19px/1.2 var(--serif);
+  font: 700 19px/1.2 var(--display);
   text-align: center;
 }
 .focus-bar .link-btn {
@@ -59,7 +59,7 @@
 }
 .set-recap h2 {
   margin: 14px 0;
-  font: 800 clamp(38px, 6vw, 76px) / 1.04 var(--serif);
+  font: 750 clamp(38px, 6vw, 76px) / 1.04 var(--display);
   outline: none;
 }
 .set-score {
@@ -89,7 +89,7 @@
   border: 0;
 }
 .set-recap h3 {
-  font: 700 34px/1.15 var(--serif);
+  font: 700 34px/1.15 var(--display);
 }
 .set-evidence {
   display: flex;

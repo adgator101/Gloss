@@ -1,38 +1,35 @@
 import type { ReactNode } from 'react';
-import { Flame, History, Pencil } from 'lucide-react';
+import { Flame, History } from 'lucide-react';
 import type { LearningStats, learningProgress } from '@gloss/core';
 import { pages } from './books.ts';
+import { LevelBadge } from './Level.tsx';
 
 export function Topbar({
   page,
-  onWall,
   hidden,
   stats,
   progress,
   busy,
   goHome,
-  editGoal,
   showHistory,
   children,
 }: {
   page: string;
-  onWall: boolean;
   hidden: boolean;
   stats: LearningStats;
   progress: ReturnType<typeof learningProgress>;
   busy: boolean;
   goHome: () => void;
-  editGoal: () => void;
   showHistory: () => void;
   children: ReactNode;
 }) {
-  const { todayReviewed, level, title, xp, xpInLevel, levelSize, xpToNext, streak } = progress;
+  const { level, title, xp, xpToNext, streak } = progress;
   return (
-    <header className={'topbar' + (onWall ? ' on-wall' : '')} hidden={hidden}>
+    <header className="topbar" hidden={hidden}>
       <div className="topbar-inner">
         <a href="#today" className="brand" title="Gloss Studio home" onClick={goHome}>
           <img src="./favicon.svg" alt="" width="32" height="32" />
-          Gloss
+          <span>Gloss</span>
         </a>
         <nav aria-label="Studio">
           {pages.map(({ id, title }) => (
@@ -47,36 +44,27 @@ export function Topbar({
           ))}
         </nav>
         <div className="standing">
-          <a href="#progress" className="stand-streak" title="Your streak">
-            <Flame aria-hidden="true" />
-            <span>{stats.longestStreakDays ? streak + '-day streak' : 'Start a streak'}</span>
-          </a>
-          <div className="stand-goal">
-            <div>
-              <span>
-                {todayReviewed} of {stats.dailyGoal} today
-              </span>
-              <button
-                aria-label="Edit daily goal"
-                title="Edit daily goal"
-                disabled={busy}
-                onClick={editGoal}
-              >
-                <Pencil aria-hidden="true" />
-              </button>
-            </div>
-            <progress
-              aria-label="Daily review goal"
-              value={Math.min(todayReviewed, stats.dailyGoal)}
-              max={stats.dailyGoal}
-            />
-          </div>
-          <a href="#progress" className="stand-level" title={title + ', level ' + level}>
+          {stats.longestStreakDays > 0 && (
+            <a href="#progress" className="stand-streak" title={streak + '-day streak'}>
+              <Flame aria-hidden="true" />
+              {streak}
+              <span className="sr-only">-day streak</span>
+            </a>
+          )}
+          <a
+            href="#progress"
+            className="level-link"
+            title={xpToNext + ' XP to level ' + (level + 1)}
+          >
+            <LevelBadge progress={progress} size={42} />
             <span>
-              <b>Level {level}</b> <span className="xp">{xp.toLocaleString()} XP</span>
+              <b>
+                <span className="sr-only">Level {level} </span>
+                {title}
+              </b>
+              <small className="xp">{xp.toLocaleString()} XP</small>
+              <span className="sr-only">{xpToNext} XP to go</span>
             </span>
-            <progress aria-hidden="true" value={xpInLevel} max={levelSize} />
-            <span className="sr-only">{xpToNext} XP to go</span>
           </a>
         </div>
         <div className="topbar-tools">

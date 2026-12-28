@@ -54,7 +54,7 @@ test('a retry becomes first-try recall on a later day and opening the history ne
   await expect(dialog).not.toContainText('harbur');
   await expect(page).toHaveURL(/\/#wordbook$/);
   await page.keyboard.press('Escape');
-  await expect(button(page, 'harbour')).toBeFocused();
+  await expect(page.getByRole('button', { name: /^harbour/ })).toBeFocused();
   await expect(page.getByRole('searchbox')).toHaveValue('harb');
   expect(await localLibrary(page)).toEqual(saved);
   await navigate(page, 'Progress');
@@ -218,5 +218,5 @@ test('longer histories expand on a phone without losing the day a later recall n
   await click(page, 'Show fewer days');
   await expect(rows).toHaveCount(3);
   await page.keyboard.press('Escape');
-  await expect(button(page, 'harbour')).toBeFocused();
+  await expect(page.getByRole('button', { name: /^harbour/ })).toBeFocused();
 });

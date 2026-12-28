@@ -73,8 +73,10 @@ test('a first session includes every drill, recovers a missed word and keeps XP 
   await page.reload();
   const xp = (await localLibrary(page))!.stats.xp!;
   expect(xp).toBeGreaterThan(80);
-  await expect(page.getByText(xp + ' XP', { exact: true })).toBeVisible();
-  await expect(page.getByText('1-day streak', { exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByText(xp + ' XP', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Your level' }).getByText('1-day streak'),
+  ).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
     'value',
     '9',
@@ -124,12 +126,16 @@ test('flashcards and typing share progress and roll over at local midnight', asy
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog').getByRole('status')).toContainText('Correct');
   await click(page, 'Exit practice');
-  await expect(page.getByText('2-day streak', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Your level' }).getByText('2-day streak'),
+  ).toBeVisible();
   // 15 for typing it, and 5 for remembering it since yesterday or for a new word.
   await expect(page.getByText(/^(20|25) XP$/)).toBeVisible();
   await page.clock.setFixedTime(new Date('2026-03-10T00:01:00+05:45'));
   await page.reload();
-  await expect(page.getByText('0-day streak', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Your level' }).getByText('0-day streak'),
+  ).toBeVisible();
   await navigate(page, 'Progress');
   await expect(page.locator('.records')).toContainText('2 days');
 });
@@ -202,7 +208,7 @@ test('a perfect session explains its XP, and the goal bonus is paid exactly once
   await page.reload();
   await expect(page.getByRole('banner')).toContainText('Level 2');
   await navigate(page, 'Progress');
-  await expect(page.getByRole('heading', { name: 'Level 2, Browser' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Level 2', exact: true })).toBeVisible();
 });
 
 test('Match pairs words with meanings, forgives a mismatch and keeps the time', async ({
@@ -290,7 +296,7 @@ test('flashcards are fully keyboard operable and distinguish missed and recalled
     'value',
     '5',
   );
-  await click(page, 'Finish your goal · 5 reviews');
+  await click(page, 'Finish your goal');
   await expect(dialog).toContainText('Typing recall');
   await expect(page.getByLabel('Your answer')).toBeVisible();
   await click(page, 'Exit practice');

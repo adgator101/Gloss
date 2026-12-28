@@ -3,8 +3,6 @@ import {
   activePracticeStats,
   attemptXp,
   describeInterval,
-  getWordSRS,
-  rankAt,
   type learningProgress,
   type PracticeSession,
   type SavedWord,
@@ -12,8 +10,10 @@ import {
   type XpReason,
 } from '@gloss/core';
 import { Pip } from './Recall.tsx';
-import { Book, Shelf } from './Shelf.tsx';
-import { bookSize } from './books.ts';
+import { LevelBadge, LevelUp } from './Level.tsx';
+import { FlatBook } from './Shelf.tsx';
+import { flatSize } from './books.ts';
+import { rankIndex } from './rank.ts';
 import { calm } from './feel.ts';
 import { play } from './sound.ts';
 
@@ -48,20 +48,28 @@ function useCount(to: number) {
 }
 
 // Show the books as they were before the round, then let them grow.
-function GrownShelf({ rows }: { rows: { item: SavedWord; before?: SavedWord }[] }) {
+function GrownBooks({
+  rows,
+}: {
+  rows: { item: SavedWord; before?: SavedWord; note: string; missed: boolean }[];
+}) {
   const [grown, setGrown] = useState(calm);
   useEffect(() => {
     const timer = setTimeout(() => setGrown(true), 60);
     return () => clearTimeout(timer);
   }, []);
   return (
-    <Shelf label="Words from this round">
-      {rows.map(({ item, before }, i) => (
-        <span className="slot growing" key={item.word} style={{ '--i': i } as CSSProperties}>
-          <Book item={item} size={bookSize(grown || !before ? item : before)} />
-        </span>
+    <ul className="summary-books" aria-label="Words you practiced">
+      {rows.map(({ item, before, note, missed }, i) => (
+        <li key={item.word} data-missed={missed} style={{ '--i': i } as CSSProperties}>
+          <FlatBook
+            item={item}
+            note={note}
+            part={flatSize(grown || !before ? item : before).part}
+          />
+        </li>
       ))}
-    </Shelf>
+    </ul>
   );
 }
 
@@ -110,7 +118,21 @@ export function RoundSummary({
   const misses = new Map(activePracticeStats([session], words).map((r) => [key(r.word), r]));
   const grouped = new Map<XpReason, number>();
   for (const { reason, xp } of gains) grouped.set(reason, (grouped.get(reason) ?? 0) + xp);
-  const newRank = levelUp && rankAt(progress.level).title !== rankAt(start.level).title;
+  const rows = practiced.map(({ item, before }) => {
+    const row = misses.get(key(item.word));
+    const relearning = item.srs?.status === 'relearning';
+    const next = item.srs && item.srs.interval >= 1 ? describeInterval(item.srs.interval) : '';
+    return {
+      item,
+      before,
+      missed: relearning,
+      note: relearning
+        ? row?.misses && row.recovered === row.misses
+          ? 'Recovered, again soon'
+          : 'Again soon'
+        : next && 'Good for ' + next,
+    };
+  });
   return (
     <div className="summary">
       <div className="summary-top">
@@ -124,89 +146,62 @@ export function RoundSummary({
           </p>
           {note}
         </div>
-        <Pip mood={mood ?? (exact * 2 >= first.length ? 'happy' : 'ready')} />
+        {!levelUp && <Pip mood={mood ?? (exact * 2 >= first.length ? 'happy' : 'ready')} />}
       </div>
-      <div className="summary-shelf" role="group" aria-label="Words you practiced" tabIndex={0}>
-        <GrownShelf rows={practiced} />
-        <ul className="session-results">
-          {practiced.map(({ item }) => {
-            const row = misses.get(key(item.word));
-            return (
-              <li key={item.word}>
-                <strong>{item.word}</strong>
-                <span>
-                  {item.srs?.status === 'relearning' && session.mode === 'cards'
-                    ? 'Again'
-                    : row?.misses
-                      ? row.recovered === row.misses
-                        ? 'Recovered'
-                        : 'Revisit'
-                      : getWordSRS(item).status === 'mastered'
-                        ? 'Mastered'
-                        : 'Remembered'}
-                </span>
-                <small>
-                  {item.srs && item.srs.interval >= 1
-                    ? 'good for ' + describeInterval(item.srs.interval)
-                    : 'again in ' + describeInterval(getWordSRS(item).interval)}
-                </small>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-      <div className="summary-score">
-        <div className="xp-total">
-          <strong>+{counted}</strong> <span>XP earned</span>
-          <ul>
-            {[...grouped].map(([reason, sum]) => (
-              <li key={reason}>
-                <span>{reasons[reason]}</span> <b>{sum}</b>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <dl className="summary-stats">
-          {session.mode !== 'cards' && (
-            <div>
-              <dt>First try</dt>
-              <dd>{Math.round((exact * 100) / Math.max(1, first.length))}%</dd>
-            </div>
-          )}
-          {stat && (
-            <div>
-              <dt>{stat.label}</dt>
-              <dd>{stat.value}</dd>
-            </div>
-          )}
-          <div>
-            <dt>Streak</dt>
-            <dd>
-              {progress.streak} {progress.streak === 1 ? 'day' : 'days'}
-            </dd>
+      {levelUp && <LevelUp progress={progress} before={start} />}
+      <div className="summary-body">
+        <section className="card">
+          <h3>Your books</h3>
+          <GrownBooks rows={rows} />
+        </section>
+        <section className="card">
+          <div className="xp-total">
+            <strong>+{counted}</strong> <span>XP</span>
+            <ul>
+              {[...grouped].map(([reason, sum]) => (
+                <li key={reason}>
+                  <span>{reasons[reason]}</span> <b>{sum}</b>
+                </li>
+              ))}
+            </ul>
           </div>
-        </dl>
-        <div className="summary-level" data-up={levelUp}>
-          <strong>
-            {levelUp
-              ? 'Level ' + progress.level + ' unlocked!'
-              : 'Level ' + progress.level + ', ' + progress.title}
-          </strong>
-          <progress
-            aria-label={'Level ' + progress.level + ' experience'}
-            value={progress.xpInLevel}
-            max={progress.levelSize}
-          />
-          <p>
-            {newRank && <b>You’re now a {progress.title}. </b>}
+          <div className="summary-level" data-rank={rankIndex(progress.level)}>
+            <LevelBadge progress={progress} size={56} />
+            <progress
+              aria-label={'Level ' + progress.level + ' experience'}
+              value={progress.xpInLevel}
+              max={progress.levelSize}
+            />
+            <span>
+              {progress.xpToNext} XP to level {progress.level + 1}
+            </span>
+          </div>
+        </section>
+      </div>
+      <dl className="summary-stats">
+        {session.mode !== 'cards' && (
+          <div>
+            <dt>First try</dt>
+            <dd>{Math.round((exact * 100) / Math.max(1, first.length))}%</dd>
+          </div>
+        )}
+        {stat && (
+          <div>
+            <dt>{stat.label}</dt>
+            <dd>{stat.value}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Goal</dt>
+          <dd>
             {progress.remaining
               ? progress.remaining +
                 (progress.remaining === 1 ? ' more review' : ' more reviews') +
-                ' to reach your goal'
+                ' to go'
               : 'Daily goal reached!'}
-          </p>
+          </dd>
         </div>
-      </div>
+      </dl>
       <div className="finish-actions">{children}</div>
     </div>
   );

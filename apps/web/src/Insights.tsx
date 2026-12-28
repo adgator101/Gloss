@@ -30,7 +30,7 @@ export function Memory({ words, now, onOpen }: { words: SavedWord[]; now: number
   const expected = Math.round(known.reduce((sum, row) => sum + row.chance, 0));
   if (known.length < 3)
     return (
-      <section className="memory">
+      <section className="card memory">
         <h2>What you’d remember right now</h2>
         <p>Practice a few words and this shows which ones are fading, before they’re gone.</p>
       </section>
@@ -51,7 +51,7 @@ export function Memory({ words, now, onOpen }: { words: SavedWord[]; now: number
     setHover(id ?? undefined);
   };
   return (
-    <section className="memory">
+    <section className="card memory">
       <h2>
         About {expected} of {known.length} would come back to you right now
       </h2>
@@ -125,7 +125,7 @@ export function Forecast({ words, now }: { words: SavedWord[]; now: number }) {
     .filter((srs) => srs.status !== 'new' && srs.dueAt > now)
     .reduce((min, srs) => Math.min(min, srs.dueAt), Infinity);
   return (
-    <section className="forecast">
+    <section className="card forecast">
       <h2>{total ? 'The next two weeks' : 'No reviews planned yet'}</h2>
       <p>
         {total
@@ -241,7 +241,7 @@ export function Collection({
   const top = sources[0]?.words.length ?? 1;
   const from = sources.find((s) => s.host === host)?.words ?? [];
   return (
-    <section className="collection-facts">
+    <section className="card collection-facts">
       <h2>Your collection</h2>
       <div className="facts-grid">
         <div>
@@ -383,7 +383,7 @@ export function Records({
   ].filter((row) => !!row);
   if (!rows.length) return null;
   return (
-    <section className="records">
+    <section className="card records">
       <h2>Personal bests</h2>
       <dl>
         {rows.map(({ label, value, note }) => (

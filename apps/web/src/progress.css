@@ -1,6 +1,6 @@
 .progress-layout {
   display: grid;
-  gap: clamp(52px, 7vw, 84px);
+  gap: 18px;
 }
 .progress-layout > *,
 .progress-pair > * {
@@ -18,38 +18,51 @@
 .progress-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 52px clamp(36px, 6vw, 88px);
+  gap: 18px;
+}
+.progress-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(300px, 1fr);
+  gap: 18px;
+}
+.progress-top .goal {
+  max-width: none;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.progress-layout > .card,
+.progress-pair > .card {
+  padding: 26px 30px 28px;
 }
 
 /* This week */
 .week-recap {
-  display: grid;
-  grid-template-columns: 1.25fr 1fr;
-  gap: 32px 60px;
-  align-items: center;
-  padding: clamp(26px, 4vw, 48px);
-  padding-left: clamp(38px, 5vw, 66px);
-  border-radius: 4px 14px 14px 4px;
-  background:
-    linear-gradient(90deg, #00000024 0 16px, #ffffff38 16px 18px, transparent 18px), var(--noun);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 28px;
+  padding: 28px 32px;
+  border-radius: 16px;
+  background: var(--noun);
   color: white;
 }
 .studio .week-recap h2 {
-  font-size: clamp(32px, 4.4vw, 54px);
-  font-weight: 800;
-  line-height: 1.08;
+  max-width: 20ch;
+  font-size: clamp(27px, 3.1vw, 38px);
+  line-height: 1.15;
 }
 .progress-layout .week-recap :is(p, .fact-note) {
   color: white;
 }
 .week-recap p {
-  margin-top: 14px;
-  font-size: 18px;
+  margin-top: 10px;
+  max-width: 60ch;
 }
 .week-recap .btn {
-  margin-top: 22px;
+  margin-top: 18px;
   background: transparent;
-  border-color: white;
+  border-color: #ffffff99;
   color: white;
 }
 .week-recap .btn:hover {
@@ -60,11 +73,13 @@
 }
 .week-recap dl {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 24px 28px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 18px 22px;
+  padding-top: 20px;
+  border-top: 1px solid #ffffff59;
 }
 .week-recap dd:first-child {
-  font: 800 clamp(28px, 3.3vw, 42px) / 1.05 var(--serif);
+  font: 750 clamp(24px, 2.6vw, 32px) / 1.1 var(--display);
 }
 .week-recap dt {
   font-weight: 700;
@@ -161,7 +176,7 @@
 }
 .progress-layout .day-detail h3 {
   min-width: 170px;
-  font: 700 22px/1.2 var(--serif);
+  font: 700 22px/1.2 var(--display);
 }
 .day-detail dl {
   display: flex;
@@ -177,7 +192,7 @@
   color: var(--muted);
 }
 .day-detail dd {
-  font: 700 21px/1.2 var(--serif);
+  font: 700 21px/1.2 var(--display);
 }
 .day-words {
   display: flex;
@@ -190,7 +205,7 @@
   padding: 6px 13px;
   border-radius: 6px;
   background: var(--soft);
-  font: 700 17px/1.2 var(--serif);
+  font: 700 17px/1.2 var(--display);
 }
 .day-words button:hover:not(:disabled) {
   background: var(--line);
@@ -212,7 +227,7 @@
   color: var(--muted);
 }
 .lifetime dd {
-  font: 800 clamp(30px, 3.8vw, 48px) / 1.05 var(--serif);
+  font: 750 clamp(24px, 2.7vw, 34px) / 1.15 var(--display);
 }
 
 /* Memory */
@@ -261,7 +276,6 @@
   min-height: 42px;
   text-align: left;
   border-top: 1px solid var(--line);
-  font-variant-numeric: tabular-nums;
 }
 .fading button:hover strong {
   text-decoration: underline;
@@ -270,7 +284,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 700 18px/1.4 var(--serif);
+  font: 700 18px/1.4 var(--display);
 }
 .fading span {
   text-align: right;
@@ -346,7 +360,7 @@
   border-radius: 4px;
   background: var(--ink);
   color: white;
-  font: 700 19px/1 var(--serif);
+  font: 700 19px/1 var(--display);
 }
 .letters button:disabled {
   background: transparent;
@@ -365,7 +379,7 @@
 }
 .word-links :is(button, a) {
   min-height: 34px;
-  font: 700 18px/1.3 var(--serif);
+  font: 700 18px/1.3 var(--display);
   text-align: left;
   overflow-wrap: anywhere;
 }
@@ -404,25 +418,26 @@
   background: var(--adjective);
 }
 .sources b {
-  font: 700 19px/1 var(--serif);
+  font: 700 19px/1 var(--display);
 }
 
 /* Personal bests */
 .records dl {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
-  gap: 28px 36px;
-  margin-top: 18px;
+  gap: 12px;
+  margin-top: 16px;
 }
 .records dl > div {
-  border-top: 2px solid var(--ink);
-  padding-top: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--soft);
 }
 .records dt {
   font-weight: 700;
 }
 .records dd:not(.record-note) {
-  font: 800 34px/1.2 var(--serif);
+  font: 750 26px/1.25 var(--display);
   overflow-wrap: anywhere;
 }
 .records .record-note {
@@ -477,38 +492,6 @@
   margin-top: 4px;
 }
 
-/* Rank */
-.rank > progress {
-  height: 16px;
-  margin: 16px 0 10px;
-  color: var(--noun);
-}
-.ladder {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
-  gap: 6px;
-  margin: 22px 0 14px;
-}
-.ladder li {
-  padding: 9px 10px 11px;
-  border-radius: 4px;
-  background: var(--soft);
-  font-size: 15px;
-  color: var(--muted);
-  font-weight: 600;
-}
-.ladder b {
-  display: block;
-  font: 800 24px/1.2 var(--serif);
-}
-.ladder [data-reached='true'] {
-  background: var(--ink);
-  color: white;
-}
-.ladder [aria-current] {
-  background: var(--gold);
-  color: var(--ink);
-}
 .level-rule summary {
   display: inline-flex;
   align-items: center;
@@ -532,7 +515,7 @@
 }
 .level-rule td {
   text-align: right;
-  font: 700 18px/1.3 var(--serif);
+  font: 700 18px/1.3 var(--display);
   white-space: nowrap;
 }
 
@@ -546,7 +529,7 @@
   overflow-wrap: anywhere;
 }
 .revisit-list :is(.revisit-word, li strong) {
-  font: 700 21px/1.25 var(--serif);
+  font: 700 21px/1.25 var(--display);
   text-align: left;
 }
 .revisit-word svg {
@@ -569,12 +552,19 @@
 
 @media (max-width: 940px) {
   .progress-pair,
-  .memory-grid,
-  .week-recap {
+  .progress-top,
+  .memory-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .lifetime dl {
     grid-template-columns: repeat(3, 1fr);
+  }
+  .week-recap dl {
+    grid-template-columns: 1fr 1fr;
+  }
+  .progress-layout > .card,
+  .progress-pair > .card {
+    padding: 20px;
   }
 }
 @media (max-width: 480px) {

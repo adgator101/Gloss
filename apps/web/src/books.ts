@@ -23,6 +23,13 @@ export function bookSize(item: SavedWord, reviews?: number) {
   };
 }
 
+// The same two measures for a book lying on its side: length for how long the
+// word should last, thickness for how much it has been practiced.
+export function flatSize(item: SavedWord, reviews?: number) {
+  const { height, width } = bookSize(item, reviews);
+  return { part: (height - 136) / 104, thick: 46 + (width - 42) / 2 };
+}
+
 export function minutes(ms: number) {
   const total = Math.round(ms / 60_000);
   if (total < 1) return ms ? 'under a minute' : '0 min';

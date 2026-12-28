@@ -52,7 +52,7 @@
 }
 .spine-word {
   writing-mode: vertical-rl;
-  font: 700 var(--type, 18px) / 1 var(--serif);
+  font: 700 var(--type, 18px) / 1 var(--display);
   align-self: center;
   max-height: 100%;
   overflow: hidden;
@@ -146,5 +146,101 @@ button.book:focus-visible {
   }
   .book.grow {
     transition: height 0.9s 0.35s cubic-bezier(0.3, 1.4, 0.5, 1);
+  }
+}
+
+/* Books lying flat */
+.flat-book {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: calc(62% + 38% * var(--part));
+  min-height: var(--thick);
+  padding: 6px 16px 6px 28px;
+  border-radius: 3px;
+  background:
+    linear-gradient(#ffffff2e, transparent 18%, transparent 76%, #0000002e),
+    var(--cloth, var(--other));
+  color: white;
+  text-align: left;
+  line-height: 1.2;
+}
+.flat-book::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 5px;
+  border-inline: 1.5px solid #ffffff80;
+}
+.flat-book::before {
+  left: 9px;
+}
+.flat-word {
+  /* Keep a word whole and let the note beside it wrap. */
+  min-width: min-content;
+  font-weight: 700;
+  font-size: 20px;
+  overflow-wrap: break-word;
+}
+.flat-note {
+  flex: 0 1 auto;
+  text-align: right;
+  margin-left: auto;
+  font-size: 15px;
+  font-weight: 600;
+}
+.flat-star {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-left: -6px;
+  fill: var(--gold);
+  stroke: var(--gold);
+}
+.flat-book[data-due] .flat-note {
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: var(--gold);
+  color: var(--ink);
+}
+.flat-book[data-stage='new'] .flat-note {
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: white;
+  color: var(--ink);
+}
+button.flat-book {
+  transition: translate 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+button.flat-book:is(:hover, :focus-visible):not(:disabled) {
+  translate: 10px 0;
+}
+.flat-book.growing-flat {
+  transition: width 1s 0.4s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+/* A pile seen from the pages: the word is on the other side. */
+.flat-pages {
+  display: block;
+  height: 46px;
+  border: solid #4a4d6e;
+  border-width: 5px 5px 5px 0;
+  border-radius: 3px;
+  background: repeating-linear-gradient(#fffdf6 0 2px, #d8d3c2 2px 3px);
+}
+.piles {
+  columns: 3 300px;
+  column-gap: 32px;
+}
+.piles > .slot {
+  display: block;
+  break-inside: avoid;
+  padding-bottom: 3px;
+}
+@media (max-width: 720px) {
+  .flat-book {
+    width: calc(76% + 24% * var(--part));
+    padding-inline: 26px 12px;
   }
 }

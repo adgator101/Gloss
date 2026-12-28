@@ -91,6 +91,7 @@ test(
       );
       expect(allowed.ok).toBe(true);
 
+      await studio.locator('nav a[href="#today"]').click();
       await studio.getByRole('button', { name: 'Edit daily goal' }).click();
       await studio.getByLabel('Reviews per day').fill('15');
       await studio.getByRole('button', { name: 'Save goal' }).click();

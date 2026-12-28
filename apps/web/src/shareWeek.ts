@@ -1,5 +1,5 @@
 import type { SavedWord, weekRecap } from '@gloss/core';
-import { bookSize, clothFor } from './books.ts';
+import { clothFor, flatSize } from './books.ts';
 
 // Drawn on this device. The picture shows words and counts, never notes,
 // sentences or sources, and it is only saved when the learner asks for it.
@@ -10,8 +10,8 @@ export async function drawWeek(
   words: SavedWord[],
 ) {
   await Promise.all([
-    document.fonts.load('800 80px Besley'),
-    document.fonts.load('600 30px Atkinson'),
+    document.fonts.load('800 80px Figtree'),
+    document.fonts.load('600 30px Figtree'),
   ]);
   const canvas = document.createElement('canvas');
   const [W, H] = [1080, 1350];
@@ -26,11 +26,11 @@ export async function drawWeek(
   ctx.fillStyle = color('wall');
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = ink;
-  ctx.font = '600 32px Atkinson';
+  ctx.font = '600 32px Figtree';
   const date = (day: string) =>
     new Date(day + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
   ctx.fillText('My week in words, from ' + date(recap.days[0].day), 80, 120);
-  ctx.font = '800 92px Besley';
+  ctx.font = '750 88px Figtree';
   let y = 236;
   let line = '';
   for (const word of headline.split(' ')) {
@@ -43,39 +43,34 @@ export async function drawWeek(
   ctx.fillText(line, 80, y);
 
   const board = 1010;
-  let x = 80;
-  for (const item of words) {
-    const size = bookSize(item);
-    const [w, h] = [size.width * 1.5, size.height * 1.75];
-    if (x + w > W - 80) break;
+  const thick = 76;
+  let top = board;
+  // The longest-lasting words carry the pile.
+  for (const item of words.slice(0, 6)) {
+    top -= thick;
+    if (top < y + 40) break;
+    const width = 520 + 400 * flatSize(item).part;
     ctx.fillStyle = color(clothFor(item));
     ctx.beginPath();
-    ctx.roundRect(x, board - h, w, h, [6, 6, 0, 0]);
+    ctx.roundRect(80, top + 3, width, thick - 3, 6);
     ctx.fill();
-    ctx.fillStyle = '#ffffffa8';
-    for (const at of [16, h - 24]) ctx.fillRect(x, board - h + at, w, 3);
-    ctx.save();
-    ctx.translate(x + w / 2, board - h / 2);
-    ctx.rotate(Math.PI / 2);
+    ctx.fillStyle = '#ffffff80';
+    for (const at of [18, 26]) ctx.fillRect(80 + at, top + 3, 2, thick - 3);
     ctx.fillStyle = 'white';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = '700 34px Besley';
-    ctx.fillText(item.word, 0, 0, h - 76);
-    ctx.restore();
-    x += w + 5;
+    ctx.font = '700 36px Figtree';
+    ctx.fillText(item.word, 128, top + 51, width - 110);
   }
   ctx.fillStyle = color('board');
-  ctx.fillRect(0, board, W, 26);
+  ctx.fillRect(0, board, W, 22);
   ctx.fillStyle = ink;
   facts.slice(0, 4).forEach(([label, value], i) => {
     const left = 80 + i * 236;
-    ctx.font = '800 54px Besley';
+    ctx.font = '800 54px Figtree';
     ctx.fillText(value, left, 1140, 220);
-    ctx.font = '600 27px Atkinson';
+    ctx.font = '600 27px Figtree';
     ctx.fillText(label, left, 1182, 220);
   });
-  ctx.font = '800 36px Besley';
+  ctx.font = '800 36px Figtree';
   ctx.fillText('Gloss', 80, 1280);
   return new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((blob) =>

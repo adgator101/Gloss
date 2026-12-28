@@ -6,7 +6,8 @@ import {
   type RefObject,
 } from 'react';
 import { Flame, Volume2, VolumeX, X } from 'lucide-react';
-import type { XpLine } from '@gloss/core';
+import type { learningProgress, XpLine } from '@gloss/core';
+import { LevelBadge } from './Level.tsx';
 import { Feel } from './feel.ts';
 import './practice.css';
 
@@ -34,6 +35,7 @@ export function GameFrame({
   marks,
   count,
   xp,
+  progress,
   run = 0,
   status,
   busy,
@@ -47,6 +49,7 @@ export function GameFrame({
   marks: Mark[];
   count: string;
   xp: number;
+  progress: ReturnType<typeof learningProgress>;
   run?: number;
   status?: ReactNode;
   busy: boolean;
@@ -96,9 +99,18 @@ export function GameFrame({
               <span className="sr-only"> in a row</span>
             </span>
           )}
-          <strong className="session-xp" key={'xp' + xp}>
-            {xp} XP
-          </strong>
+          <span
+            className="xp-meter"
+            title={progress.xpToNext + ' XP to level ' + (progress.level + 1)}
+          >
+            <LevelBadge progress={progress} size={38} />
+            <strong className="session-xp">{xp} XP</strong>
+            <progress
+              aria-label={'Level ' + progress.level + ' experience'}
+              value={progress.xpInLevel}
+              max={progress.levelSize}
+            />
+          </span>
           <SoundToggle />
           <button
             type="button"

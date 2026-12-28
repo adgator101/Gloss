@@ -81,7 +81,8 @@ test('Today grades the first tile guess once and keeps the game answers out of r
   await click(page, 'Add all five');
   const guess = page.getByRole('textbox', { name: 'Daily guess' });
   await expect(guess).toBeVisible();
-  await expect(page.locator('.queue-words')).not.toContainText(/lucid|glean|nuance/);
+  // Neither the pile nor the recent words may print an answer of the round.
+  await expect(page.getByRole('main')).not.toContainText(/lucid|glean|nuance/);
   await guess.fill('lucid');
   await guess.press('Enter');
   const game = page.getByRole('dialog', { name: 'Daily recall' });

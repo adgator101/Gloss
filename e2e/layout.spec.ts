@@ -116,14 +116,14 @@ test('Today shows a capture in context and waits for the learner to start', asyn
   await page.getByLabel('Context sentence').fill(sentence);
   await click(page, 'Save word');
   const row = page.getByRole('button', { name: /Practice routes/ });
-  await expect(row).toContainText(sentence);
-  await expect(row.locator('mark')).toHaveText('routes');
   await expect(page.locator('.word-focus')).toHaveCount(0);
   await expect(page.locator('main .primary:visible')).toHaveText('Start practice');
   await accessibility(page);
   await click(page, 'Start practice');
   await expect(page.locator('.headword')).toHaveText('routes');
-  await expect(page.locator('.wall')).toHaveCount(0);
+  await expect(page.locator('.hero')).toHaveCount(0);
+  await expect(page.locator('.word-focus blockquote')).toContainText(sentence);
+  await expect(page.locator('.word-focus mark')).toHaveText('routes');
   expect(new URL(page.url()).hash).toBe('#practice');
   await page.goBack();
   await expect(row).toBeVisible();
@@ -142,9 +142,11 @@ test('Wordbook keeps search, filters and word actions when moving between cards 
   await openStudio(page);
   await click(page, 'Add all five');
   await navigate(page, 'Wordbook');
-  await expect(page.locator('.bookcase .entry')).toHaveCount(5);
+  await expect(page.locator('.piles .entry')).toHaveCount(5);
   await page.getByLabel('Search words').fill('glean');
   await expect(page.locator('.entry')).toHaveCount(1);
+  await click(page, 'Shelf view');
+  await expect(page.locator('.bookcase .entry')).toHaveCount(1);
   await click(page, 'List view');
   await expect(page.getByRole('button', { name: 'List view' })).toHaveAttribute(
     'aria-pressed',

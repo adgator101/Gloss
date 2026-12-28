@@ -11,8 +11,8 @@
   gap: 10px;
   min-height: 50px;
   padding: 0 14px;
-  border: 2px solid var(--ink);
-  border-radius: 8px;
+  border: 1px solid #b4bcd3;
+  border-radius: 10px;
   background: white;
 }
 .search {
@@ -78,12 +78,12 @@
   font-weight: 700;
 }
 .tabs span {
-  font-variant-numeric: tabular-nums;
 }
 .view-choice {
   display: flex;
-  border: 2px solid var(--ink);
-  border-radius: 8px;
+  border: 1px solid #b4bcd3;
+  border-radius: 10px;
+  background: white;
   overflow: hidden;
 }
 .view-choice button {
@@ -145,7 +145,7 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 10px 40px;
-  margin-top: 18px;
+  margin-top: 22px;
   color: var(--muted);
 }
 .shelf-key p {
@@ -177,6 +177,12 @@
 }
 
 /* List and cards */
+.word-list:not(.cards) {
+  padding: 4px 22px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: white;
+}
 .word-row {
   position: relative;
   display: flex;
@@ -184,9 +190,6 @@
   gap: 16px;
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
-}
-.word-list:not(.cards) {
-  border-top: 2px solid var(--ink);
 }
 .word-row .entry {
   flex: 1;
@@ -201,11 +204,11 @@
   padding: 15px 0 15px 14px;
   border-left: 6px solid var(--cloth);
 }
-.word-list:not(.cards) .word-row {
-  margin-top: 0;
+.word-list:not(.cards) .word-row:last-child {
+  border: 0;
 }
 .entry-word strong {
-  font: 700 23px/1.15 var(--serif);
+  font: 700 23px/1.15 var(--display);
 }
 .entry-word em {
   font-style: normal;
@@ -264,7 +267,7 @@
   gap: 0;
   border: 0;
   border-radius: 4px 10px 10px 4px;
-  background: linear-gradient(90deg, var(--cloth) 0 12px, transparent 12px), var(--soft);
+  background: linear-gradient(90deg, var(--cloth) 0 12px, transparent 12px), white;
 }
 .cards .entry {
   display: flex;
@@ -333,7 +336,7 @@
     linear-gradient(90deg, #00000026 0 14px, #ffffff33 14px 16px, transparent 16px), var(--cloth);
 }
 .word-page > header h2 {
-  font: 800 clamp(38px, 8vw, 64px) / 1.05 var(--serif);
+  font: 750 clamp(38px, 8vw, 64px) / 1.05 var(--display);
 }
 .word-page > header .btn {
   position: absolute;
@@ -403,7 +406,7 @@
   font-size: 15px;
 }
 .word-facts dd {
-  font: 700 25px/1.1 var(--serif);
+  font: 700 25px/1.1 var(--display);
 }
 .curve {
   margin-top: 24px;
@@ -421,7 +424,7 @@
 }
 .word-history h3 {
   margin: 28px 0 8px;
-  font: 700 20px/1.2 var(--serif);
+  font: 700 20px/1.2 var(--display);
 }
 .word-history li {
   padding: 12px 0;
@@ -509,7 +512,7 @@
   height: 38px;
 }
 .recent-practice h3 {
-  font: 700 28px/1.2 var(--serif);
+  font: 700 28px/1.2 var(--display);
 }
 
 @media (max-width: 720px) {
@@ -517,7 +520,14 @@
     flex-basis: 100%;
   }
   .picker {
-    flex: 1;
+    flex: 1 1 130px;
+    min-width: 0;
+  }
+  .tabs {
+    gap: 0 14px;
+  }
+  .tabs button {
+    font-size: 15px;
   }
   .picker select {
     flex: 1;

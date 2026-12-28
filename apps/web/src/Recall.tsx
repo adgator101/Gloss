@@ -1,9 +1,20 @@
-import { useId, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useContext, useId, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Lightbulb, Star } from 'lucide-react';
+import { PipLevel, rankIndex } from './rank.ts';
 import './recall.css';
 
 // Pip is a little coral bookmark living inside the learner's dictionary.
-export function Pip({ mood = 'ready' }: { mood?: 'ready' | 'happy' | 'retry' | 'thinking' }) {
+export function Pip({
+  mood = 'ready',
+  level,
+}: {
+  mood?: 'ready' | 'happy' | 'retry' | 'thinking';
+  // Preview another rank. Otherwise Pip wears what the learner has earned.
+  level?: number;
+}) {
+  const own = useContext(PipLevel);
+  const rank = rankIndex(level ?? own);
+  const cover = rank >= 6 ? '#e8a512' : '#2f55e0';
   const happy = mood === 'happy',
     retry = mood === 'retry';
   return (
@@ -49,11 +60,47 @@ export function Pip({ mood = 'ready' }: { mood?: 'ready' | 'happy' | 'retry' | '
           ) : (
             <path d="M66 53q6 8 12 0" />
           )}
+          {rank >= 1 && (
+            <g strokeWidth="2.6">
+              <circle cx="57" cy="45" r="10.5" fill="#ffffff40" />
+              <circle cx="87" cy="45" r="10.5" fill="#ffffff40" />
+              <path d="M67.5 44q4.5-3 9 0M46.5 43l-8-2M97.5 43l8-2" />
+            </g>
+          )}
+          {rank >= 5 && (
+            <path d="M37 64q35 12 70 0v10q-35 12-70 0z" fill="#0c7d56" strokeWidth="2.6" />
+          )}
+          {rank >= 3 && rank < 5 && (
+            <path d="M72 70l-13-7v14zM72 70l13-7v14z" fill="#cf3a20" strokeWidth="2.6" />
+          )}
+          {rank >= 4 && rank < 7 && (
+            <>
+              <path d="M36 27q4-22 40-21 32 2 33 16-32-7-73 5z" fill="#a13d93" />
+              <path d="M75 6l3-6" />
+            </>
+          )}
+          {rank >= 7 && (
+            <path
+              d="M46 22l-5-22 17 11 14-15 14 15 17-11-5 22q-26-8-52 0z"
+              fill="#ffc233"
+              strokeWidth="2.8"
+            />
+          )}
+          {rank >= 2 && (
+            <g transform="rotate(24 108 30)" strokeWidth="2.4">
+              <path d="M104 10h8v30l-4 8-4-8z" fill="#ffc233" />
+              <path d="M104 10h8v6h-8z" fill="#ff8465" />
+            </g>
+          )}
         </g>
-        <path d="M12 65q31-1 60 14 29-15 60-14l-6 42q-27-3-54 7-27-10-54-7z" fill="#2f55e0" />
+        <path d="M12 65q31-1 60 14 29-15 60-14l-6 42q-27-3-54 7-27-10-54-7z" fill={cover} />
         <path d="M18 58q29 2 54 17 25-15 54-17l-1 9q-29 2-53 15-24-13-53-15z" fill="#fffdf1" />
         <path d="M72 79v33m-6-29v23m12-23v23" stroke="#1b1d3f" strokeWidth="2" />
-        <path d="M24 96q16 0 34 7m28 0q16-7 34-7" stroke="#8ea6f5" strokeWidth="2" />
+        <path
+          d="M24 96q16 0 34 7m28 0q16-7 34-7"
+          stroke={rank >= 6 ? '#ffe08a' : '#8ea6f5'}
+          strokeWidth="2"
+        />
         <path d="m44 75 3 8 7 4-7 1-3 7-3-8-7-4 7-1z" stroke="none" fill="#ffda81" />
         <path
           d="M17 73q-15-1-10 14 2 8 11 7 9-1 7-12-1-7-8-9Zm110 0q15-1 10 14-2 8-11 7-9-1-7-12 1-7 8-9Z"

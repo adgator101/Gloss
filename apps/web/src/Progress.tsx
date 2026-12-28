@@ -1,9 +1,7 @@
 import { useState } from 'react';
 import { ChevronDown, ImageDown } from 'lucide-react';
 import {
-  levelSize,
   practiceKey,
-  ranks,
   studyDay,
   weekRecap,
   type RevisitRow,
@@ -11,6 +9,8 @@ import {
   type WordSkill,
 } from '@gloss/core';
 import { downloadFile } from '@gloss/backup-ui/files';
+import { Goal } from './Goal.tsx';
+import { LevelCard, Ranks } from './Level.tsx';
 import { Activity } from './Activity.tsx';
 import { minutes } from './books.ts';
 import { Collection, Forecast, Memory, Records } from './Insights.tsx';
@@ -150,7 +150,7 @@ function Lifetime({ stats, progress, overview }: DashboardProps) {
     ['Total XP', progress.xp],
   ] as const;
   return (
-    <section className="lifetime" aria-label="All time">
+    <section className="card lifetime" aria-label="All time">
       <dl>
         {totals.map(([label, amount]) => (
           <div key={label}>
@@ -163,32 +163,12 @@ function Lifetime({ stats, progress, overview }: DashboardProps) {
   );
 }
 
-function Level({ progress }: Pick<DashboardProps, 'progress'>) {
-  const { level, title, xpInLevel, xpToNext } = progress;
-  const size = levelSize(level);
-  const next = ranks.find((rank) => rank.level > level);
+function RankCard({ progress }: Pick<DashboardProps, 'progress'>) {
   return (
-    <section className="rank">
-      <h2>
-        Level {level}, {title}
-      </h2>
-      <progress aria-label={'Level ' + level + ' experience'} value={xpInLevel} max={size} />
-      <p>
-        {xpToNext} XP to level {level + 1}
-        {next && '. Reach level ' + next.level + ' to become a ' + next.title}.
-      </p>
-      <ol className="ladder">
-        {ranks.map((rank) => (
-          <li
-            key={rank.title}
-            data-reached={rank.level <= level}
-            aria-current={rank.title === title ? 'step' : undefined}
-          >
-            <b>{rank.level}</b>
-            {rank.title}
-          </li>
-        ))}
-      </ol>
+    <section className="card rank">
+      <h2>Ranks</h2>
+      <p>Every rank adds something to Pip, and it stays on.</p>
+      <Ranks progress={progress} />
       <details className="level-rule">
         <summary>
           How do I earn XP? <ChevronDown />
@@ -260,7 +240,7 @@ function Skills({ words, activity, busy, onPick }: PageProps) {
   const expanded =
     selection === undefined ? groups.findLast((g) => g.group.length)?.key : selection;
   return (
-    <section className="skill-summary">
+    <section className="card skill-summary">
       <h2>What you can do with them</h2>
       {log &&
         (!words.length || !skills.size ? (
@@ -318,13 +298,18 @@ export function ProgressPage(props: PageProps) {
   const { sessions: log, error, revisit: weak } = activity;
   return (
     <div className="progress-layout">
-      <Week {...props} />
+      <div className="progress-top">
+        <Week {...props} />
+        <LevelCard progress={props.progress} stats={stats} now={now}>
+          <Goal stats={stats} progress={props.progress} busy={busy} edit={props.editGoal} />
+        </LevelCard>
+      </div>
       <Activity {...{ stats, words, busy, now, onHistory }} history={activity.history} />
       <Lifetime {...props} />
       <Memory words={words} now={now} onOpen={onHistory} />
       <div className="progress-pair">
         <Forecast words={words} now={now} />
-        <section className="focus-list">
+        <section className="card focus-list">
           <h2>Words to revisit</h2>
           {error ? (
             <p role="alert">{error}</p>
@@ -363,10 +348,8 @@ export function ProgressPage(props: PageProps) {
       </div>
       <Collection words={words} now={now} onOpen={onHistory} />
       <Records records={activity.records} stats={stats} onOpen={onHistory} />
-      <div className="progress-pair">
-        <Skills {...props} />
-        <Level progress={props.progress} />
-      </div>
+      <Skills {...props} />
+      <RankCard progress={props.progress} />
     </div>
   );
 }

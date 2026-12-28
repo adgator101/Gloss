@@ -184,7 +184,7 @@ test('a word edited in another tab cannot be graded against the old meaning', as
 test('the first visit can save just the featured word and edit its source', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await openStudio(page);
-  await expect(page.getByText('Start a streak')).toBeVisible();
+  await expect(page.getByText('No streak yet')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add word' })).toBeInViewport();
   const extra = page.getByText('More practice', { exact: true });
   const typing = page.getByRole('button', { name: /^Typing recall/ });

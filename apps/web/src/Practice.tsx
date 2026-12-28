@@ -324,6 +324,7 @@ export function Practice({
   return (
     <GameFrame
       dialog={dialog}
+      progress={progress}
       title={title}
       theme={theme}
       marks={marks}

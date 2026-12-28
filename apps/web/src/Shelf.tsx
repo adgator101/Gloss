@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import { Star } from 'lucide-react';
 import { wordStage, type SavedWord } from '@gloss/core';
-import { bookSize, clothFor } from './books.ts';
+import { bookSize, clothFor, flatSize } from './books.ts';
 import './shelf.css';
 
 export function Book({
@@ -42,7 +43,7 @@ export function Book({
     className: 'book' + (hidden ? ' turned' : ''),
     'data-cloth': hidden ? undefined : clothFor(item),
     'data-stage': hidden ? undefined : stage,
-    style: { height, width, '--type': type + 'px' } as React.CSSProperties,
+    style: { height, width, '--type': type + 'px' } as CSSProperties,
   };
   if (!onOpen) return <span {...props}>{face}</span>;
   return (
@@ -56,6 +57,49 @@ export function Book({
     >
       {face}
     </button>
+  );
+}
+
+// A book lying flat, so the word reads like any other line of text.
+export function FlatBook({
+  item,
+  reviews,
+  note,
+  due = false,
+  onOpen,
+  disabled,
+  part,
+}: {
+  item: SavedWord;
+  reviews?: number;
+  note?: string;
+  due?: boolean;
+  onOpen?: () => void;
+  disabled?: boolean;
+  // Overrides the length while a book grows after a round.
+  part?: number;
+}) {
+  const size = flatSize(item, reviews);
+  const props = {
+    className: 'flat-book',
+    'data-cloth': clothFor(item),
+    'data-stage': wordStage(item),
+    'data-due': due || undefined,
+    style: { '--part': part ?? size.part, '--thick': size.thick + 'px' } as CSSProperties,
+  };
+  const face = (
+    <>
+      <span className="flat-word">{item.word}</span>
+      {note && <span className="flat-note">{note}</span>}
+      {wordStage(item) === 'mastered' && !due && <Star className="flat-star" aria-hidden="true" />}
+    </>
+  );
+  return onOpen ? (
+    <button {...props} type="button" disabled={disabled} onClick={onOpen} title={item.definition}>
+      {face}
+    </button>
+  ) : (
+    <span {...props}>{face}</span>
   );
 }
 

@@ -123,6 +123,7 @@ export function Cards({
   return (
     <GameFrame
       dialog={dialog}
+      progress={progress}
       title="Flashcards"
       theme="cards"
       marks={cards.map((_, i) => {

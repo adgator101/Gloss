@@ -84,7 +84,7 @@ export function Activity({ stats, history, words, now, onHistory, busy }: Activi
   });
 
   return (
-    <section className="activity" aria-label="Review activity">
+    <section className="card activity" aria-label="Review activity">
       <div className="section-heading">
         <h2>{active ? plural(active, 'day') + ' with your words' : 'Your year of words'}</h2>
         <span>{plural(total, 'review')} in the past year</span>

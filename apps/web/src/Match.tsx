@@ -143,6 +143,7 @@ export function Match({
   return (
     <GameFrame
       dialog={dialog}
+      progress={progress}
       title="Match"
       theme="match"
       marks={round.questions.map((_, i) =>

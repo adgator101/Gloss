@@ -93,7 +93,7 @@ export const attemptXp = (attempt: { correct: boolean; xp?: number }) =>
   attempt.xp ?? (attempt.correct ? XP_PER_CORRECT : 0);
 
 export const ranks = [
-  { level: 1, title: 'Browser' },
+  { level: 1, title: 'Explorer' },
   { level: 3, title: 'Reader' },
   { level: 6, title: 'Annotator' },
   { level: 10, title: 'Collector' },

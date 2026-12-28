@@ -1,6 +1,16 @@
 import { useState, type CSSProperties } from 'react';
-import { ArrowRight, ChevronDown, LayoutGrid, Library, Rows3, Search, Tag } from 'lucide-react';
 import {
+  ArrowRight,
+  ChevronDown,
+  Layers,
+  LayoutGrid,
+  Library,
+  Rows3,
+  Search,
+  Tag,
+} from 'lucide-react';
+import {
+  describeInterval,
   getWordSRS,
   isDueForReview,
   practiceKey,
@@ -9,13 +19,14 @@ import {
   type computeWordStats,
   type SavedWord,
 } from '@gloss/core';
-import { Book } from './Shelf.tsx';
+import { Book, FlatBook } from './Shelf.tsx';
 import { clothFor, isDue } from './books.ts';
 import { SkillResults } from './WordSkills.tsx';
 import type { useWordProgress } from './useWordProgress.ts';
 import './wordbook.css';
 
 const views = [
+  { id: 'piles', label: 'Stack view', Icon: Layers },
   { id: 'shelf', label: 'Shelf view', Icon: Library },
   { id: 'cards', label: 'Card view', Icon: LayoutGrid },
   { id: 'list', label: 'List view', Icon: Rows3 },
@@ -47,7 +58,7 @@ export function Wordbook({
   now: number;
   overview: ReturnType<typeof computeWordStats>;
 }) {
-  const [view, setView] = useState<(typeof views)[number]['id']>('shelf');
+  const [view, setView] = useState<(typeof views)[number]['id']>('piles');
   const [sort, setSort] = useState<Sort>('newest');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All words');
@@ -169,26 +180,55 @@ export function Wordbook({
             Clear filters
           </button>
         </div>
-      ) : view === 'shelf' ? (
-        <>
-          <div className="bookcase" role="group" aria-label="Your words">
-            {visible.map((item, i) => (
-              <span
-                className="slot entry"
-                key={practiceKey(item.word)}
-                data-due={isDue(item, now) || undefined}
-                style={{ '--i': i } as CSSProperties}
-              >
-                <Book
-                  item={item}
-                  reviews={activity.reviews.get(practiceKey(item.word))?.length}
-                  disabled={busy}
-                  label={item.word + (isDue(item, now) ? ', due for review' : '')}
-                  onOpen={() => onOpen(item)}
-                />
-              </span>
-            ))}
-          </div>
+      ) : view === 'piles' || view === 'shelf' ? (
+        <div className="card">
+          {view === 'piles' ? (
+            <div className="piles" role="group" aria-label="Your words">
+              {visible.map((item) => {
+                const due = isDue(item, now);
+                const stage = wordStage(item);
+                return (
+                  <span className="slot entry" key={practiceKey(item.word)}>
+                    <FlatBook
+                      item={item}
+                      due={due}
+                      reviews={activity.reviews.get(practiceKey(item.word))?.length}
+                      note={
+                        due
+                          ? 'Review'
+                          : stage === 'new'
+                            ? 'New'
+                            : item.srs!.interval >= 1
+                              ? describeInterval(item.srs!.interval)
+                              : 'Soon'
+                      }
+                      disabled={busy}
+                      onOpen={() => onOpen(item)}
+                    />
+                  </span>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="bookcase" role="group" aria-label="Your words">
+              {visible.map((item, i) => (
+                <span
+                  className="slot entry"
+                  key={practiceKey(item.word)}
+                  data-due={isDue(item, now) || undefined}
+                  style={{ '--i': i } as CSSProperties}
+                >
+                  <Book
+                    item={item}
+                    reviews={activity.reviews.get(practiceKey(item.word))?.length}
+                    disabled={busy}
+                    label={item.word + (isDue(item, now) ? ', due for review' : '')}
+                    onOpen={() => onOpen(item)}
+                  />
+                </span>
+              ))}
+            </div>
+          )}
           <div className="shelf-key">
             <ul>
               {kinds.map(({ cloth, count }) => (
@@ -199,11 +239,11 @@ export function Wordbook({
               ))}
             </ul>
             <p>
-              Taller books will stay in memory longer. Thicker ones have had more practice. A ribbon
-              means it’s time to review.
+              {view === 'piles' ? 'Longer' : 'Taller'} books will stay in memory longer. Thicker
+              ones have had more practice.
             </p>
           </div>
-        </>
+        </div>
       ) : (
         <ul className={view === 'cards' ? 'word-list cards' : 'word-list'}>
           {visible.map((item) => {

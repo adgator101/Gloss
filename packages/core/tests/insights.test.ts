@@ -59,7 +59,7 @@ test('levels need a little more each time and carry a rank', () => {
   assert.deepEqual(levelProgress(0), {
     xp: 0,
     level: 1,
-    title: 'Browser',
+    title: 'Explorer',
     levelSize: 100,
     xpInLevel: 0,
     xpToNext: 100,
