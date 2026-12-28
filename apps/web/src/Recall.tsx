@@ -1,0 +1,202 @@
+import { useId, useRef, useState, type RefObject } from 'react';
+import { Lightbulb, Star } from 'lucide-react';
+import './recall.css';
+
+// Pip is a little golden bookmark living inside the learner's dictionary.
+export function Pip({ mood = 'ready' }: { mood?: 'ready' | 'happy' | 'retry' | 'thinking' }) {
+  const happy = mood === 'happy',
+    retry = mood === 'retry';
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 144 126"
+      fill="none"
+      stroke="#143d35"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="3"
+      className={'pip pip-' + mood}
+    >
+      <ellipse cx="72" cy="115" rx="50" ry="5" stroke="none" fill="#1b4535" opacity=".1" />
+      <g className="pip-bounce">
+        <g className="pip-head">
+          <path d="M37 89V47C37 22 53 13 72 13s35 9 35 34v42L72 76z" fill="#ffc653" />
+          <path d="M44 39q3-16 23-19" stroke="#fff2aa" strokeWidth="5" />
+
+          <g fill="#ef8655" stroke="none">
+            <ellipse cx="49" cy="56" rx="6" ry="3.5" />
+            <ellipse cx="95" cy="56" rx="6" ry="3.5" />
+          </g>
+          {happy ? (
+            <path d="M51 47q6-12 12 0m18 0q6-12 12 0" strokeWidth="4" />
+          ) : (
+            <g className="pip-eyes" fill="#143d35" stroke="none">
+              <ellipse cx="57" cy="45" rx="4.4" ry="6.3" />
+              <ellipse cx="87" cy="45" rx="4.4" ry="6.3" />
+              <g fill="white">
+                <circle cx="58" cy="42" r="1.6" />
+                <circle cx="88" cy="42" r="1.6" />
+              </g>
+            </g>
+          )}
+          {happy ? (
+            <>
+              <path d="M63 53h18q-2 19-16 7z" fill="#143d35" />
+              <path d="M67 59q5-4 11 0q-5 7-11 0" stroke="none" fill="#fc9676" />
+            </>
+          ) : retry ? (
+            <path d="M68 56q4 1 8-1M51 35l10-3M83 32l8 3" />
+          ) : (
+            <path d="M66 53q6 8 12 0" />
+          )}
+        </g>
+        <path d="M12 65q31-1 60 14 29-15 60-14l-6 42q-27-3-54 7-27-10-54-7z" fill="#176854" />
+        <path d="M18 58q29 2 54 17 25-15 54-17l-1 9q-29 2-53 15-24-13-53-15z" fill="#fffdf1" />
+        <path d="M72 79v33m-6-29v23m12-23v23" stroke="#103e36" strokeWidth="2" />
+        <path d="M24 96q16 0 34 7m28 0q16-7 34-7" stroke="#60ac91" strokeWidth="2" />
+        <path d="m44 75 3 8 7 4-7 1-3 7-3-8-7-4 7-1z" stroke="none" fill="#ffda81" />
+        <path
+          d="M17 73q-15-1-10 14 2 8 11 7 9-1 7-12-1-7-8-9Zm110 0q15-1 10 14-2 8-11 7-9-1-7-12 1-7 8-9Z"
+          fill="#ffc653"
+        />
+        <path d="m96 72-1 19 6-6 5 2 2-19" fill="#ff835e" strokeWidth="2" />
+      </g>
+      {retry ? (
+        <path d="M119 24c0-13 17-9 11 0-4 4-6 3-6 8m0 6v.5" />
+      ) : (
+        <g stroke="none" fill="#e0991b" className="pip-spark">
+          <path d="m21 21 3.3 9.7L34 34l-9.7 3.3L21 47l-3.3-9.7L8 34l9.7-3.3zM120 6l3 9 9 3-9 3-3 9-3-9-9-3 9-3zM132 33l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+export function Stars({ earned, goal }: { earned: number; goal: number }) {
+  return (
+    <span className="recall-stars" role="img" aria-label={earned + ' of ' + goal + ' stars'}>
+      {Array.from({ length: goal }, (_, i) => (
+        <Star aria-hidden="true" key={i} className={i < earned ? 'lit' : ''} />
+      ))}
+    </span>
+  );
+}
+
+export function RecallField({
+  expected,
+  value,
+  update,
+  disabled,
+  label,
+  entry,
+  feedback,
+}: {
+  expected: string;
+  value: string;
+  update: (value: string) => void;
+  disabled: boolean;
+  label: string;
+  entry?: RefObject<HTMLInputElement | null>;
+  feedback?: boolean;
+}) {
+  const [hint, setHint] = useState(false);
+  const [selection, setSelection] = useState([0, 0]);
+  const fallback = useRef<HTMLInputElement>(null);
+  const field = entry ?? fallback;
+  const description = useId();
+  const simple = /^[a-zA-Z]{2,12}$/.test(expected);
+  const slots = simple && /^[a-zA-Z]*$/.test(value) && value.length <= expected.length;
+  const reviewed = feedback !== undefined;
+  const letters = expected.split('');
+  const input = (
+    <input
+      ref={field}
+      aria-label={label}
+      aria-describedby={description}
+      className="recall-field"
+      value={value}
+      onChange={(event) => update(event.target.value)}
+      onSelect={(event) =>
+        setSelection([
+          event.currentTarget.selectionStart ?? 0,
+          event.currentTarget.selectionEnd ?? 0,
+        ])
+      }
+      disabled={disabled}
+      placeholder="Your word or phrase"
+      maxLength={200}
+      autoComplete="off"
+      autoCorrect="off"
+      autoCapitalize="off"
+      spellCheck={false}
+    />
+  );
+  if (reviewed && !simple) return null;
+  return (
+    <div className="recall-play">
+      <div
+        className={
+          'spell-board' + (slots || reviewed ? ' slotted' : '') + (reviewed ? ' judged' : '')
+        }
+      >
+        {!reviewed && input}
+        {(slots || reviewed) && (
+          <div className="letter-tray" aria-hidden="true">
+            {letters.map((letter, i) => {
+              const typed = value[i];
+              const same = typed?.toLowerCase() === letter.toLowerCase();
+              const state = reviewed
+                ? same
+                  ? 'matched'
+                  : 'changed'
+                : selection[0] === i
+                  ? 'current'
+                  : i > selection[0] && i < selection[1]
+                    ? 'selected'
+                    : '';
+              return (
+                <span
+                  key={i}
+                  className={'letter ' + state + (typed ? ' filled' : '')}
+                  onPointerDown={(e) => {
+                    if (reviewed || !field.current) return;
+                    e.preventDefault();
+                    field.current.focus();
+                    const cursor = Math.min(i, value.length);
+                    field.current.setSelectionRange(cursor, cursor + (typed ? 1 : 0));
+                  }}
+                >
+                  <span key={reviewed ? 'answer' : typed}>{reviewed ? letter : typed}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      {!reviewed && (
+        <div className="spell-tools">
+          <span id={description} aria-live="polite">
+            {hint
+              ? 'Starts with “' + expected[0].toUpperCase() + '”'
+              : simple
+                ? expected.length + ' letters'
+                : 'Type the word or phrase'}
+          </span>
+          {simple && expected.length > 2 && !hint && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                setHint(true);
+                field.current?.focus();
+              }}
+            >
+              <Lightbulb />
+              First letter
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

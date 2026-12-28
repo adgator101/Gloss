@@ -1,3 +1,4 @@
+import { Pip, RecallField } from './Recall.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, BookOpen, Check, Clock3, PencilLine, RotateCcw, Volume2 } from 'lucide-react';
 import {
@@ -202,7 +203,15 @@ function Feedback({
       </div>
       <div className="focus-question">
         <div role="status" className={'focus-response' + (correct ? '' : ' missed')}>
-          {correct ? <Check /> : <RotateCcw />}
+          {drillSkill(drill.kind) === 'recall' ? (
+            <span className="feedback-buddy">
+              <Pip mood={correct ? 'happy' : 'retry'} />
+            </span>
+          ) : correct ? (
+            <Check />
+          ) : (
+            <RotateCcw />
+          )}
           <div>
             <h3>
               {correct
@@ -288,20 +297,19 @@ function Exercise({
       </div>
       <div className="focus-question">
         {recall ? (
-          <label>
-            Type the saved word
-            <input
+          <div className="focus-recall">
+            <div className="recall-intro">
+              <Pip mood={value ? 'thinking' : 'ready'} />
+              <h3>Type the saved word</h3>
+            </div>
+            <RecallField
+              label="Type the saved word"
+              expected={drill.answer}
               value={value}
-              onChange={(e) => setValue(e.target.value)}
+              update={setValue}
               disabled={disabled}
-              placeholder="Your word or phrase"
-              maxLength={200}
-              spellCheck={false}
-              autoComplete="off"
-              autoCapitalize="off"
-              autoCorrect="off"
             />
-          </label>
+          </div>
         ) : building ? (
           <>
             <h3>Rebuild the sentence</h3>

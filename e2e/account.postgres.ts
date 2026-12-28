@@ -129,6 +129,13 @@ export async function browserAccount(store: ApiStore) {
     await expect(studio.getByRole('banner')).toContainText('90 XP to go');
     expect(await studio.evaluate(() => localStorage.length)).toBe(0);
     expect(await studio.evaluate(async () => await indexedDB.databases())).toEqual([]);
+    await studio.reload();
+    await unlock(studio);
+    await click(studio, 'Play now');
+    await studio.getByRole('textbox', { name: 'Your answer' }).fill('crescent');
+    await click(studio, 'Check answer');
+    await expect(studio.getByRole('dialog').getByRole('status')).toContainText('+10 XP');
+    expect(await studio.evaluate(async () => await indexedDB.databases())).toEqual([]);
     const practiced = await library();
     expect(practiced!.version).toBeGreaterThan(captured!.version);
     const browser = await chromium.launch({
@@ -142,7 +149,10 @@ export async function browserAccount(store: ApiStore) {
     await click(other, 'Unlock');
     await expect(other.getByRole('alert')).toContainText('Could not unlock');
     await unlock(other);
-    await expect(other.getByRole('banner')).toContainText('90 XP to go');
+    await expect(other.getByRole('banner')).toContainText('80 XP to go');
+    await expect(other.getByRole('region', { name: 'Daily recall' })).toContainText(
+      'Come back tomorrow',
+    );
     await expect(other.getByText('crescent', { exact: true }).first()).toBeVisible();
     await other.route('**/v1/library', (route) =>
       route.request().method() === 'PUT' ? route.abort() : route.continue(),
@@ -169,7 +179,7 @@ export async function browserAccount(store: ApiStore) {
     // A previous browser user may have left words behind. Only the confirmed
     // import may combine these with the current encrypted account.
     await bundled.reload();
-    await expect(bundled.getByRole('banner')).toContainText('90 XP to go');
+    await expect(bundled.getByRole('banner')).toContainText('80 XP to go');
     await worker.evaluate(() =>
       chrome.storage.local.set({
         savedWords: [

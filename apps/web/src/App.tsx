@@ -1,3 +1,4 @@
+import { dailyRecall } from './dailyRecall.ts';
 import { accounts } from '../../../packages/account/src/account.ts';
 import { AccountControl } from './Account.tsx';
 import { decryptPractice, encryptPractice } from '../../../packages/account/src/journal.ts';
@@ -59,7 +60,7 @@ import { Modal, Review, SentenceSetup, WordEditor } from './Dialogs.tsx';
 type Panel =
   | { editor: SavedWord | undefined }
   | { queue: SavedWord[] }
-  | { practice: PracticeRound; targeted?: true }
+  | { practice: PracticeRound; targeted?: true; challenge?: { earned: number; goal: number } }
   | { history: PracticeSession[] }
   | { wordHistory: string; savedAt: number }
   | { backup: BackupAction }
@@ -320,18 +321,24 @@ export default function App() {
     }
   }
 
-  async function starterWords(message = '') {
-    const starter = starterCollection();
+  async function starterWords(message = '', limit = 5) {
+    const starter = starterCollection().slice(0, limit);
     const next = await save({ savedWords: mergeImport(savedWords, starter).merged }, message);
     return next.savedWords.filter((item) => !item.deletedAt);
   }
 
-  function start(mode: PracticeSession['mode'], pool = words) {
+  function start(mode: PracticeSession['mode'], pool = words, challenge = false) {
     void run(async () => {
       const sessions = await decryptPractice(practiceVault);
-      const collection = pool.length ? pool : await starterWords();
+      const collection = pool.length ? pool : await starterWords('', challenge ? 3 : 5);
       setSelectedWord(undefined);
-      open({ practice: startPractice(collection, mode, sessions) });
+      const board = challenge
+        ? dailyRecall(words.length ? words : collection, sessions, Date.now())
+        : undefined;
+      open({
+        practice: startPractice(board?.remaining ?? collection, mode, sessions),
+        challenge: board ? { earned: board.earned, goal: board.goal } : undefined,
+      });
     });
   }
 
@@ -734,6 +741,7 @@ export default function App() {
             key={panel.practice.session.id}
             initial={panel.practice}
             targeted={panel.targeted}
+            challenge={panel.challenge}
             revisit={activity.revisit}
             onRevisit={revisit}
             progress={progress}

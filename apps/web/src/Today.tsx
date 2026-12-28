@@ -1,3 +1,5 @@
+import { dailyRecall } from './dailyRecall.ts';
+import { Pip, Stars } from './Recall.tsx';
 import { ArrowRight, Check, ChevronRight, Flame, Import, Pencil, Plus, Zap } from 'lucide-react';
 import { focusWord, getWordSRS, studyDay, XP_PER_LEVEL, type SavedWord } from '@gloss/core';
 import { embedded, goalReviewWords } from './library.ts';
@@ -95,12 +97,12 @@ export function Today({
   if (!next)
     return (
       <section className="empty-desk">
-        <Cards />
+        <Pip />
         <h2>Add your first word</h2>
         <p>
           {embedded
             ? 'Save a word while you read, or add one here. Its sentence will be part of your practice.'
-            : 'Add a word you want to remember or import your wordbook from the extension.'}
+            : 'Save a word you want to remember. Type it from memory in Daily recall to earn 10 XP.'}
         </p>
         <div>
           <button className="btn primary" onClick={addWord} disabled={busy}>
@@ -112,6 +114,13 @@ export function Today({
             Import
           </button>
         </div>
+        <button
+          className="play-starters"
+          disabled={busy || !activity.sessions}
+          onClick={() => start('typing', [], true)}
+        >
+          Save 3 starter words and play <ArrowRight />
+        </button>
       </section>
     );
 
@@ -132,6 +141,8 @@ export function Today({
   // Keep the answers to scheduled recall out of Today, including the recent list.
   const recent = count ? fresh : practiced;
   const extra = !count && progress.todayReviewed ? goalReviewWords(words, progress.remaining) : [];
+  const challenge = dailyRecall(words, activity.sessions ?? [], now);
+  const { earned, goal, remaining } = challenge;
   const disabled = busy || !activity.sessions;
   const date = new Date(getWordSRS(next, now).dueAt);
   return (
@@ -178,6 +189,37 @@ export function Today({
           </>
         )}
       </section>
+      {activity.sessions && (
+        <section
+          className={'daily-recall' + (remaining.length ? '' : ' completed')}
+          aria-label="Daily recall"
+        >
+          <Pip mood={remaining.length ? 'ready' : 'happy'} />
+          <div>
+            <h2>
+              Daily recall <Stars earned={earned} goal={goal} />
+            </h2>
+            <p>
+              {remaining.length
+                ? earned
+                  ? earned + ' of ' + goal + ' words recalled today'
+                  : 'Type ' + (goal === 1 ? 'one word' : goal + ' words') + ' from memory.'
+                : 'All ' + (goal === 1 ? 'done' : goal + ' recalled') + '! Come back tomorrow.'}
+            </p>
+          </div>
+          {remaining.length ? (
+            <button
+              className="btn"
+              disabled={disabled}
+              onClick={() => start('typing', remaining, true)}
+            >
+              {earned ? 'Continue recall' : 'Play now'} <ArrowRight />
+            </button>
+          ) : (
+            <Check className="daily-check" aria-hidden="true" />
+          )}
+        </section>
+      )}
       {recent.length > 0 && (
         <section className="queue-words">
           <div className="queue-heading">

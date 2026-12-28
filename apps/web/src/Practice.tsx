@@ -1,3 +1,4 @@
+import { Pip, RecallField, Stars } from './Recall.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   ArrowRight,
@@ -70,7 +71,7 @@ export function PracticeHistory({
     <Modal title="Practice history" onClose={onClose}>
       <div className="session-history">
         <p>
-          <LockKeyhole /> Practice history is encrypted on this device.
+          <LockKeyhole /> Practice history is encrypted.
         </p>
         {error && <p role="alert">{error}</p>}
         {!sessions.length ? (
@@ -121,6 +122,7 @@ export function PracticeHistory({
 }
 
 function Summary({
+  challenge,
   session,
   revisit,
   onRevisit,
@@ -130,6 +132,7 @@ function Summary({
   onClose,
   start,
 }: RevisitProps & {
+  challenge?: { earned: number; goal: number };
   session: PracticeSession;
   progress: Progress;
   initialLevel: number;
@@ -149,22 +152,33 @@ function Summary({
   const extra = goalReviewWords(words, progress.remaining);
   return (
     <div className="session-summary">
-      <div className="finish-mark" aria-hidden="true">
-        <Medal />
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-      </div>
+      {challenge ? (
+        <div className="recall-finish">
+          <Pip mood={right === rows.length ? 'happy' : 'ready'} />
+          <Stars earned={right + challenge.earned} goal={challenge.goal} />
+        </div>
+      ) : (
+        <div className="finish-mark" aria-hidden="true">
+          <Medal />
+          <i />
+          <i />
+          <i />
+          <i />
+          <i />
+          <i />
+        </div>
+      )}
       <h2
         tabIndex={-1}
         ref={(node) => {
           node?.focus({ preventScroll: true });
         }}
       >
-        Session complete
+        {challenge
+          ? right === rows.length
+            ? 'Daily recall complete!'
+            : 'Good practice. Keep going!'
+          : 'Session complete'}
       </h2>
       <p>
         {right} of {session.attempts.length} correct · {rows.length}{' '}
@@ -335,6 +349,7 @@ export function Builder({
 interface Props extends RevisitProps {
   initial: PracticeRound;
   targeted?: boolean;
+  challenge?: { earned: number; goal: number };
   progress: Progress;
   words: SavedWord[];
   start: Start;
@@ -344,6 +359,7 @@ interface Props extends RevisitProps {
 }
 
 export function Practice({
+  challenge,
   initial,
   targeted,
   revisit,
@@ -379,7 +395,7 @@ export function Practice({
   const builder = drill?.kind === 'builder';
   const input = builder ? picked.map((i) => drill.choices[i]).join(' ') : selected;
   const ready = builder ? picked.length === drill.choices.length : !!input.trim();
-  const title = targeted ? 'Missed words' : modeTitle[session.mode];
+  const title = challenge ? 'Daily recall' : targeted ? 'Missed words' : modeTitle[session.mode];
   useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
@@ -445,7 +461,7 @@ export function Practice({
 
   return (
     <dialog
-      className={targeted ? 'practice targeted' : 'practice'}
+      className={targeted ? 'practice targeted' : challenge ? 'practice recall-game' : 'practice'}
       ref={dialog}
       aria-label={title}
       onKeyDown={shortcuts}
@@ -460,10 +476,18 @@ export function Practice({
             <img src="./favicon.svg" alt="" width="32" height="32" />
             {title}
           </div>
-          <progress aria-label="Exercises completed" value={count} max={questions.length} />
-          <span>
-            {Math.min(index + 1, questions.length)} / {questions.length}
-          </span>
+          <progress
+            aria-label={challenge ? 'Daily recall stars' : 'Exercises completed'}
+            value={challenge ? challenge.earned + earned / XP_PER_CORRECT : count}
+            max={challenge ? challenge.goal : questions.length}
+          />
+          {challenge ? (
+            <Stars earned={challenge.earned + earned / XP_PER_CORRECT} goal={challenge.goal} />
+          ) : (
+            <span>
+              {Math.min(index + 1, questions.length)} / {questions.length}
+            </span>
+          )}
           <strong className="session-xp" key={earned}>
             <Bolt />
             {earned} XP
@@ -494,20 +518,41 @@ export function Practice({
               tabIndex={-1}
               aria-label={'Exercise ' + (index + 1)}
             >
-              <Prompt drill={drill} answered={answered} />
-              {typing && answered ? null : typing ? (
-                <input
-                  className="recall-field"
-                  aria-label="Your answer"
-                  ref={entry}
+              {typing ? (
+                <div className="game-clue">
+                  <Pip
+                    key={String(feedback)}
+                    mood={
+                      answered ? (feedback ? 'happy' : 'retry') : selected ? 'thinking' : 'ready'
+                    }
+                  />
+                  <div>
+                    <div className="drill-label">
+                      {drill.retry
+                        ? 'Retry'
+                        : drill.kind === 'context'
+                          ? 'Fill the gap'
+                          : 'Guess the word'}
+                      {drill.partOfSpeech && <span>{drill.partOfSpeech}</span>}
+                    </div>
+                    <div className="drill-prompt">
+                      <p>{drill.prompt}</p>
+                    </div>
+                    {drill.hint && <small>{drill.hint}</small>}
+                  </div>
+                </div>
+              ) : (
+                <Prompt drill={drill} answered={answered} />
+              )}
+              {typing ? (
+                <RecallField
+                  label="Your answer"
+                  entry={entry}
                   value={selected}
-                  onChange={(e) => setSelected(e.target.value)}
-                  placeholder={drill.kind === 'context' ? 'Missing word' : 'Type your answer'}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  spellCheck="false"
+                  update={setSelected}
+                  expected={drill.answer}
                   disabled={busy || answered}
+                  feedback={feedback}
                 />
               ) : builder && answered && !picked.length ? (
                 <p className="builder-definition">
@@ -561,7 +606,9 @@ export function Practice({
                         {feedback
                           ? drill.retry
                             ? 'Got it on the retry'
-                            : 'Correct'
+                            : challenge
+                              ? 'You recalled it!'
+                              : 'Correct'
                           : drill.retry
                             ? 'Keep practicing'
                             : 'You’ll see this one again'}
@@ -576,6 +623,13 @@ export function Practice({
                         <SpellingFeedback typed={selected} expected={drill.answer} />
                       ) : (
                         <p>{drill.answer}</p>
+                      )}
+                      {challenge && feedback && progress.todayReviewed === 1 && (
+                        <p className="game-milestone">
+                          {progress.streak > 1
+                            ? progress.streak + ' days in a row!'
+                            : 'You started a streak!'}
+                        </p>
                       )}
                       {drill.tip && <p>{drill.tip}</p>}
                     </div>
@@ -620,6 +674,7 @@ export function Practice({
           />
         ) : (
           <Summary
+            challenge={challenge}
             revisit={revisit}
             onRevisit={onRevisit}
             words={words}

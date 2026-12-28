@@ -32,7 +32,7 @@ import {
 import { goalReviewWords, samples } from './library.ts';
 import { CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
 
-type Start = (mode: PracticeSession['mode'], pool?: SavedWord[]) => void;
+type Start = (mode: PracticeSession['mode'], pool?: SavedWord[], challenge?: boolean) => void;
 type Progress = ReturnType<typeof learningProgress>;
 type Overview = ReturnType<typeof computeWordStats>;
 
@@ -580,7 +580,7 @@ export function ProgressPage(
         </>
       )}
       <small>
-        <LockKeyhole /> Practice history is encrypted on this device.
+        <LockKeyhole /> Practice history is encrypted.
       </small>
     </section>
   );
