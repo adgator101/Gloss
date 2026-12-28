@@ -58,11 +58,19 @@ const options = { host, port: 5432, database: 'postgres', ssl: false, options: '
 const db = new Pool({ ...options, user: runtime });
 const store = new PostgresApiStore(db);
 const origin = 'http://localhost:5173';
+// On Linux the unpacked Chromium ID is derived from the absolute path.
+// This grant is confined to this launcher and its private cluster.
+const unpackedId = createHash('sha256')
+  .update(fileURLToPath(new URL('../apps/extension/dist', import.meta.url)))
+  .digest('hex')
+  .slice(0, 32)
+  .replace(/./g, (digit) => String.fromCharCode(97 + parseInt(digit, 16)));
 const config = loadConfig({
   NODE_ENV: 'development',
   GLOSS_API_ORIGIN: origin,
   GLOSS_WEB_ORIGIN: origin,
-  GLOSS_EXTENSION_ORIGINS: process.env.GLOSS_EXTENSION_ORIGINS,
+  GLOSS_EXTENSION_ORIGINS:
+    process.env.GLOSS_EXTENSION_ORIGINS || 'chrome-extension://' + unpackedId,
 });
 config.allowedOrigins.add('http://127.0.0.1:4391');
 const handle = createApiHandler(config, store);

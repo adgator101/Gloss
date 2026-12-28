@@ -5,9 +5,8 @@ const offline = process.env.GLOSS_OFFLINE_TEST === '1';
 if (raw) {
   const url = new URL(raw);
   const local =
-    process.env.GLOSS_TEST_DATABASE === '1' &&
-    url.hostname === '127.0.0.1' &&
-    url.protocol === 'http:';
+    (process.env.GLOSS_LOCAL_BUILD === '1' && raw === 'http://localhost:5173') ||
+    (process.env.GLOSS_TEST_DATABASE === '1' && raw === 'http://127.0.0.1:4396');
   if (
     offline ||
     url.origin !== raw ||

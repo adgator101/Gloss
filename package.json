@@ -23,6 +23,7 @@
     "typecheck": "npm run typecheck --workspace @gloss/core && npm run typecheck --workspace @gloss/api && npm run typecheck --workspace @gloss/extension && npm run typecheck --workspace @gloss/landing && npm run typecheck --workspace @gloss/web && tsc -p e2e",
     "lint": "eslint .",
     "test": "npm run test --workspaces --if-present",
+    "build:local": "node scripts/build-clients.mjs local",
     "build:production": "node scripts/build-clients.mjs production",
     "test:account": "node scripts/build-clients.mjs test",
     "test:e2e": "GLOSS_OFFLINE_TEST=1 npm run build:web && playwright test",

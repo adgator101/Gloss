@@ -52,7 +52,8 @@ for (const dir of ['dist', 'dist-firefox']) {
     assert.equal(target.origin, origin);
     assert.ok(
       target.protocol === 'https:' ||
-        (process.env.GLOSS_TEST_DATABASE === '1' && target.hostname === '127.0.0.1'),
+        (process.env.GLOSS_TEST_DATABASE === '1' && origin === 'http://127.0.0.1:4396') ||
+        (process.env.GLOSS_LOCAL_BUILD === '1' && origin === 'http://localhost:5173'),
     );
     assert.deepEqual(manifest.host_permissions, [target.protocol + '//' + target.hostname + '/*']);
     assert.ok(
