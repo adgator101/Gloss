@@ -59,7 +59,7 @@ For local Chromium, run `npm run build:local` and load `apps/extension/dist` unp
 
 **Daily recall** is a short typing game on Today. Type in the letter tiles on Today or choose **Play now** for a full-screen round of up to three saved words. If the wordbook is empty, **Save 3 starter words and play** adds a small set with your permission. Tap a letter to replace it, ask for the first letter, or press Enter to check. Pip reacts to each attempt. A missed word returns once for a retry. Each distinct word correctly typed today earns one star, including recalls in regular lessons. XP follows the usual scoring rules. Return to Today to resume or see tomorrow’s challenge.
 
-**Today** shows how many words are ready and lists your recent captures with their sentences. **Start practice** opens the oldest due review first, followed by new words. You can also choose a particular word. Scheduled words stay off the list so you can try to recall them without a hint.
+**Today** has four parts. The first says how many words are ready and starts the oldest due review, followed by new words. The others show your level, **Daily recall** and the games. Books with their pages turned outward stand for due words, so you can try to recall them without a hint. Recent words that are safe to show are listed below.
 
 In an empty wordbook, **Add word** asks for a word and definition. You can include the sentence you read it in, or expand **Part of speech, tags and notes** for more details. For examples, choose **More practice → Save and practice lucid** or **Add all five**. Opening Studio alone leaves your wordbook untouched.
 
@@ -71,32 +71,39 @@ During practice, choose **Focus** to hide navigation and practice up to three wo
 
 **See recap** shows each word, first-try results, retries and XP. Each answer already counts when you submit it. The recap adds no extra points. Once you’ve finished your scheduled words, Today shows the next review time and the words you practiced today. Choose **Practice early** for an extra review.
 
-**Wordbook** opens as a set of study cards. Switch to **List view** to scan a larger collection. Both views keep your current search, tag and filters and show definitions and results for the skills you’ve tried. A check means you got it on the first try, a circular arrow means you got it on a retry, and a cross marks a miss. Choose **Need recall** to find words you haven’t practiced from memory and words you missed on your most recent first try. Use the arrow to practice a word, or the clock icon to open **Word history**. The timeline shows your latest result for each skill that day, the number of correct answers, XP and the next review. Opening it leaves your schedule and scores unchanged.
+**Wordbook** opens as stacks of books, one for each word. A longer book should stay in memory longer, a thicker one has had more practice, and the colour shows its part of speech. **Shelf view** stands them up, and **Card view** and **List view** show definitions and skill results. Every view keeps your search, tag, filter and sort order. Open a word for its meaning, sentence, source, estimated memory curve and practice days. Opening it leaves your schedule and scores unchanged. Choose **Need recall** to find words you haven’t practiced from memory and words you missed on your most recent first try.
 
-**Progress** shows your current streak, daily goal and level. Select **7 days** or **14 days** and choose a date to see its review count and recorded word exercises. Open a word to see its history. **All time** shows lifetime XP, lookups, reviews and accuracy. **Word skills** shows which words you remembered on the first try. Expand **Recent practice** to see what changed. For example, if you needed a retry yesterday and remembered the word on your first try today, you’ll see that change here. Use **View word history** to compare days. Expand a skill to see the words you got right on the first try, then select a word to practice it.
+**Progress** opens with your week, or last week until you practice again. **Save as a picture** draws it on your device with your words and totals, and no sentences, notes or sources. Below it are a calendar of up to a year, an estimate of which words are fading, reviews due in the next two weeks, how your collection grew, where you found your words, personal bests, word skills and ranks. Choose a day to see its reviews, accuracy, XP, time and words.
 
-Skill results and per-word XP come from up to 100 recorded Studio sessions, including unfinished rounds. Flashcards and popup quizzes contribute to review totals and XP separately. **Words to revisit** looks at misses in the last 10 sessions. A correct retry earns XP. When you next get that skill right on the first try, it drops off the list.
+Skill results and per-word history come from up to 250 recorded Studio sessions, including unfinished rounds. Daily totals go back 371 days. Flashcards appear in a word’s review count and memory curve, but never as a tested skill. Popup quizzes and flashcards only add to daily and lifetime totals. **Words to revisit** looks at misses in the last 10 sessions. When you next get that skill right on the first try, it drops off the list. Memory percentages are estimates based on your review dates and intervals.
 
 | Activity | Daily reviews | XP | Counts toward streak |
 | --- | ---: | ---: | --- |
 | Look up a word | 0 | 0 | Yes |
-| Answer correctly, including a retry, or rate a card Hard, Good or Easy | 1 | 10 | Yes |
-| Miss, reveal the answer in a graded exercise or rate a card Again | 1 | 0 | Yes |
+| Type a word or build a sentence from memory | 1 | 15 | Yes |
+| Choose the right answer, or type it after a hint | 1 | 10 | Yes |
+| Match a pair, rate a flashcard or fix a miss on the retry | 1 | 5 | Yes |
+| Repeat an exercise you already got right today, before it is due | 1 | 3 | Yes |
+| Miss a question | 1 | 0 | Yes |
 
-Each 100 XP earns a level, starting at level 1. XP comes from the existing correct-review count. The default goal is 10 reviews. Use the arrow beside **Daily goal** or **Edit** on Progress. Choose a pace or adjust the number from 1 to 200. The ring previews how many of today’s reviews count toward that target. Changing the target leaves your streak and XP intact. A local calendar day with no activity breaks the streak. Re-importing a backup does not award extra XP. When merging independent offline copies, Gloss keeps the higher counter for each total, so overlapping work on separate devices can be undercounted.
+Bonuses reward remembering. A first-try answer earns 5, 10, 20 or 30 more after at least 1, 7, 21 or 60 days without the word. Each answer from the third in a row adds 3, a round of five or more without a miss adds 15, and reaching the daily goal adds 20 once a day. Flashcards earn the same for every rating, so choose **Again** whenever it’s true. Popup quiz answers earn a flat 10.
+
+Level 2 takes 100 XP and every later level takes 25 more than the one before. Libraries from before this change keep 10 XP for each correct answer. Eight ranks, from Explorer to Lexicographer, each give Pip something to wear. The default goal is 10 reviews. Use the pencil on Today or Progress to choose from 1 to 200. Changing the target leaves your streak and XP intact. A local calendar day with no activity breaks the streak. Re-importing a backup does not award extra XP. When merging independent offline copies, Gloss keeps the higher counter for each total, so overlapping work on separate devices can be undercounted.
 
 ### Practice with your wordbook
 
-Open **Flashcards** or **Sentence builder** directly on Today. With an empty wordbook, either button adds five starter words and starts the activity. Expand **More practice** for Typing recall, the daily session and the word of the day. For the reasoning behind the lesson and progress displays, see the [learning design notes](LEARNING.md).
+Open **Sentence builder**, **Match**, **Flashcards** or **Typing recall** directly on Today. With an empty wordbook, each adds five starter words and starts. Expand **More practice** for the daily session and the word of the day. For the reasoning behind the lesson and progress displays, see the [learning design notes](LEARNING.md).
 
 Choose **More practice → Start daily session** in Studio or **Daily session** from the extension’s study tab. Each session starts with eight exercises, prioritizing due words and recent trouble spots. Exercises use saved definitions, reading context, examples and a small offline collection of word families and common pairings. When a sentence or a word family is unavailable, Studio substitutes another exercise.
 
 - Select an answer or press its number. For typing and fill-in-the-blank exercises, enter the saved word or phrase. Capitalization, extra spaces and straight or curly apostrophes are interchangeable.
-- In **Sentence builder**, choose tiles to reconstruct the original sentence. If none of your words have a suitable sentence, choose a word, write a 3–18 word sentence that includes it and select **Save and practice**. Select a placed tile to return it to the bank, use **Undo** to remove the last tile, or **Start over** to clear the line.
+- In **Sentence builder**, tap or drag tiles into place, or type the first letter of a word. Arrow keys move a placed tile and Backspace takes back the last one. After checking, every tile shows whether it was in the right order. A sentence you’ve built before comes back with two tiles that don’t belong. If none of your words have a suitable sentence, choose a word, write a 3–18 word sentence that includes it and select **Save and practice**.
+- In **Match**, pair up to six words with their meanings. The clock starts with your first tap. Full rounds of six count for your best time.
 - **Check answer** saves the result. **I don’t know** counts as a miss. Each first miss gets one retry, with a maximum of 12 exercises per session. Further misses stay due for a short SM-2 review. Every answer updates the daily total. An immediate retry cannot advance a word by multiple review intervals.
 - **Typing recall** offers a focused round of up to eight distinct words plus retries. **History** shows partial and completed sessions, first-attempt misses and a way to practice just the missed words.
-- In **Flashcards**, tap a card or press Space to flip it. Use the rating buttons or 1–4 to schedule the next review. Flipping alone earns no XP. The end of the deck shows your rating breakdown. Popup quizzes and flashcards update the same counters as bundled Studio. A correct early review leaves the next due date in place. A miss schedules a review in 10 minutes.
-- Studio keeps up to 100 sessions inside the encrypted account library and includes them in encrypted backups. [Review the storage and recovery details](SECURITY.md#practice-history) before clearing browser data.
+- In **Flashcards**, tap a card or press Space to flip it. Rate it with the buttons, 1–4, or by dragging it right for Good and left for Again. Flipping alone earns no XP. A correct early review leaves the next due date in place. A miss schedules a review in 10 minutes.
+- Practice sounds are made on your device. The speaker button in any game turns them off for your account.
+- Studio keeps up to 250 sessions inside the encrypted account library and includes them in encrypted backups. [Review the storage and recovery details](SECURITY.md#practice-history) before clearing browser data.
 
 ### Deploying Studio
 

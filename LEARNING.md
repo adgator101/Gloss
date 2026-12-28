@@ -1,15 +1,29 @@
 # Practicing one word in Gloss
 
-Today shows the learner’s own words and one primary action. **Start practice** opens a single exercise, starting with a due review or the newest unstudied capture. The list hides due words to protect recall. When practice is complete, Today shows when to return. The empty screen offers **Add word** and **Import**. Examples live under **More practice**.
+Today answers four questions: what to do now, where you stand, one word to recall, and what to play. **Start practice** opens a single exercise, starting with a due review or the newest unstudied capture. Due words appear only as books with their pages turned outward. When practice is complete, Today shows when to return. Earlier versions put more on this page and felt overstimulating in review. Add something here only by taking something away.
 
 ## What guided the redesign
 
 | Evidence | Decision for Gloss |
 | --- | --- |
-| [Duolingo’s home screen](https://blog.duolingo.com/new-duolingo-home-screen-design/?lang=en) puts review into a guided sequence to reduce the number of choices before starting. | Keep the current word and its example in place while the learner answers. Offer a direct choice of Flashcards or Sentence builder below the daily game. Keep the full mixed session and longer typing rounds in **More practice**. |
+| [Duolingo’s home screen](https://blog.duolingo.com/new-duolingo-home-screen-design/?lang=en) puts review into a guided sequence to reduce the number of choices before starting. | Keep the current word and its example in place while the learner answers. List the four games beside the daily clue in plain rows. Keep the full mixed session in **More practice**. |
 | [Duolingo’s streak experiment](https://blog.duolingo.com/improving-the-streak/) reported a 3.3% increase in day-14 retention after separating streaks from daily goals. Fewer learners reached their full daily goal. | Show streak, daily goal and level separately. One lookup or review keeps a streak alive. Show how many correct answers remain until the next level. |
 | [Quizlet Progress](https://help.quizlet.com/hc/en-us/articles/360048803491-Using-Progress-for-targeted-studying) lets learners practice terms based on past performance. | Keep evidence for meaning, recall, use in context and later recall. Let a learner try the specific skill they missed. |
 | [Karpicke and Roediger’s vocabulary study](https://pubmed.ncbi.nlm.nih.gov/18276894/) found that repeated retrieval improved later recall. | Hide the word during typed recall, give feedback after the attempt and show the next scheduled review. A successful retry earns XP. Independent recall on a later day has its own mark. |
+
+## Books, XP and personal data
+
+| Reference | Decision for Gloss |
+| --- | --- |
+| [Anki’s statistics](https://docs.ankiweb.net/stats.html) include a future due forecast, a calendar and true retention. | Show reviews due in the next two weeks, a year of study days and which words are fading. Lead with a sentence, then the chart. |
+| [Spotify Wrapped](https://theconversation.com/the-marketing-genius-of-spotify-wrapped-270135) turns a person’s own history into something they want to look at and share. | Turn the week into one sentence, personal bests and a picture made on the device. Compare learners only with their own past. |
+| The [spacing and retrieval evidence](https://pubmed.ncbi.nlm.nih.gov/18276894/) favours recalling after a delay. | Pay more XP for recall than recognition and more after a longer gap. Pay little for repeating an exercise before it is due. |
+
+A word is a book. Its length shows the current review interval and its thickness shows how often it was practiced, so progress is visible without reading a chart. Words are always set horizontally by default. The standing shelf is optional.
+
+XP must never reward a dishonest answer. Every flashcard rating earns the same, and a slower week is described without a penalty. A rank gives Pip something to wear and unlocks no features.
+
+The memory estimate assumes nine in ten words are remembered when a review interval ends. It has not been calibrated against Gloss learners. Treat it as a guide to what to review, not as a score.
 
 ## Daily recall
 
@@ -21,7 +35,7 @@ The aim is for a learner to return for a short challenge and remember their own 
 | [Quizlet Spell](https://help.quizlet.com/hc/en-us/articles/360030645752-Studying-with-Spell-mode) highlights spelling errors. | Compare a close miss with the correct spelling after submission. Keep input in one native field for keyboards, dictation and assistive technology. Longer words, phrases and accented text use the regular text field. |
 | [Duolingo’s streak celebrations](https://blog.duolingo.com/streak-milestone-design-animation/) use character reactions to mark progress. | Pip, a bookmark in a dictionary, celebrates a correct guess. Completed stars, XP and text carry the same result without animation. Respect reduced-motion preferences. |
 
-The board counts distinct successful typing and context attempts among current saved words from the last 100 sessions, grouped by the local day each session started. Up to three count each day. Resuming reads the encrypted history and selects remaining words by review date. Repeated guesses at one word cannot fill the board. Using a hint still counts toward a star. A star records participation and successful completion, including a retry. Check later first-try recall separately when evaluating learning.
+The board counts distinct successful typing and context attempts among current saved words from the last 250 sessions, grouped by the local day each session started. Up to three count each day. Resuming reads the encrypted history and selects remaining words by review date. Repeated guesses at one word cannot fill the board. Using a hint still counts toward a star. A star records participation and successful completion, including a retry. Check later first-try recall separately when evaluating learning.
 
 ## How to evaluate it
 
