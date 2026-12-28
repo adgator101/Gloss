@@ -8,6 +8,7 @@ import {
 } from 'react';
 import {
   ArrowUpRight,
+  RotateCw,
   Trash2,
   X,
   Minus,
@@ -29,7 +30,10 @@ import {
   type SavedWord,
 } from '@gloss/core';
 
-import { Bolt, CardsArt, Medal, PuzzleArt } from './Artwork.tsx';
+import { Trail } from './Trail.tsx';
+import { Pip } from './Recall.tsx';
+import { DeckArt } from './Games.tsx';
+import { Bolt, PuzzleArt } from './Artwork.tsx';
 
 export function Modal({
   title,
@@ -106,7 +110,65 @@ export function GoalPicker({
           if (valid && !busy) save(goal);
         }}
       >
-        <p>How much would you like to practice each day?</p>
+        <div className="goal-scene">
+          <Trail celebrate={valid && remaining <= 0} />
+          <div className="step-goal">
+            <button
+              type="button"
+              aria-label="One fewer review"
+              disabled={busy || goal <= 1}
+              onClick={() => choose(String(Math.max(1, goal - 1)))}
+            >
+              <Minus />
+            </button>
+            <label>
+              <svg viewBox="0 0 140 140" aria-hidden="true">
+                <circle cx="70" cy="70" r="61" fill="#fffefa" stroke="#d6e4d3" strokeWidth="10" />
+                <circle
+                  cx="70"
+                  cy="70"
+                  r="61"
+                  fill="none"
+                  stroke={remaining <= 0 ? '#f0b132' : '#1a856c'}
+                  strokeLinecap="round"
+                  strokeWidth="10"
+                  pathLength="100"
+                  strokeDasharray="100"
+                  strokeDashoffset={valid ? 100 - Math.min(100, (100 * reviews) / goal) : 100}
+                  transform="rotate(-90 70 70)"
+                />
+              </svg>
+              <input
+                data-initial={!paces.some((p) => p.total === current) || undefined}
+                aria-label="Reviews per day"
+                type="number"
+                min="1"
+                max="200"
+                required
+                value={choice}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => choose(e.target.value)}
+                disabled={busy}
+              />
+              {goal === 1 ? 'review' : 'reviews'} a day
+            </label>
+            <button
+              type="button"
+              aria-label="One more review"
+              disabled={busy || goal >= 200}
+              onClick={() => choose(String(goal + 1))}
+            >
+              <Plus />
+            </button>
+          </div>
+        </div>
+        <p role="status">
+          {valid
+            ? remaining > 0
+              ? reviews + ' done today · ' + remaining + ' to go'
+              : 'You’ve already reached this goal today!'
+            : 'Pick a number from 1 to 200.'}
+        </p>
         <div className="pace-options" role="group" aria-label="Daily pace">
           {paces.map(({ total, label, Icon }) => (
             <button
@@ -124,44 +186,9 @@ export function GoalPicker({
             </button>
           ))}
         </div>
-        <div className="step-goal">
-          <button
-            type="button"
-            aria-label="One fewer review"
-            disabled={busy || goal <= 1}
-            onClick={() => choose(String(Math.max(1, goal - 1)))}
-          >
-            <Minus />
-          </button>
-          <label>
-            <input
-              aria-label="Reviews per day"
-              type="number"
-              min="1"
-              max="200"
-              required
-              value={choice}
-              onFocus={(e) => e.target.select()}
-              onChange={(e) => choose(e.target.value)}
-              disabled={busy}
-            />
-            reviews per day
-          </label>
-          <button
-            type="button"
-            aria-label="One more review"
-            disabled={busy || goal >= 200}
-            onClick={() => choose(String(goal + 1))}
-          >
-            <Plus />
-          </button>
-        </div>
-        <p role="status">
-          {valid
-            ? remaining > 0
-              ? reviews + ' done today · ' + remaining + ' to go'
-              : 'You’ve already reached this goal today!'
-            : 'Pick a number from 1 to 200.'}
+
+        <p className="goal-rule">
+          Every answer counts toward your goal. One lookup or review keeps your streak going.
         </p>
         {error && <p role="alert">{error}</p>}
         <button type="submit" className="btn primary" disabled={busy || !valid}>
@@ -387,7 +414,8 @@ export function Review({
 }) {
   const [index, setIndex] = useState(0);
   const [show, setShow] = useState(false);
-  const [earned, setEarned] = useState(0);
+  const [results, setResults] = useState<SRSRating[]>([]);
+  const earned = results.filter((r) => r !== 'again').length * XP_PER_CORRECT;
   const reveal = useRef<HTMLButtonElement>(null);
   const meaning = useRef<HTMLDivElement>(null);
   const saving = useRef(false);
@@ -402,7 +430,7 @@ export function Review({
     saving.current = true;
     try {
       if (await onRate(item, rating)) {
-        if (rating !== 'again') setEarned((value) => value + XP_PER_CORRECT);
+        setResults((old) => [...old, rating]);
         setShow(false);
         setIndex(index + 1);
       }
@@ -414,7 +442,16 @@ export function Review({
   function shortcut(event: KeyboardEvent<HTMLDialogElement>) {
     if (event.altKey || event.metaKey || event.ctrlKey || event.repeat || props.busy || !item)
       return;
-    if (event.key === ' ' && !show) {
+    if (event.key === ' ' && event.target === meaning.current) {
+      event.preventDefault();
+      setShow(false);
+      return;
+    }
+    if (
+      event.key === ' ' &&
+      !show &&
+      event.target !== event.currentTarget.querySelector('header .icon')
+    ) {
       event.preventDefault();
       setShow(true);
     }
@@ -440,17 +477,40 @@ export function Review({
               </strong>
             </div>
             <progress aria-label="Flashcards reviewed" max={queue.length} value={index} />
-            <div className="flash-face" key={index}>
-              <CardsArt />
-              <h3>{item.word}</h3>
-              <p>{[item.phonetic, item.partOfSpeech].filter(Boolean).join(' · ')}</p>
-              {show && (
-                <div ref={meaning} className="flash-meaning" tabIndex={-1}>
-                  <strong>{item.definition}</strong>
-                  {(item.contextSentence || item.example) && (
-                    <blockquote>{item.contextSentence || item.example}</blockquote>
-                  )}
+            <div className="deck" key={index}>
+              {queue.length - index > 1 && <span className="deck-shadow" aria-hidden="true" />}
+              {show ? (
+                <div className="flash-face back" ref={meaning} tabIndex={-1}>
+                  <button
+                    className="flip-back"
+                    disabled={props.busy}
+                    onClick={() => setShow(false)}
+                  >
+                    <RotateCw /> Flip back
+                  </button>
+                  <h3>{item.word}</h3>
+                  <div className="flash-meaning">
+                    <strong>{item.definition}</strong>
+                    {(item.contextSentence || item.example) && (
+                      <blockquote>“{item.contextSentence || item.example}”</blockquote>
+                    )}
+                  </div>
                 </div>
+              ) : (
+                <button
+                  className="flash-face front"
+                  ref={reveal}
+                  aria-keyshortcuts="Space"
+                  onClick={() => setShow(true)}
+                >
+                  <DeckArt />
+                  <span className="flash-word">{item.word}</span>
+                  <span>{[item.phonetic, item.partOfSpeech].filter(Boolean).join(' · ')}</span>
+                  <span className="turn-card">
+                    <RotateCw />
+                    Tap to flip
+                  </span>
+                </button>
               )}
             </div>
             {props.error && <p role="alert">{props.error}</p>}
@@ -480,7 +540,6 @@ export function Review({
             ) : (
               <>
                 <button
-                  ref={reveal}
                   className="btn primary"
                   aria-keyshortcuts="Space"
                   onClick={() => setShow(true)}
@@ -493,8 +552,16 @@ export function Review({
           </>
         ) : (
           <div className="review-complete">
-            <Medal />
+            <Pip mood={earned ? 'happy' : 'ready'} />
             <h3>Session complete</h3>
+            <div className="deck-stats">
+              {ratings.map((rating) => (
+                <div key={rating}>
+                  <strong>{results.filter((r) => r === rating).length}</strong>
+                  {rating}
+                </div>
+              ))}
+            </div>
             <strong className="session-xp">
               <Bolt />+{earned} XP
             </strong>

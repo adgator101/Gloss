@@ -45,14 +45,9 @@ export const button = (page: Page, name: string) =>
     : page.getByRole('button', { name, exact: true });
 export async function click(page: Page, name: string) {
   if (
-    [
-      'Flashcards',
-      'Typing recall',
-      'Sentence builder',
-      'Add all five',
-      'Save and practice lucid',
-      'Start daily session',
-    ].includes(name)
+    ['Typing recall', 'Add all five', 'Save and practice lucid', 'Start daily session'].includes(
+      name,
+    )
   ) {
     const more = page.locator('details.lesson-tools');
     await more.waitFor();

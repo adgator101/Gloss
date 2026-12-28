@@ -1,12 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
+import { Games, type GameActions } from './Games.tsx';
 import { Trail, Week } from './Trail.tsx';
 import { dailyRecall } from './dailyRecall.ts';
 import { RecallField, Stars } from './Recall.tsx';
-import { ArrowRight, Check, ChevronRight, Flame, Import, Pencil, Plus, Zap } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  ChevronRight,
+  Flame,
+  Import,
+  ChevronDown,
+  Plus,
+  Zap,
+} from 'lucide-react';
 import {
   startPractice,
   type PracticeRound,
-  type PracticeSession,
   focusWord,
   getWordSRS,
   studyDay,
@@ -42,7 +51,7 @@ export function StudyStats({
           <span>
             {todayReviewed} / {stats.dailyGoal}
             <button aria-label="Edit daily goal" title="Edit daily goal" onClick={editGoal}>
-              <Pencil aria-hidden="true" />
+              <ChevronDown aria-hidden="true" />
             </button>
           </span>
         </div>
@@ -66,25 +75,19 @@ type OpenGame = (
 ) => void;
 function Puzzle({
   board,
-  sessions,
-  now,
+  round,
   busy,
   play,
   intro,
 }: {
   intro: boolean;
   board: ReturnType<typeof dailyRecall>;
-  sessions: PracticeSession[];
-  now: number;
+  round?: PracticeRound;
   busy: boolean;
   play: OpenGame;
 }) {
   const [guess, setGuess] = useState('');
-  const { remaining, earned, goal } = board;
-  const round = useMemo(
-    () => (remaining.length ? startPractice(remaining, 'typing', sessions, now) : undefined),
-    [remaining, sessions, now],
-  );
+  const { earned, goal } = board;
   const first = round?.questions[0];
   return (
     <section className="puzzle" aria-label="Daily recall">
@@ -134,7 +137,7 @@ function Puzzle({
   );
 }
 
-interface Props extends DashboardProps {
+interface Props extends DashboardProps, GameActions {
   play: OpenGame;
   now: number;
   activity: ReturnType<typeof useWordProgress>;
@@ -144,6 +147,8 @@ interface Props extends DashboardProps {
 }
 
 export function Today({
+  review,
+  addSentence,
   words,
   now,
   busy,
@@ -155,35 +160,39 @@ export function Today({
   play,
   start,
 }: Props) {
+  const games = <Games {...{ review, addSentence, words, start, now, busy }} />;
   const next = focusWord(words, now);
   if (!next)
     return (
-      <section className="empty-desk">
-        <Trail />
-        <h2>Add your first word</h2>
-        <p>
-          {embedded
-            ? 'Save a word while you read, or add one here. Its sentence will be part of your practice.'
-            : 'Save a word you want to remember. Type it from memory in Daily recall to earn 10 XP.'}
-        </p>
-        <div>
-          <button className="btn primary" onClick={addWord} disabled={busy}>
-            <Plus />
-            Add word
+      <>
+        <section className="empty-desk">
+          <Trail />
+          <h2>Add your first word</h2>
+          <p>
+            {embedded
+              ? 'Save a word while you read, or add one here. Its sentence will be part of your practice.'
+              : 'Save a word you want to remember. Type it from memory in Daily recall to earn 10 XP.'}
+          </p>
+          <div>
+            <button className="btn primary" onClick={addWord} disabled={busy}>
+              <Plus />
+              Add word
+            </button>
+            <button className="link-btn" disabled={busy} onClick={importWords}>
+              <Import />
+              Import
+            </button>
+          </div>
+          <button
+            className="play-starters"
+            disabled={busy || !activity.sessions}
+            onClick={() => start('typing', [], true)}
+          >
+            Save 3 starter words and play <ArrowRight />
           </button>
-          <button className="link-btn" disabled={busy} onClick={importWords}>
-            <Import />
-            Import
-          </button>
-        </div>
-        <button
-          className="play-starters"
-          disabled={busy || !activity.sessions}
-          onClick={() => start('typing', [], true)}
-        >
-          Save 3 starter words and play <ArrowRight />
-        </button>
-      </section>
+        </section>
+        {games}
+      </>
     );
 
   const fresh = words
@@ -201,11 +210,17 @@ export function Today({
     )
     .sort((a, b) => b.srs!.lastReviewedAt! - a.srs!.lastReviewedAt!);
   const challenge = dailyRecall(words, activity.sessions ?? [], now);
-  // Keep the reading visible for a first capture. Otherwise hide the game's
-  // answers until the learner has recalled them, including future questions.
+  const round =
+    activity.sessions && challenge.remaining.length
+      ? startPractice(challenge.remaining, 'typing', activity.sessions, now)
+      : undefined;
+  // Never surface due words or the daily clue's answer in the recent list.
+  // Keep a new capture reachable even when the rest of the library is tiny.
   const intro = words.length === 1 && fresh.length === 1;
   const hidden = new Set(intro ? [] : challenge.remaining);
   const recent = (count ? fresh : practiced).filter((w) => !hidden.has(w));
+  if (!recent.length && fresh.length && round && fresh[0].word !== round.questions[0].word)
+    recent.push(fresh[0]);
   const extra = !count && progress.todayReviewed ? goalReviewWords(words, progress.remaining) : [];
 
   const disabled = busy || !activity.sessions;
@@ -258,17 +273,19 @@ export function Today({
             intro={intro}
             key={JSON.stringify([
               today,
-              challenge.remaining.map((w) => [w.word, w.savedAt, w.definition]),
+              round?.questions[0].word,
+              round?.questions[0].prompt,
+              challenge.remaining.map((w) => w.savedAt),
             ])}
             board={challenge}
-            sessions={activity.sessions}
-            now={now}
+            round={round}
             busy={busy}
             play={play}
           />
         )}
         <Week progress={progress} />
       </div>
+      {games}
       {recent.length > 0 && (
         <section className="queue-words">
           <div className="queue-heading">

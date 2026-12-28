@@ -180,6 +180,32 @@ export async function browserAccount(store: ApiStore) {
     // import may combine these with the current encrypted account.
     await bundled.reload();
     await expect(bundled.getByRole('banner')).toContainText('80 XP to go');
+    // Both standalone games must write to the same encrypted account. The
+    // other client should see four reviews but just three logged exercises.
+    const games = bundled.getByRole('region', { name: 'Practice games' });
+    await games.getByRole('button', { name: /^Flashcards/ }).click();
+    await click(bundled, 'Reveal meaning');
+    await bundled.getByRole('button', { name: /^Good/i }).click();
+    await expect(bundled.getByRole('dialog')).toContainText('Session complete');
+    await click(bundled, 'Done');
+    await games.getByRole('button', { name: /^Sentence builder/ }).click();
+    const bank = bundled.getByRole('group', { name: 'Word bank' });
+    for (const tile of ['A', 'crescent', 'moon', 'rose.']) {
+      await bank.getByRole('button', { name: tile, exact: true }).click();
+    }
+    await click(bundled, 'Check answer');
+    await expect(bundled.getByRole('dialog').getByRole('status')).toContainText('+10 XP');
+    await click(bundled, 'Exit practice');
+    expect((await library())?.version).toBe(practiced!.version + 2);
+    await studio.goto(base + '/#progress');
+    await studio.reload();
+    await unlock(studio);
+    await expect(studio.locator('.activity h2')).toHaveText('4 reviews');
+    await expect(studio.locator('.day-words')).toContainText('3/3 correct');
+    await expect(studio.locator('.lifetime')).toContainText('40');
+    await expect(studio.locator('.lifetime')).toContainText('100%');
+    expect(await studio.evaluate(() => localStorage.length)).toBe(0);
+    expect(await studio.evaluate(async () => await indexedDB.databases())).toEqual([]);
     await worker.evaluate(() =>
       chrome.storage.local.set({
         savedWords: [

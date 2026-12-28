@@ -572,6 +572,8 @@ export default function App() {
         ) : page.id === 'today' ? (
           <>
             <Today
+              addSentence={() => open({ sentence: words })}
+              review={review}
               {...dashboard}
               now={now}
               activity={activity}
@@ -614,8 +616,6 @@ export default function App() {
                   studyWord(item);
                 })
               }
-              addSentence={() => open({ sentence: words })}
-              review={review}
               edit={edit}
               addSamples={addSamples}
               now={now}

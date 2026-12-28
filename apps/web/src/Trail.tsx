@@ -1,5 +1,6 @@
+import { useId } from 'react';
 import { Pip } from './Recall.tsx';
-import { Check, Flame } from 'lucide-react';
+import { Check, Flame, ChevronRight } from 'lucide-react';
 import type { learningProgress } from '@gloss/core';
 
 function Pine({ x, y, scale, fill }: { x: number; y: number; scale: number; fill: string }) {
@@ -13,6 +14,7 @@ function Pine({ x, y, scale, fill }: { x: number; y: number; scale: number; fill
 
 // The trail is a single scalable scene, with Pip kept separate for reactions.
 export function Trail({ celebrate = false }: { celebrate?: boolean }) {
+  const id = useId();
   return (
     <div className="trail" aria-hidden="true">
       <svg
@@ -22,21 +24,21 @@ export function Trail({ celebrate = false }: { celebrate?: boolean }) {
         fill="none"
       >
         <defs>
-          <linearGradient id="sky" x1="0" x2="0" y1="0" y2="1">
+          <linearGradient id={id + 'sky'} x1="0" x2="0" y1="0" y2="1">
             <stop stopColor="#95d9d3" />
             <stop offset=".55" stopColor="#ffe8ac" />
           </linearGradient>
-          <linearGradient id="slope" x1="0" x2=".1" y1="0" y2="1">
+          <linearGradient id={id + 'slope'} x1="0" x2=".1" y1="0" y2="1">
             <stop stopColor="#b1d282" />
             <stop offset="1" stopColor="#3b9a76" />
           </linearGradient>
-          <radialGradient id="sunlight">
+          <radialGradient id={id + 'sunlight'}>
             <stop stopColor="#fff9c1" />
             <stop offset="1" stopColor="#ffe6ab" stopOpacity="0" />
           </radialGradient>
         </defs>
-        <path fill="url(#sky)" d="M0 0h680v320H0z" />
-        <circle cx="365" cy="100" r="170" fill="url(#sunlight)" />
+        <path fill={'url(#' + id + 'sky)'} d="M0 0h680v320H0z" />
+        <circle cx="365" cy="100" r="170" fill={'url(#' + id + 'sunlight)'} />
         <circle cx="365" cy="103" r="54" fill="#fffbce" />
         <g fill="#fffef0" opacity=".85">
           <path d="M442 67q4-12 23-11c-1-17 20-24 36-16 10-33 66-27 70 6q25-6 33 15 24-1 30 6z" />
@@ -67,7 +69,7 @@ export function Trail({ celebrate = false }: { celebrate?: boolean }) {
         ))}
         <path fill="#ffedbc" d="M180 189q131-28 194-10l146-9v65H90z" />
         <path fill="#79bb80" d="M21 142q106-42 264 30c88 41 155 34 251 56v92H0z" />
-        <path fill="url(#slope)" d="M680 169Q550 122 391 186T0 217v103h680z" />
+        <path fill={'url(#' + id + 'slope)'} d="M680 169Q550 122 391 186T0 217v103h680z" />
         <path
           fill="#fff2bd"
           d="M414 180c-92 29 59 31-8 56-48 18-138 14-120 42 7 12 65 25 98 42H225c-81-117 294-67 165-110q-40-13 24-30Z"
@@ -154,7 +156,11 @@ export function Week({ progress }: { progress: ReturnType<typeof learningProgres
     <section className="week-strip" aria-label="This week">
       <div>
         <Flame aria-hidden="true" />
-        <h2>This week</h2>
+        <h2>
+          <a href="#progress" title="Explore your streak and daily activity">
+            This week <ChevronRight aria-hidden="true" />
+          </a>
+        </h2>
         <span>{days} / 7 days</span>
       </div>
       <WeekMarks progress={progress} />

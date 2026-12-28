@@ -107,36 +107,6 @@
 .daily-word {
   padding: 20px;
 }
-.mode-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 16px;
-}
-.mode-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  text-align: left;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 18px 14px;
-}
-.mode-card svg {
-  color: var(--brand);
-}
-.mode-card span {
-  margin-left: auto;
-}
-.mode-card strong {
-  font-weight: 690;
-}
-.mode-card p {
-  font-size: 14px;
-}
-.mode-card:hover {
-  background: var(--soft);
-}
 .daily-word h2 svg {
   width: 20px;
   color: var(--brand);
@@ -289,15 +259,6 @@
   margin: 18px 0;
 }
 
-@media (max-width: 1000px) {
-  .mode-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-  .mode-card {
-    padding: 12px 16px;
-  }
-}
 @media (max-width: 600px) {
   .progress-layout {
     gap: 22px;
@@ -353,29 +314,17 @@
   }
 }
 
-.studio.page-progress {
-  max-width: 850px;
-}
 .progress-snapshot {
   background: white;
   border: 1px solid var(--line);
   border-radius: 24px;
   overflow: hidden;
 }
-.progress-snapshot .progress-week {
-  display: grid;
-  grid-template-columns: 1fr 1.16fr;
-  align-items: center;
-  gap: 30px;
-  background: #fff2d7;
-  padding: 32px;
-  border: none;
-  border-radius: 0;
-}
-.progress-week .streak-copy {
+
+.progress-ribbon .streak-copy {
   gap: 16px;
 }
-.progress-week .fire-art {
+.progress-ribbon .fire-art {
   width: 54px;
   height: 62px;
   color: #a44112;
@@ -383,12 +332,12 @@
   stroke-width: 1.45;
   flex: none;
 }
-.streak-copy h2 {
-  font: 500 clamp(28px, 3.1vw, 39px)/1.2 var(--serif);
+.progress-ribbon .streak-copy h2 {
+  font: 500 clamp(25px, 2.66vw, 32px)/1.2 var(--serif);
   letter-spacing: -0.05em;
   color: #492e13;
 }
-.progress-week .streak-copy p {
+.progress-ribbon .streak-copy p {
   font-size: 14px;
   display: flex;
   flex-wrap: wrap;
@@ -399,15 +348,7 @@
 .streak-copy p span + span {
   font-weight: 720;
 }
-.progress-week ol li span {
-  background: #fffcf4;
-}
-.progress-week ol li .stamped {
-  background: #cd581b;
-}
-.progress-week ol li[aria-current] span {
-  outline-color: #b84815;
-}
+
 .progress-snapshot .goals {
   border: 0;
   padding: 24px 32px 28px;
@@ -519,12 +460,7 @@
   margin-top: 24px;
 }
 @media (max-width: 1030px) {
-  .progress-snapshot .progress-week {
-    grid-template-columns: 1fr 1fr;
-    gap: 24px;
-    padding: 24px;
-  }
-  .progress-week .fire-art {
+  .progress-ribbon .fire-art {
     width: 38px;
   }
   .progress-snapshot .goals,
@@ -533,11 +469,6 @@
   }
 }
 @media (max-width: 700px) {
-  .progress-snapshot .progress-week {
-    grid-template-columns: 1fr;
-    gap: 16px;
-    padding: 20px;
-  }
   .progress-snapshot .goals,
   .progress-layout .focus-list {
     padding: 18px;
@@ -550,10 +481,10 @@
   .report > summary span {
     font-size: 13px;
   }
-  .progress-week .streak-copy {
+  .progress-ribbon .streak-copy {
     gap: 10px;
   }
-  .progress-week .streak-copy p {
+  .progress-ribbon .streak-copy p {
     font-size: 13px;
   }
 }

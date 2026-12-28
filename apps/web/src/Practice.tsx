@@ -1,3 +1,4 @@
+import { TileArt } from './Games.tsx';
 import { Pip, RecallField, Stars } from './Recall.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
@@ -13,6 +14,7 @@ import {
   LockKeyhole,
   Puzzle,
   RotateCcw,
+  Undo2,
   WholeWord,
   X,
 } from 'lucide-react';
@@ -307,6 +309,29 @@ export function Builder({
 }) {
   return (
     <div className="builder">
+      <div className="tile-controls">
+        <span aria-live="polite">
+          {picked.length} / {tiles.length} placed
+        </span>
+        <button
+          className="reset-tiles"
+          type="button"
+          disabled={disabled || !picked.length}
+          onClick={() => setPicked(picked.slice(0, -1))}
+        >
+          <Undo2 />
+          Undo
+        </button>
+        <button
+          className="reset-tiles"
+          type="button"
+          onClick={() => setPicked([])}
+          disabled={disabled || !picked.length}
+        >
+          <RotateCcw />
+          Start over
+        </button>
+      </div>
       <div className="sentence-line" role="group" aria-label="Your sentence">
         {!picked.length && <p>Choose tiles in order</p>}
         {picked.map((i) => (
@@ -333,15 +358,6 @@ export function Builder({
           </button>
         ))}
       </div>
-      <button
-        className="reset-tiles"
-        type="button"
-        onClick={() => setPicked([])}
-        disabled={!picked.length || disabled}
-      >
-        <RotateCcw />
-        Start over
-      </button>
     </div>
   );
 }
@@ -467,7 +483,15 @@ export function Practice({
 
   return (
     <dialog
-      className={targeted ? 'practice targeted' : challenge ? 'practice recall-game' : 'practice'}
+      className={
+        targeted
+          ? 'practice targeted'
+          : challenge
+            ? 'practice recall-game'
+            : session.mode === 'builder'
+              ? 'practice building'
+              : 'practice'
+      }
       ref={dialog}
       aria-label={title}
       onKeyDown={shortcuts}
@@ -547,6 +571,22 @@ export function Practice({
                     {drill.hint && <small>{drill.hint}</small>}
                   </div>
                 </div>
+              ) : builder && session.mode === 'builder' ? (
+                <div className="build-heading">
+                  {answered ? <Pip mood={feedback ? 'happy' : 'retry'} /> : <TileArt />}
+                  <div>
+                    <div className="drill-label">
+                      {drill.retry
+                        ? 'Retry'
+                        : drill.source === 'reading'
+                          ? 'Saved sentence'
+                          : 'Example sentence'}
+                    </div>
+                    <h2>
+                      Build a sentence with <em>{drill.word}</em>
+                    </h2>
+                  </div>
+                </div>
               ) : (
                 <Prompt drill={drill} answered={answered} />
               )}
@@ -614,7 +654,9 @@ export function Practice({
                             ? 'Got it on the retry'
                             : challenge
                               ? 'You recalled it!'
-                              : 'Correct'
+                              : builder
+                                ? 'Correct sentence!'
+                                : 'Correct'
                           : drill.retry
                             ? 'Keep practicing'
                             : 'You’ll see this one again'}

@@ -158,3 +158,70 @@ test('Wordbook keeps search, filters and word actions when moving between cards 
   await click(page, 'Practice glean');
   await expect(page.locator('.headword')).toHaveText('glean');
 });
+
+test('Flashcards and Sentence builder launch directly and allow ungraded corrections', async ({
+  page,
+}) => {
+  await openStudio(page);
+  await click(page, 'Add all five');
+  await page.setViewportSize({ width: 375, height: 790 });
+  const games = page.getByRole('region', { name: 'Practice games' });
+  await games.getByRole('button', { name: /Flashcards/ }).click();
+  const deck = page.getByRole('dialog', { name: 'Flashcards' });
+  await expect(deck.getByText('Tap to flip')).toBeVisible();
+  await accessibility(page);
+  await deck.getByText('Tap to flip').click();
+  await expect(deck).toContainText('Clear and easy');
+  await accessibility(page);
+  await click(page, 'Flip back');
+  await expect(deck).not.toContainText('Clear and easy');
+  await click(page, 'Close');
+  await games.getByRole('button', { name: /Sentence builder/ }).click();
+  const bank = page.getByRole('group', { name: 'Word bank' });
+  await bank.getByRole('button').first().click();
+  await bank.getByRole('button').nth(1).click();
+  await click(page, 'Undo');
+  await expect(page.getByRole('group', { name: 'Your sentence' }).getByRole('button')).toHaveCount(
+    1,
+  );
+  await expect(bank.getByRole('button').nth(1)).toBeEnabled();
+  await fits(page);
+  await accessibility(page);
+  await click(page, 'Exit practice');
+  await expect(page.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
+    'value',
+    '0',
+  );
+});
+test('the activity chart separates review volume, exercise results and lifetime accuracy', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-03-01T11:00:00+05:45'));
+  await openStudio(page);
+  await click(page, 'Add all five');
+  await page.getByLabel('Daily guess').fill('lucid');
+  await click(page, 'Check answer');
+  await click(page, 'Exit practice');
+  await page.clock.setFixedTime(new Date('2026-03-08T11:00:00+05:45'));
+  await page.reload();
+  await click(page, 'Flashcards');
+  await click(page, 'Reveal meaning');
+  await page.getByRole('button', { name: /^Again/i }).click();
+  await click(page, 'Close');
+  await navigate(page, 'Progress');
+  const activity = page.getByRole('region', { name: 'Review activity' });
+  await expect(activity.getByRole('heading')).toHaveText('1 review');
+  await expect(page.locator('.lifetime')).toContainText('50%');
+  await expect(page.locator('.day-words')).toHaveCount(0);
+  await click(page, '14 days');
+  await expect(activity.getByRole('heading')).toHaveText('2 reviews');
+  const bars = page.getByRole('group', { name: 'Reviews by date' }).getByRole('button');
+  await expect(bars).toHaveCount(14);
+  await bars.nth(6).click();
+  await expect(page.locator('.day-words')).toContainText('lucid');
+  await page.setViewportSize({ width: 320, height: 740 });
+  await fits(page);
+  await accessibility(page);
+  await page.locator('.day-words button').first().click();
+  await expect(page.getByRole('dialog')).toContainText('lucid');
+});

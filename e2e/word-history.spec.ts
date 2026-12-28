@@ -78,7 +78,6 @@ test('a retry becomes first-try recall on a later day and opening the history ne
   await click(page, 'History');
   await expect(page.getByRole('dialog')).toContainText('No recent misses left');
   await click(page, 'Close');
-  await page.locator('summary').filter({ hasText: 'Word skills' }).click();
   await expect(page.locator('.progress-words')).toHaveCount(1);
   await page.getByRole('button', { name: /Matched the meaning/ }).click();
   await expect(page.locator('.progress-words')).toHaveCount(1);

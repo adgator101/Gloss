@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { useWordProgress } from './useWordProgress.ts';
-import { WeekMarks } from './Trail.tsx';
+import { Activity } from './Activity.tsx';
 import { RevisitList } from './Revisit.tsx';
 import { RecentPractice } from './WordHistory.tsx';
 import {
@@ -12,15 +12,12 @@ import {
   Layers3,
   Play,
   ChartNoAxesColumn,
-  BookOpenCheck,
   Trophy,
   History,
-  Pencil,
   Plus,
   Sparkles,
 } from 'lucide-react';
 import {
-  canBuildSentence,
   computeWordStats,
   learningProgress,
   practiceKey,
@@ -34,7 +31,7 @@ import {
   type RevisitRow,
 } from '@gloss/core';
 import { goalReviewWords, samples } from './library.ts';
-import { CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
+import { CardsArt, Fire, KeysArt, Medal, TargetArt } from './Artwork.tsx';
 
 type Start = (mode: PracticeSession['mode'], pool?: SavedWord[], challenge?: boolean) => void;
 type Progress = ReturnType<typeof learningProgress>;
@@ -62,7 +59,7 @@ function Goals({ stats, progress, editGoal, words, busy, start }: DashboardProps
           <span>
             {todayReviewed} / {stats.dailyGoal}
             <button aria-label="Edit daily goal" title="Edit daily goal" onClick={editGoal}>
-              <Pencil size={15} />
+              Edit
             </button>
           </span>
         </div>
@@ -100,61 +97,6 @@ function Goals({ stats, progress, editGoal, words, busy, start }: DashboardProps
         </p>
       </section>
     </div>
-  );
-}
-
-function ModeCards({
-  words,
-  busy,
-  start,
-  review,
-  addSentence,
-}: Pick<DashboardProps, 'words' | 'busy' | 'start'> & {
-  review: () => void;
-  addSentence: () => void;
-}) {
-  const eligible = !words.length || words.some(canBuildSentence);
-  const modes = [
-    { label: 'Flashcards', sub: 'Flip and review', Art: CardsArt, action: review },
-    {
-      label: 'Typing recall',
-      sub: 'Spell from memory',
-      Art: KeysArt,
-      action: () => start('typing'),
-    },
-    {
-      label: 'Sentence builder',
-      sub: eligible ? 'Arrange the words' : 'Add a sentence',
-      Art: PuzzleArt,
-      action: eligible ? () => start('builder') : addSentence,
-    },
-  ];
-  return (
-    <section className="modes">
-      <h2>Practice modes</h2>
-      <div className="mode-grid">
-        {modes.map(({ label, sub, Art, action }) => (
-          <button
-            key={label}
-            className="mode-card"
-            onClick={action}
-            disabled={busy}
-            aria-description={
-              words.length ? undefined : 'Adds five starter words and starts practice.'
-            }
-          >
-            <Art />
-            <div>
-              <strong>{label}</strong>
-              <p>{sub}</p>
-            </div>
-            <span>
-              <ArrowRight size={17} />
-            </span>
-          </button>
-        ))}
-      </div>
-    </section>
   );
 }
 
@@ -291,8 +233,6 @@ export function MorePractice(
   props: DashboardProps & {
     saveStarter: () => void;
     unavailable: boolean;
-    review: () => void;
-    addSentence: () => void;
     edit: (item: SavedWord) => void;
     addSamples: () => void;
     add: (item: SavedWord) => void;
@@ -325,7 +265,14 @@ export function MorePractice(
         >
           <Play /> Start daily session
         </button>
-        <ModeCards {...props} />
+        <button
+          className="btn"
+          disabled={props.busy || props.unavailable}
+          onClick={() => props.start('typing')}
+        >
+          <KeysArt />
+          Typing recall
+        </button>
         {!props.words.length && <StarterWords {...props} />}
         <DailyWord {...props} />
       </div>
@@ -375,30 +322,6 @@ function ReviewPlan({
           : 'Come back on another day to see what you remember without hints.'}
       </p>
     </section>
-  );
-}
-
-function WeeklyReviews({ progress, stats }: Pick<DashboardProps, 'progress' | 'stats'>) {
-  const { streak } = progress;
-  const sum = progress.week.reduce((count, day) => count + day.reviews, 0);
-  return (
-    <div className="week-strip progress-week">
-      <div className="streak-copy">
-        <Fire />
-        <div>
-          <h2>{stats.longestStreakDays ? streak + '-day streak' : 'Start a streak'}</h2>
-          <p>
-            <span>
-              {sum} {sum === 1 ? 'review' : 'reviews'} since Monday
-            </span>
-            {stats.longestStreakDays > 0 && (
-              <span title="Your longest streak">Best {stats.longestStreakDays}</span>
-            )}
-          </p>
-        </div>
-      </div>
-      <WeekMarks progress={progress} />
-    </div>
   );
 }
 
@@ -483,12 +406,12 @@ export function ProgressPage(
     group: words.filter((w) => skills.get(practiceKey(w.word))?.[key] === 'first'),
   }));
   const expanded =
-    selection === undefined
-      ? (groups.findLast((g) => g.group.length)?.key ?? 'meaning')
-      : selection;
+    selection === undefined ? groups.findLast((g) => g.group.length)?.key : selection;
   const totals = [
+    ['Total XP', progress.xp],
+    ['Lookups', stats.totalLookups],
     ['Words saved', overview.total],
-    ['Mastered', overview.mastered],
+    ['Correct', stats.correctReviews],
     ['Reviews', stats.totalReviews],
     [
       'Accuracy',
@@ -556,33 +479,58 @@ export function ProgressPage(
   return (
     <div className="progress-layout">
       <section className="progress-snapshot" aria-label="Weekly progress">
-        <WeeklyReviews stats={stats} progress={progress} />
-        <Goals {...props} />
+        <div className="progress-ribbon">
+          <div className="streak-copy">
+            <Fire />
+            <div>
+              <h2>
+                {stats.longestStreakDays ? progress.streak + '-day streak' : 'Start a streak'}
+              </h2>
+              <p>
+                {stats.longestStreakDays > 0 && (
+                  <span title="Longest streak">Best {stats.longestStreakDays}</span>
+                )}
+                <span>
+                  {progress.week.some((d) => d.today && d.active)
+                    ? 'Today counts!'
+                    : 'Look up or review a word today.'}
+                </span>
+              </p>
+            </div>
+          </div>
+          <Goals {...props} />
+        </div>
+        <div className="report-grid">
+          <Activity {...props} history={activity.history} />
+          <section className="lifetime">
+            <h2>All time</h2>
+            <dl className="totals">
+              {totals.map(([label, amount]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{amount.toLocaleString()}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="retained">
+              <a href="#wordbook">
+                <strong>
+                  {overview.mastered} of {overview.total}
+                </strong>{' '}
+                mastered <ArrowRight />
+              </a>
+              <progress
+                aria-label="Words mastered"
+                value={overview.mastered}
+                max={overview.total || 1}
+              />
+            </div>
+          </section>
+        </div>
       </section>
-      {revisitList}
-      <div className="progress-main">
-        {activity.history.size > 0 && (
-          <details className="report">
-            <summary>
-              <History />
-              Recent practice
-              <ChevronDown />
-            </summary>
-            <RecentPractice
-              words={words}
-              history={activity.history}
-              now={props.now}
-              onHistory={props.onHistory}
-              busy={busy}
-            />
-          </details>
-        )}
-        <details className="report skill-summary">
-          <summary>
-            <BookOpenCheck />
-            Word skills
-            <ChevronDown />
-          </summary>
+      <div className="next-actions">
+        <section className="skill-summary">
+          <h2>Word skills</h2>
           {log &&
             (!words.length || !skills.size ? (
               <p>
@@ -596,7 +544,7 @@ export function ProgressPage(
                 {log.length === 1
                   ? 'From your first session.'
                   : 'From your last ' + log.length + ' sessions.'}{' '}
-                First-try results by skill. Select a word to practice it.
+                First-try results.
               </p>
             ))}
           {log &&
@@ -635,26 +583,39 @@ export function ProgressPage(
                 </div>
               );
             })}
-          <ReviewPlan
-            words={words}
-            now={props.now}
-            remembered={groups.find((group) => group.key === 'later')!.group.length}
-          />
-        </details>
+        </section>
+        {revisitList}
+      </div>
+      <div className="progress-main">
+        {activity.history.size > 0 && (
+          <details className="report">
+            <summary>
+              <History />
+              Recent practice
+              <ChevronDown />
+            </summary>
+            <RecentPractice
+              words={words}
+              history={activity.history}
+              now={props.now}
+              onHistory={props.onHistory}
+              busy={busy}
+            />
+          </details>
+        )}
+        <ReviewPlan
+          words={words}
+          now={props.now}
+          remembered={groups.find((group) => group.key === 'later')!.group.length}
+        />
+
         <details className="report">
           <summary>
             <ChartNoAxesColumn />
-            All-time stats
+            Wordbook breakdown
             <ChevronDown />
           </summary>
-          <dl className="totals">
-            {totals.map(([label, amount]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{amount.toLocaleString()}</dd>
-              </div>
-            ))}
-          </dl>
+
           <WordMix overview={overview} />
         </details>
         <details className="report">
