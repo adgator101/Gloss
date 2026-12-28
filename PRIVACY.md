@@ -70,13 +70,13 @@ Firefox builds (`browser_specific_settings.gecko.data_collection_permissions`) d
 
 ## Development builds
 
-The following describes unreleased builds in this repository. The beta policy above applies to the released extension.
+The following describes unreleased builds. The beta policy above applies to the released extension.
 
-- The extension and bundled Studio share a local wordbook. Standalone Studio keeps a separate copy in IndexedDB. Both keep readable words and aggregate stats, including up to 14 active dates and daily review counts. XP is calculated from correct reviews. The last 100 detailed practice sessions are encrypted locally. Saved session records contain target words and outcomes. They omit typed answers and tile choices.
-- Studio uses those records to show how you’ve practiced each word. **Write your own** is a self-check. A draft stays in the current view unless you review it and choose **Save and practice**. That action saves it as readable wordbook context, which can be exported or synced with the word. The pronunciation button in focused practice uses voices the browser identifies as local.
-- Turning off **Save context sentence** prevents new bookmarks and lookups from saving page links, titles and surrounding sentences. The selected word or phrase still goes to dictionary services. Existing records remain until you remove them.
-- Extension sign-in stores Google account state and access tokens in browser session storage. A restart ends this session. A local encryption key can remain until you lock sync or sign out. Encrypted backups and encrypted Drive sync can include practice history. Legacy readable sync omits detailed practice history. Standalone Drive sync uses an optional server for sign-in and encrypted transfers. See [Drive sync in development builds](SECURITY.md#drive-sync-in-development-builds).
-- The separate [Phase 4 API](apps/api/README.md) includes optional model and speech services. The current clients do not send practice answers or microphone data to those endpoints. Enabling those features will require a disclosure of the providers, inputs, retention settings and controls before release.
+- The hosted service receives a verified Google account identifier and email, session digests, access metadata, requests and an encrypted account library. The library includes vocabulary, notes, sources, lookup and practice history, settings, schedules, XP and streaks. The server sees versions, timestamps, ciphertext sizes and wrapped key metadata. Dictionary searches can still reach external dictionary services.
+- Turn off **Save context sentence** to omit surrounding text, source title and URL from new captures. New source links omit queries and fragments. Review imported materials separately. Practice drafts stay in the current view until explicitly saved.
+- The web session uses an HttpOnly cookie. Extension access uses a single-use linking code and session storage. The extension stores an unlock key in IndexedDB so a sleeping worker can resume. Sign out on each device. Keep your passphrase and recovery key secure.
+- Earlier profile data remains in its original storage until you clear it. An explicit import sends the selected information in the encrypted account library. The development launcher uses PostgreSQL on the workstation and a separate local identity.
+- Optional AI and speech API features have separate provider boundaries. Review [the security checklist](SECURITY.md) before enabling live services.
 
 ## Changes
 

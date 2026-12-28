@@ -12,6 +12,10 @@ This file is the **single source of truth** for designers, developers, and AI as
 
 ---
 
+## Current development build
+
+The [account flow](README.md#where-words-and-progress-live) supersedes local-first and Drive designs in the beta and historical phase notes. Studio and the extension use one PostgreSQL-backed encrypted library. The local launcher and release prerequisites are documented in [the API setup](apps/api/README.md). Phase 3 remains skipped.
+
 ## 1. The Problem & Product Vision
 
 ### The Core Problem
@@ -277,16 +281,16 @@ Skipped in favor of cloud-backed phoneme-level assessment in Phase 4 (`apps/api/
 **Development status (unreleased)**
 
 - **`apps/api` (`@gloss/api`)** added as a standalone Node/TypeScript service (zero client secret exposure):
-  - **PostgreSQL 15+ schema with FORCE RLS** ([apps/api/sql/001_init.sql](apps/api/sql/001_init.sql)): `users`, `sessions`, `vaults`, `vault_records` (optimistic `version` locking, E2EE ciphertext rows), `dictionary_cache`, `usage_quotas`, and `rate_limits`.
-  - **PostgreSQL runtime.** `DATABASE_URL` connects through `pg`. Startup checks row security on all five user-owned tables. Transactions scope login to a verified Google subject, session resolution to a token hash, and account data to the resolved tenant. Memory storage is available for local development only.
+  - **PostgreSQL 15+ schema with FORCE RLS** ([apps/api/sql/001_init.sql](apps/api/sql/001_init.sql)): `users`, `sessions`, `account_libraries`, `vaults`, `vault_records` (optimistic `version` locking, E2EE ciphertext rows), `dictionary_cache`, `usage_quotas`, and `rate_limits`.
+  - **PostgreSQL runtime.** `DATABASE_URL` connects through `pg`. Startup checks row security on all six user-owned tables. Transactions scope login to a verified Google subject, session resolution to a token hash, and account data to the resolved tenant. Memory storage is restricted to unit tests.
   - **OAuth 2.0 PKCE + revocable DB sessions** (`/v1/auth/*`, SHA-256 hashed tokens, `__Host-` `HttpOnly` cookies or Bearer token for extension clients).
   - **E2EE vault header & delta sync API** (`/v1/vault`, `/v1/records`, `/v1/records/:recordId` returning `409 Conflict` on stale versions).
   - **Cached dictionary & lexical proxy** (`/v1/dictionary/:word`, `/v1/dictionary/:word/lexical` adding Datamuse `rel_syn`/`rel_ant`/`rel_rhy`/`ml=` and Wikimedia `User-Agent`).
   - **AI sentence coach and phraseology enrichment** (`/v1/ai/evaluate-sentence`, `/v1/ai/enrich`) with private inputs excluded from the shared cache. **Azure AI Speech assessment** (`/v1/speech/assess`) accepts up to 30 seconds of canonical PCM16 mono 16 kHz WAV, verifies duration and charges daily quotas based on sample counts.
 - Production requires explicit HTTPS API and web origins. Login and cookie writes check the request origin. Direct peers share IP limits behind a reverse proxy.
 - [Local and CI checks](README.md#browser-and-database-tests) cover the API, a disposable PostgreSQL cluster with a restricted runtime account, standalone Studio, and the Chromium and Firefox extension builds. Provider responses are simulated.
-- **Intended account flow.** A learner signs in through the extension, saves a word with its sentence and opens the hosted Studio with the same Gloss account. Both clients authenticate with the API. Each device unlocks the same encrypted vault, keeps a local offline copy and reconciles versioned changes through PostgreSQL. Practice on the website must reach the extension, including review dates, XP and streaks. Verify with two independent profiles, an offline edit, a stale update and an account switch before release.
-- Remaining release work includes deploying the service, connecting clients to `/v1/*`, adding informed opt-in and updated privacy disclosures, verifying provider retention settings and running live Google, model and speech checks. Standalone Studio still uses `/api/drive`. Extension lookups continue to go directly to dictionary services.
+- **Current account flow.** Sign in to hosted Studio, create or unlock the account, and link the extension with a single-use code. Each device reads and writes encrypted versions through `/v1/library`. Existing local records require a confirmed import. Offline saves fail visibly.
+- Remaining release work includes deploying the service, adding informed opt-in and updated privacy disclosures, verifying provider retention settings and running live Google, model and speech checks. Standalone Studio still uses `/api/drive`. Extension lookups continue to go directly to dictionary services.
 
 **What we are planning to do:**
 - Deploy a thin, hardened serverless backend (e.g., Vercel Functions / Next.js API routes or Supabase Edge Functions):
