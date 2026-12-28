@@ -57,6 +57,8 @@ For local Chromium, run `npm run build:local` and load `apps/extension/dist` unp
 
 ### Today, Wordbook and Progress
 
+**Daily recall** is a short typing game on Today. Choose **Play now** to recall up to three saved words. If the wordbook is empty, **Save 3 starter words and play** adds a small set with your permission. Tap a letter to replace it, ask for the first letter, or press Enter to check. Pip reacts to each attempt. A missed word returns once for a retry. Each distinct word correctly typed today earns one star, including recalls in regular lessons. XP follows the usual scoring rules. Return to Today to resume or see tomorrow’s challenge.
+
 **Today** shows how many words are ready and lists your recent captures with their sentences. **Start practice** opens the oldest due review first, followed by new words. You can also choose a particular word. Scheduled words stay off the list so you can try to recall them without a hint.
 
 In an empty wordbook, **Add word** asks for a word and definition. You can include the sentence you read it in, or expand **Part of speech, tags and notes** for more details. For examples, choose **More practice → Save and practice lucid** or **Add all five**. Opening Studio alone leaves your wordbook untouched.
@@ -141,6 +143,6 @@ npm run test:postgres    # Private PostgreSQL security suite
 npm run test:account     # Rebuild and test the real account path through PostgreSQL
 ```
 
-Test builds overwrite dist directories. Never distribute them. The older Studio and extension regression suites explicitly enable the beta storage path with `GLOSS_OFFLINE_TEST=1`. The separate account test uses PostgreSQL and two browser profiles with external Google and dictionary fixtures. Run a fresh production build before packaging. Chromium exercises page selection, popup controls, messaging, accessibility, account storage and shared progress. Firefox uses WebDriver BiDi and a temporary copy of the add-on to verify practice history, legacy Drive migration, automatic uploads and locking. The PostgreSQL suite creates a temporary socket-only cluster and runs the API under a restricted database role. It ignores `DATABASE_URL`. See the [release checklist](SECURITY.md#before-release) for live checks.
+The Studio regression build uses its own dist-regression directory. The extension and account tests overwrite dist directories. Never distribute them. The older Studio and extension regression suites explicitly enable the beta storage path with `GLOSS_OFFLINE_TEST=1`. The separate account test uses PostgreSQL and two browser profiles with external Google and dictionary fixtures. Run a fresh production build before packaging. Chromium exercises page selection, popup controls, messaging, accessibility, account storage and shared progress. Firefox uses WebDriver BiDi and a temporary copy of the add-on to verify practice history, legacy Drive migration, automatic uploads and locking. The PostgreSQL suite creates a temporary socket-only cluster and runs the API under a restricted database role. It ignores `DATABASE_URL`. See the [release checklist](SECURITY.md#before-release) for live checks.
 
 See [CONTEXT.md](CONTEXT.md) for the complete product roadmap, API flow map, and security/encryption architecture.
