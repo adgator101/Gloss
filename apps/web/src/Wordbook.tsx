@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, ChevronDown, History, Search, Tag } from 'lucide-react';
+import { ArrowRight, ChevronDown, History, Search, Tag, LayoutGrid, Rows3 } from 'lucide-react';
 import {
   getWordSRS,
   isDueForReview,
@@ -31,6 +31,7 @@ export function Wordbook({
   overview: ReturnType<typeof computeWordStats>;
   edit: (item: SavedWord) => void;
 }) {
+  const [cards, setCards] = useState(true);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('All words');
   const [tag, setTag] = useState('');
@@ -90,25 +91,47 @@ export function Wordbook({
           </label>
         )}
       </div>
-      <div className="tabs">
-        {Object.entries({
-          'All words': overview.total,
-          'Due now': overview.due,
-          ...(activity.sessions ? { 'Need recall': words.filter(needsRecall).length } : {}),
-          Mastered: overview.mastered,
-        }).map(([label, count]) => (
-          <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>
-            {label} <span>{count}</span>
+      <div className="browse-options">
+        <div className="tabs">
+          {Object.entries({
+            'All words': overview.total,
+            'Due now': overview.due,
+            ...(activity.sessions ? { 'Need recall': words.filter(needsRecall).length } : {}),
+            Mastered: overview.mastered,
+          }).map(([label, count]) => (
+            <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>
+              {label} <span>{count}</span>
+            </button>
+          ))}
+        </div>
+        <div className="view-choice" role="group" aria-label="Wordbook view">
+          <button
+            aria-label="Card view"
+            title="Card view"
+            aria-pressed={cards}
+            onClick={() => setCards(true)}
+          >
+            <LayoutGrid />
           </button>
-        ))}
+          <button
+            aria-label="List view"
+            title="List view"
+            aria-pressed={!cards}
+            onClick={() => setCards(false)}
+          >
+            <Rows3 />
+          </button>
+        </div>
       </div>
       {activity.error && <p role="alert">{activity.error}</p>}
       {visible.length ? (
-        <ul className="word-list">
+        <ul className={cards ? 'word-list cards' : 'word-list'}>
           {visible.map((item) => {
             const status = getWordSRS(item, now).status;
+            const due = isDueForReview(item, now);
+            const tags = item.tags?.filter((t) => t !== 'Starter' && t !== activeTag);
             return (
-              <li className="word-row" key={practiceKey(item.word)}>
+              <li data-due={due} className="word-row" key={practiceKey(item.word)}>
                 <button
                   className="entry"
                   title="Edit word"
@@ -120,12 +143,17 @@ export function Wordbook({
                   </span>
                   <span>
                     <span className="meaning">{item.definition}</span>
-                    {!!item.tags?.length && <span className="tags">{item.tags.join(' · ')}</span>}
+                    {!!tags?.length && <span className="tags">{tags.join(' · ')}</span>}
                     <SkillResults skills={activity.skills.get(practiceKey(item.word))} />
                   </span>
-                  <span className={'status ' + status}>{status}</span>
+                  {!cards && <span className={'status ' + status}>{status}</span>}
                 </button>
                 <div className="word-actions">
+                  {cards && (
+                    <span className="card-state">
+                      {due && status !== 'new' ? 'Due now' : status}
+                    </span>
+                  )}
                   <button
                     aria-label={'History for ' + item.word}
                     title="View word history"
@@ -141,7 +169,7 @@ export function Wordbook({
                     disabled={busy || !activity.sessions}
                     onClick={() => onPick(item)}
                   >
-                    <ArrowRight />
+                    {cards && 'Practice'} <ArrowRight />
                   </button>
                 </div>
               </li>

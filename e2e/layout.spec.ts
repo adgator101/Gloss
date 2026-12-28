@@ -135,3 +135,26 @@ test('Today shows a capture in context and waits for the learner to start', asyn
   await expect(page.locator('.word-focus')).toHaveCount(0);
   await expect(page.getByRole('banner')).toContainText('0 XP');
 });
+
+test('Wordbook keeps search, filters and word actions when moving between cards and list', async ({
+  page,
+}) => {
+  await openStudio(page);
+  await click(page, 'Add all five');
+  await navigate(page, 'Wordbook');
+  await expect(page.locator('.cards .entry')).toHaveCount(5);
+  await page.getByLabel('Search words').fill('glean');
+  await expect(page.locator('.entry')).toHaveCount(1);
+  await click(page, 'List view');
+  await expect(page.getByRole('button', { name: 'List view' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('.entry')).toContainText('glean');
+  await page.setViewportSize({ width: 320, height: 690 });
+  await fits(page);
+  await click(page, 'Card view');
+  await fits(page);
+  await click(page, 'Practice glean');
+  await expect(page.locator('.headword')).toHaveText('glean');
+});
