@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import { loadConfig } from '../apps/api/src/config.ts';
 import { createApiHandler } from '../apps/api/src/server.ts';
+import { startMaintenance } from '../apps/api/src/maintenance.ts';
 import { PostgresApiStore } from '../apps/api/src/store.ts';
 
 if (process.env.NODE_ENV === 'production' || process.getuid?.() === 0)
@@ -138,9 +139,11 @@ const api = createServer(async (req, res) => {
 let started = false;
 let web;
 let closing = false;
+let stopMaintenance;
 async function close() {
   if (closing) return;
   closing = true;
+  stopMaintenance?.();
   await web?.close();
   api.close();
   await db.end();
@@ -169,13 +172,14 @@ try {
       await owner.query('CREATE ROLE gloss_runtime LOGIN NOSUPERUSER NOINHERIT NOBYPASSRLS');
     }
     await owner.query(
-      'GRANT USAGE ON SCHEMA public TO gloss_runtime; GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO gloss_runtime; GRANT DELETE ON library_entries TO gloss_runtime;',
+      readFileSync(new URL('../apps/api/sql/002_runtime.sql', import.meta.url), 'utf8'),
     );
   } finally {
     await owner.end();
   }
   db.on('error', () => console.error('Local PostgreSQL connection lost.'));
   await store.checkRowSecurity();
+  stopMaintenance = startMaintenance(db);
   await new Promise((resolve, reject) => {
     api.once('error', reject);
     api.listen(8787, '127.0.0.1', resolve);

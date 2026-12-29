@@ -76,10 +76,11 @@ export async function startFixture(
     }
 
     if (url.startsWith('https://api.dictionaryapi.dev/')) {
+      if (url.endsWith('/nomatch')) return Response.json([], { status: 404 });
       if (url.endsWith('/wiktword')) return new Response('Not found', { status: 404 });
       return Response.json([
         {
-          word: 'lucid',
+          word: url.endsWith('/short%20phrase') ? 'short phrase' : 'lucid',
           phonetics: [{ text: '/ˈluː.sɪd/', audio: 'https://cdn.example.com/lucid-us.mp3' }],
           meanings: [
             {
@@ -92,6 +93,7 @@ export async function startFixture(
     }
 
     if (url.startsWith('https://en.wiktionary.org/')) {
+      if (url.endsWith('/nomatch')) return new Response('', { status: 404 });
       const headers = new Headers(init?.headers);
       assert.match(headers.get('User-Agent') ?? '', /^GlossAPI\//);
       return Response.json({
@@ -605,6 +607,26 @@ export function testApi(name: string, createStore: () => ApiStore) {
       assert.deepEqual(lexData.lexical.antonyms, ['muddy']);
       assert.deepEqual(lexData.lexical.rhymes, ['druid']);
       assert.deepEqual(lexData.lexical.relatedConcepts, ['transparent']);
+    });
+
+    it('does not store misses, phrases or inexact results in the shared dictionary', async () => {
+      for (const word of ['nomatch', 'short phrase', 'lucidity']) {
+        const response = await fetch(fx.base + '/v1/dictionary/' + encodeURIComponent(word));
+        assert.equal(response.status, 200);
+        const item = (await response.json()) as { source: string; cached: boolean };
+        assert.equal(item.cached, false);
+        assert.equal(item.source, word === 'nomatch' ? 'not-found' : 'free-dictionary');
+        assert.equal(await fx.store.getDictionaryCache(word), null);
+      }
+      for (const key of [
+        '%ZZ',
+        '12345',
+        'a'.repeat(61),
+        'one%20two%20three%20four%20five%20six%20seven',
+      ]) {
+        const response = await fetch(fx.base + '/v1/dictionary/' + key);
+        assert.equal(response.status, 400);
+      }
     });
 
     it('evaluates sentences and caches phraseology enrichment while enforcing daily AI quota', async () => {

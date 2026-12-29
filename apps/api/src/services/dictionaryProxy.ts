@@ -7,14 +7,14 @@ import {
 } from '@gloss/core/dictionarySources';
 import type { APIErrorResponse, DictionaryResponse } from '@gloss/core/wordType';
 import type { ApiConfig } from '../config.ts';
-import type { ApiStore, LexicalData } from '../store.ts';
+import type { ApiStore, DictionaryCacheRow, LexicalData } from '../store.ts';
 
 const FREE_DICT_URL = 'https://api.dictionaryapi.dev/api/v2/entries/en/';
 const WIKTIONARY_URL = 'https://en.wiktionary.org/api/rest_v1/page/definition/';
 const DATAMUSE_URL = 'https://api.datamuse.com/words';
 
 const HIT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const NOT_FOUND_TTL_MS = 10 * 60 * 1000;
+export const isPublicWord = (key: string) => /^[a-z]{1,45}$/.test(key);
 
 const datamuseListSchema = z.array(z.object({ word: z.string() }));
 
@@ -33,14 +33,39 @@ export async function lookupWordCached(
     throw new Error('Provide a valid word or short phrase (max 60 characters).');
   }
   const wordKey = word.toLowerCase();
-  const cached = await store.getDictionaryCache(wordKey);
+  const cached = isPublicWord(wordKey) ? await store.getDictionaryCache(wordKey) : null;
   if (cached) {
     return { word, source: cached.source, cached: true, data: cached.entryJson };
   }
 
   const candidates = buildLookupCandidates(word);
   let lastError: APIErrorResponse | null = null;
-  let hadConfirmedMiss = false;
+
+  async function found(
+    source: DictionaryCacheRow['source'],
+    data: DictionaryCacheRow['entryJson'],
+  ) {
+    // A provider can return the base form of a query, or suggest another word.
+    if (
+      isPublicWord(wordKey) &&
+      data.length &&
+      data.every(
+        (entry) =>
+          entry.word.toLowerCase() === wordKey &&
+          entry.meanings.some((meaning) => meaning.definitions.length),
+      )
+    ) {
+      await store.putDictionaryCache({
+        wordKey,
+        source,
+        entryJson: data,
+        lexicalJson: null,
+        enrichmentJson: null,
+        expiresAt: Date.now() + HIT_TTL_MS,
+      });
+    }
+    return { word, source, cached: false, data };
+  }
 
   for (const candidate of candidates) {
     try {
@@ -50,17 +75,8 @@ export async function lookupWordCached(
       if (res.status === 404 || res.ok) {
         const normalized = normalizeFreeDictionary(candidate, await res.json());
         if (normalized.status === 'found') {
-          await store.putDictionaryCache({
-            wordKey,
-            source: 'free-dictionary',
-            entryJson: normalized.entries,
-            lexicalJson: null,
-            enrichmentJson: null,
-            expiresAt: Date.now() + HIT_TTL_MS,
-          });
-          return { word, source: 'free-dictionary', cached: false, data: normalized.entries };
+          return found('free-dictionary', normalized.entries);
         }
-        hadConfirmedMiss = true;
         lastError = normalized.error;
       }
     } catch {
@@ -78,24 +94,12 @@ export async function lookupWordCached(
           'User-Agent': config.wiktionaryUserAgent,
         },
       });
-      if (res.status === 404) {
-        hadConfirmedMiss = true;
-        continue;
-      }
+      if (res.status === 404) continue;
       if (res.ok) {
         const entries = normalizeWiktionary(candidate, await res.json());
         if (entries) {
-          await store.putDictionaryCache({
-            wordKey,
-            source: 'wiktionary',
-            entryJson: entries,
-            lexicalJson: null,
-            enrichmentJson: null,
-            expiresAt: Date.now() + HIT_TTL_MS,
-          });
-          return { word, source: 'wiktionary', cached: false, data: entries };
+          return found('wiktionary', entries);
         }
-        hadConfirmedMiss = true;
       }
     } catch {
       // Fall through to Datamuse.
@@ -114,17 +118,8 @@ export async function lookupWordCached(
       if (res.ok) {
         const normalized = normalizeDatamuse(candidate, await res.json());
         if (normalized.entries) {
-          await store.putDictionaryCache({
-            wordKey,
-            source: 'datamuse',
-            entryJson: normalized.entries,
-            lexicalJson: null,
-            enrichmentJson: null,
-            expiresAt: Date.now() + HIT_TTL_MS,
-          });
-          return { word, source: 'datamuse', cached: false, data: normalized.entries };
+          return found('datamuse', normalized.entries);
         }
-        hadConfirmedMiss = true;
         if (!suggestions.length) suggestions = normalized.suggestions;
       }
     } catch {
@@ -161,16 +156,6 @@ export async function lookupWordCached(
     ...(suggestions.length ? { suggestions } : {}),
   };
 
-  if (hadConfirmedMiss) {
-    await store.putDictionaryCache({
-      wordKey,
-      source: 'not-found',
-      entryJson: notFound,
-      lexicalJson: null,
-      enrichmentJson: null,
-      expiresAt: Date.now() + NOT_FOUND_TTL_MS,
-    });
-  }
   return { word, source: 'not-found', cached: false, data: notFound };
 }
 
@@ -205,7 +190,7 @@ export async function lookupLexicalRelations(
     throw new Error('Provide a valid word or short phrase (max 60 characters).');
   }
   const wordKey = word.toLowerCase();
-  const cached = await store.getDictionaryCache(wordKey);
+  const cached = isPublicWord(wordKey) ? await store.getDictionaryCache(wordKey) : null;
   if (cached?.lexicalJson) {
     return { cached: true, lexical: cached.lexicalJson };
   }

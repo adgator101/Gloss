@@ -11,25 +11,24 @@ The Node API serves hosted Studio, bundled Studio and the extension through `/v1
 
 Use `expectedVersion: 0` to create a vault header or record. Omitting the version on a header also requests creation. Updates must include the version returned by the last successful read or write. On HTTP 409, fetch the current version and resolve the conflict before retrying.
 
-For `POST /v1/ai/enrich`, sending a word alone uses a public dictionary definition and allows reuse of that result. Supplying a definition always uses a private, uncached request against the caller's quota. Reapplying the schema discards legacy enrichment cache entries. Gloss requests `store: false` from the model provider. Verify the provider's data retention terms before enabling this service.
+The optional proxy caches only exact, defined single-word results for up to seven days. It bypasses the shared cache for misses, phrases and alternative spellings. Old entries become unreadable to the proxy on upgrade. Each process removes up to 500 expired or unverified dictionary rows and 500 expired rate buckets per pass, skipping locked rows. It runs on startup, then every minute or after one second when a batch fills. Disable logging of dictionary paths and query strings in the proxy and hosting layer. External dictionaries still receive requests.
 
-Production requires exact HTTPS values for `GLOSS_API_ORIGIN` and `GLOSS_WEB_ORIGIN`. The optional `GLOSS_EXTENSION_ORIGINS` list accepts only exact `chrome-extension://` and `moz-extension://` origins. Cookie-authenticated writes and login initiation require an allow-listed `Origin`. Network rate limits use the direct peer address. Forwarding headers are ignored, so a deployment behind a proxy shares the proxy's quota and should also enforce per-client limits at the trusted edge.
+For `POST /v1/ai/enrich`, sending a word alone uses a public dictionary definition and allows reuse of eligible results. Supplying a definition always uses a private, uncached request against the caller's quota. Reapplying the schema discards legacy enrichment cache entries. Gloss requests `store: false` from the model provider. Verify the provider's data retention terms before enabling this service.
+
+Production requires exact HTTPS values for `GLOSS_API_ORIGIN` and `GLOSS_WEB_ORIGIN`. The optional `GLOSS_EXTENSION_ORIGINS` list accepts only exact `chrome-extension://` and `moz-extension://` origins. Cookie-authenticated writes and login initiation require an allow-listed `Origin`. Network rate limits use the direct peer address. PostgreSQL stores HMAC bucket keys derived with a shared server secret. Rotate the session key across replicas together. Rotation resets rate windows. Forwarding headers are ignored, so a deployment behind a proxy shares the proxy's quota and should also enforce per-client limits at the trusted edge.
 
 ## PostgreSQL setup
 
 For an isolated development database and local sign-in, see the [Studio quick start](../../README.md#try-gloss-studio-locally). The steps below configure the deployable service.
 
 1. Provision a dedicated PostgreSQL 15+ database. Back it up and apply [sql/001_init.sql](sql/001_init.sql) as the migration owner using `psql -v ON_ERROR_STOP=1 --single-transaction -f apps/api/sql/001_init.sql`. Reapply when upgrading from the earlier schema. This removes the legacy transient enrichment cache. Test a restore before release.
-2. Provision a separate login through your secret manager. Use the following grants in the dedicated database. Keep this role outside privileged groups.
+2. Provision a dedicated runtime login through your secret manager. Keep this role outside privileged groups. On a fresh database, create the login once.
 
 ```sql
 CREATE ROLE gloss_runtime LOGIN NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;
-REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-GRANT USAGE ON SCHEMA public TO gloss_runtime;
-GRANT SELECT, INSERT, UPDATE ON users, sessions, vaults, vault_records,
-  account_libraries, dictionary_cache, usage_quotas, rate_limits TO gloss_runtime;
-GRANT SELECT, INSERT, DELETE ON library_entries TO gloss_runtime;
 ```
+
+   Apply [sql/002_runtime.sql](sql/002_runtime.sql) as the migration owner on **every install or upgrade** with `psql -v ON_ERROR_STOP=1 --single-transaction -f apps/api/sql/002_runtime.sql`. This grants cleanup access to the two transient tables, removes direct access to partitions and restricts writes through the parent. The development server and integration tests apply both SQL files in order.
 
 3. Set server variables from [.env.example](.env.example). The production `DATABASE_URL` must use PostgreSQL over TCP with `?sslmode=verify-full` as the only query parameter. Provide any private CA via `NODE_EXTRA_CA_CERTS` at process startup. Use the restricted login. Production startup checks ownership, privileges, server version and forced row security on tenant tables and partitions. Access library rows through the parent only. Direct partition access has no permissive policy.
 4. Set both public origins to the same HTTPS Studio origin. Register `/v1/auth/google/callback` there with the Google web client. Configure Google credentials, a private 32-byte random session key and exact extension origins. Keep all secrets server-side. Start the service with `NODE_ENV=production npm run start:api` and expose only the reverse proxy. Forward cookies, Origin and Authorization unchanged. Disable caching and request-body logging. Check `/v1/health` and exercise a real authenticated save and recovery on another device.

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { DictionaryResponse } from '@gloss/core/wordType';
+import type { DictionaryEntry } from '@gloss/core/wordType';
 
 import {
   AccountLimitError,
@@ -73,8 +73,8 @@ export interface PhraseologyEnrichment {
 
 export interface DictionaryCacheRow {
   wordKey: string;
-  source: 'free-dictionary' | 'wiktionary' | 'datamuse' | 'not-found';
-  entryJson: DictionaryResponse;
+  source: 'free-dictionary' | 'wiktionary' | 'datamuse';
+  entryJson: DictionaryEntry[];
   lexicalJson: LexicalData | null;
   enrichmentJson: PhraseologyEnrichment | null;
   expiresAt: number;
@@ -413,7 +413,7 @@ export interface SqlPool {
     text: string,
     values?: unknown[],
   ): Promise<{ rows: Row[]; rowCount: number | null }>;
-  connect(): Promise<SqlClient & { release(): void }>;
+  connect(): Promise<SqlClient & { release(destroy?: boolean): void }>;
 }
 
 /**
@@ -487,6 +487,7 @@ export class PostgresApiStore implements ApiStore {
     fn: (client: SqlClient) => Promise<T>,
   ): Promise<T> {
     const client = await this.pool.connect();
+    let discard = false;
     try {
       await client.query('BEGIN');
       await client.query('SELECT set_config($1, $2, true)', [setting, value]);
@@ -494,10 +495,15 @@ export class PostgresApiStore implements ApiStore {
       await client.query('COMMIT');
       return result;
     } catch (err) {
-      await client.query('ROLLBACK').catch(() => undefined);
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // A connection with unresolved tenant state must never return to the pool.
+        discard = true;
+      }
       throw err;
     } finally {
-      client.release();
+      client.release(discard);
     }
   }
 
@@ -800,12 +806,12 @@ export class PostgresApiStore implements ApiStore {
     const res = await this.pool.query<{
       word_key: string;
       source: DictionaryCacheRow['source'];
-      entry_json: DictionaryResponse;
+      entry_json: DictionaryEntry[];
       lexical_json: LexicalData | null;
       public_enrichment_json: PhraseologyEnrichment | null;
       expires_at: Date;
     }>(
-      'SELECT * FROM dictionary_cache WHERE word_key = $1 AND expires_at > to_timestamp($2 / 1000.0)',
+      'SELECT * FROM dictionary_cache WHERE word_key = $1 AND public_entry AND expires_at > to_timestamp($2 / 1000.0)',
       [wordKey, now],
     );
     const r = res.rows[0];
@@ -822,12 +828,13 @@ export class PostgresApiStore implements ApiStore {
 
   async putDictionaryCache(row: DictionaryCacheRow): Promise<void> {
     await this.pool.query(
-      `INSERT INTO dictionary_cache (word_key, source, entry_json, lexical_json, public_enrichment_json, expires_at, updated_at)
-       VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, to_timestamp($6 / 1000.0), NOW())
+      `INSERT INTO dictionary_cache (word_key, source, entry_json, lexical_json, public_enrichment_json, expires_at, updated_at, public_entry)
+       VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, to_timestamp($6 / 1000.0), NOW(), TRUE)
        ON CONFLICT (word_key) DO UPDATE SET
          source = EXCLUDED.source,
          entry_json = EXCLUDED.entry_json,
-         lexical_json = COALESCE(EXCLUDED.lexical_json, dictionary_cache.lexical_json),
+         lexical_json = EXCLUDED.lexical_json,
+         public_entry = TRUE,
          public_enrichment_json = EXCLUDED.public_enrichment_json,
          expires_at = EXCLUDED.expires_at,
          updated_at = NOW()`,
@@ -844,7 +851,7 @@ export class PostgresApiStore implements ApiStore {
 
   async patchDictionaryLexical(wordKey: string, lexical: LexicalData): Promise<void> {
     await this.pool.query(
-      'UPDATE dictionary_cache SET lexical_json = $2::jsonb, updated_at = NOW() WHERE word_key = $1',
+      'UPDATE dictionary_cache SET lexical_json = $2::jsonb, updated_at = NOW() WHERE word_key = $1 AND public_entry AND expires_at > NOW()',
       [wordKey, JSON.stringify(lexical)],
     );
   }
@@ -854,7 +861,7 @@ export class PostgresApiStore implements ApiStore {
     enrichment: PhraseologyEnrichment,
   ): Promise<void> {
     await this.pool.query(
-      'UPDATE dictionary_cache SET public_enrichment_json = $2::jsonb, updated_at = NOW() WHERE word_key = $1',
+      'UPDATE dictionary_cache SET public_enrichment_json = $2::jsonb, updated_at = NOW() WHERE word_key = $1 AND public_entry AND expires_at > NOW()',
       [wordKey, JSON.stringify(enrichment)],
     );
   }

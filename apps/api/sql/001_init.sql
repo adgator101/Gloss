@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS vault_records (
 CREATE INDEX IF NOT EXISTS vault_records_delta_idx
   ON vault_records (user_id, updated_at_ms DESC);
 
--- Global public dictionary + phraseology cache (contains zero user data).
+-- Only verified, exact public entries can be reused. Legacy rows are queued for cleanup.
 CREATE TABLE IF NOT EXISTS dictionary_cache (
   word_key TEXT PRIMARY KEY CHECK (char_length(word_key) BETWEEN 1 AND 120),
   source TEXT NOT NULL CHECK (source IN ('free-dictionary', 'wiktionary', 'datamuse', 'not-found')),
@@ -70,6 +70,9 @@ CREATE TABLE IF NOT EXISTS dictionary_cache (
 -- Discard the legacy transient cache. Entries could contain personal definitions.
 ALTER TABLE dictionary_cache ADD COLUMN IF NOT EXISTS public_enrichment_json JSONB;
 ALTER TABLE dictionary_cache DROP COLUMN IF EXISTS enrichment_json;
+ALTER TABLE dictionary_cache ADD COLUMN IF NOT EXISTS public_entry BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE INDEX IF NOT EXISTS dictionary_cache_unverified_idx ON dictionary_cache (word_key) WHERE NOT public_entry;
 
 CREATE INDEX IF NOT EXISTS dictionary_cache_expiry_idx ON dictionary_cache (expires_at);
 
