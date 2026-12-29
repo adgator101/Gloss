@@ -32,6 +32,7 @@ export function listenForApproval() {
       if (!button || button.disabled || !['/account', '/link'].includes(location.pathname)) return;
       const owner = button.dataset.owner;
       if (!owner) return;
+      window.postMessage({ type: 'gloss-link-result', status: 'approving' }, location.origin);
       const status = await approve(owner).catch(() => 'failed');
       window.postMessage({ type: 'gloss-link-result', status }, location.origin);
     },

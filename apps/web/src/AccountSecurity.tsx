@@ -13,13 +13,22 @@ const approvalErrors = {
   limited: 'Too many attempts. Wait a minute and try again.',
   failed: 'Couldn’t finish connecting. Check your connection and try again.',
 };
-type ApprovalStatus = 'idle' | 'waiting' | 'linked' | 'connected' | keyof typeof approvalErrors;
+type ApprovalStatus =
+  | 'idle'
+  | 'waiting'
+  | 'approving'
+  | 'linked'
+  | 'connected'
+  | keyof typeof approvalErrors;
 
 export function ConnectButton({ owner, onConnected }: { owner: string; onConnected?: () => void }) {
   const [status, setStatus] = useState<ApprovalStatus>('idle');
   useEffect(() => {
-    if (status !== 'waiting') return;
-    const timer = setTimeout(() => setStatus('missing'), 24000);
+    if (status !== 'waiting' && status !== 'approving') return;
+    const timer =
+      status === 'waiting'
+        ? setTimeout(() => setStatus('missing'), 3000)
+        : setTimeout(() => setStatus('failed'), 35000);
     function receive(e: MessageEvent) {
       if (
         e.origin !== location.origin ||
@@ -28,6 +37,7 @@ export function ConnectButton({ owner, onConnected }: { owner: string; onConnect
       )
         return;
       const result = e.data.status;
+      if (result === 'approving') return setStatus('approving');
       if (result === 'connected') onConnected?.();
       setStatus(
         result === 'connected' ||
@@ -58,12 +68,14 @@ export function ConnectButton({ owner, onConnected }: { owner: string; onConnect
         type="button"
         data-owner={owner}
         className="btn primary"
-        disabled={status === 'waiting'}
+        disabled={status === 'waiting' || status === 'approving'}
         onClick={() => setStatus('waiting')}
       >
-        {status === 'waiting' ? 'Connecting…' : 'Connect extension'}
+        {status === 'waiting' || status === 'approving' ? 'Connecting…' : 'Connect extension'}
       </button>
-      {status !== 'idle' && status !== 'waiting' && <p role="alert">{approvalErrors[status]}</p>}
+      {status !== 'idle' && status !== 'waiting' && status !== 'approving' && (
+        <p role="alert">{approvalErrors[status]}</p>
+      )}
     </>
   );
 }
