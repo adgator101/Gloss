@@ -1,11 +1,30 @@
 import { readAccount, saveAccount } from '../../../../packages/account/src/account.ts';
-import { decryptPractice, encryptPractice } from '../../../../packages/account/src/journal.ts';
-import type { SyncPayload } from '@gloss/core';
+import {
+  decryptPractice,
+  encryptPractice,
+  type PracticeSession,
+  type SyncPayload,
+} from '@gloss/core';
+
+type Changes = Record<string, unknown>;
 
 export interface Area {
+  readonly journal?: {
+    sessions: PracticeSession[];
+    commit(changes: Changes, sessions: PracticeSession[]): Promise<void>;
+  };
   readonly linkId?: string;
   get(keys: string | string[]): Promise<Record<string, unknown>>;
   set(values: Record<string, unknown>): Promise<void>;
+}
+
+export function readPractice(db: Area, stored: Changes) {
+  return db.journal?.sessions ?? decryptPractice(stored.glossPracticeVault as string | undefined);
+}
+
+export async function saveWithPractice(db: Area, changes: Changes, sessions: PracticeSession[]) {
+  if (db.journal) return db.journal.commit(changes, sessions);
+  await db.set({ ...changes, glossPracticeVault: await encryptPractice(sessions) });
 }
 
 // One API snapshot per operation. All reads in a mutation must refer to that
@@ -20,31 +39,28 @@ export async function accountArea(expectedLink?: string): Promise<Area> {
     glossHistoryEntries: data.history ?? [],
     searchHistory: data.history?.map((item) => item.word) ?? [],
   };
+  async function commit(changes: Changes, practice = data.practice) {
+    const next: SyncPayload = {
+      ...data,
+      practice,
+      meta: { ...data.meta, lastModifiedAt: Date.now() },
+    };
+    if ('savedWords' in changes) next.savedWords = changes.savedWords as SyncPayload['savedWords'];
+    if ('glossLearningStats' in changes)
+      next.stats = changes.glossLearningStats as SyncPayload['stats'];
+    if ('settings' in changes) next.settings = changes.settings as SyncPayload['settings'];
+    if ('glossHistoryEntries' in changes)
+      next.history = changes.glossHistoryEntries as SyncPayload['history'];
+    if ('glossHistoryClearedAt' in changes)
+      next.meta.historyClearedAt = changes.glossHistoryClearedAt as number;
+    await saveAccount({ ...snapshot, data: next });
+  }
   return {
     linkId: snapshot.linkId,
-    async get(keys) {
-      if (keys.includes('glossPracticeVault') && data.practice?.length) {
-        record.glossPracticeVault = await encryptPractice(data.practice);
-      }
+    journal: { sessions: data.practice ?? [], commit },
+    async get() {
       return record;
     },
-    async set(changes) {
-      const next: SyncPayload = {
-        ...data,
-        meta: { ...data.meta, lastModifiedAt: Date.now() },
-      };
-      if ('savedWords' in changes)
-        next.savedWords = changes.savedWords as SyncPayload['savedWords'];
-      if ('glossLearningStats' in changes)
-        next.stats = changes.glossLearningStats as SyncPayload['stats'];
-      if ('settings' in changes) next.settings = changes.settings as SyncPayload['settings'];
-      if ('glossHistoryEntries' in changes)
-        next.history = changes.glossHistoryEntries as SyncPayload['history'];
-      if ('glossHistoryClearedAt' in changes)
-        next.meta.historyClearedAt = changes.glossHistoryClearedAt as number;
-      if ('glossPracticeVault' in changes)
-        next.practice = await decryptPractice(changes.glossPracticeVault as string);
-      await saveAccount({ ...snapshot, data: next });
-    },
+    set: (changes) => commit(changes),
   };
 }

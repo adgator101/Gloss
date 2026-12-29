@@ -1,12 +1,14 @@
+import { UserError } from '@gloss/core/errors';
 import {
   accounts,
   readAccount,
   saveAccount,
   type Snapshot,
 } from '../../../packages/account/src/account.ts';
-import { decryptPractice, encryptPractice } from '../../../packages/account/src/journal.ts';
 import {
   DEFAULT_LEARNING_STATS,
+  decryptPractice,
+  encryptPractice,
   firstWords,
   mergePractice,
   mergeHistory,
@@ -96,13 +98,13 @@ async function extensionLibrary(next?: Library): Promise<Library> {
   return withLibraryLock(async () => {
     const latest = await read();
     if (latest.extensionSnapshot !== next.extensionSnapshot) {
-      throw new Error(
+      throw new UserError(
         'The extension wordbook changed. Close this window and reopen the word to edit the latest version.',
       );
     }
     validate(next);
     if (next.savedWords.filter((item) => !item.deletedAt).length > 500)
-      throw new Error('This change would exceed the extension’s 500-word limit.');
+      throw new UserError('This change would exceed the extension’s 500-word limit.');
     await storage.set({
       savedWords: next.savedWords,
       glossLearningStats: next.stats,
@@ -121,7 +123,7 @@ function openDatabase(): Promise<IDBDatabase> {
     request.onupgradeneeded = () => request.result.createObjectStore(storeName);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () =>
-      reject(new Error('Browser storage is unavailable. Allow site data and reload.'));
+      reject(new UserError('Browser storage is unavailable. Allow site data and reload.'));
   });
 }
 
@@ -133,24 +135,32 @@ function validate(library: Library) {
     !Array.isArray(library.savedWords) ||
     library.savedWords.some((word) => !savedWordSchema.safeParse(word).success)
   ) {
-    throw new Error('Could not read the wordbook. Existing data is unchanged.');
+    throw new UserError('Could not read the wordbook. Existing data is unchanged.');
   }
   return library;
 }
 
 // Read and compare the revision in the same transaction as the write. Never replace
 // an unreadable wordbook or silently overwrite edits made in another tab.
-export async function accessLibrary(next?: Library): Promise<Library> {
-  if (!accounts) return legacyLibrary(next);
+export async function accessLibrary(
+  next?: Library,
+  sessions?: PracticeSession[],
+): Promise<Library> {
+  if (!accounts) {
+    if (next?.account) throw new UserError('Account data cannot be saved locally.');
+    return legacyLibrary(
+      next && sessions ? { ...next, practiceVault: await encryptPractice(sessions) } : next,
+    );
+  }
   if (next) {
     validate(next);
     if (!next.account || next.account.version !== next.revision)
-      throw new Error('Reload the latest wordbook.');
+      throw new UserError('Reload the latest wordbook.');
     const data = {
       ...next.account.data,
       savedWords: next.savedWords,
       stats: next.stats,
-      practice: await decryptPractice(next.practiceVault),
+      practice: sessions ?? next.account.data.practice,
       meta: { ...next.account.data.meta, lastModifiedAt: Date.now() },
     };
     const account = await saveAccount({ ...next.account, data });
@@ -159,19 +169,24 @@ export async function accessLibrary(next?: Library): Promise<Library> {
   return accountLibrary(await readAccount());
 }
 
-export async function accountLibrary(account: Snapshot): Promise<Library> {
-  const { savedWords, stats, practice } = account.data;
+export async function practiceHistory(library: Library) {
+  return library.account
+    ? (library.account.data.practice ?? [])
+    : decryptPractice(library.practiceVault);
+}
+
+export function accountLibrary(account: Snapshot): Library {
+  const { savedWords, stats } = account.data;
   return validate({
     account,
     revision: account.version,
     savedWords,
     stats: stats ?? DEFAULT_LEARNING_STATS,
-    practiceVault: practice?.length ? await encryptPractice(practice) : undefined,
   });
 }
 
 export async function legacyLibrary(next?: Library): Promise<Library> {
-  if (accounts && next) throw new Error('Local saves are disabled for account libraries.');
+  if (accounts && next) throw new UserError('Local saves are disabled for account libraries.');
   if (embedded) return extensionLibrary(next);
   const db = await openDatabase();
   try {
@@ -188,7 +203,7 @@ export async function legacyLibrary(next?: Library): Promise<Library> {
               : validate(read.result);
           if (!next) return;
           if (next.revision !== result.revision)
-            throw new Error(
+            throw new UserError(
               'Your wordbook changed in another tab. Reload to see it before saving.',
             );
           result = validate({ ...next, revision: result.revision + 1 });
@@ -199,7 +214,7 @@ export async function legacyLibrary(next?: Library): Promise<Library> {
         }
       };
       tx.oncomplete = () => resolve(result);
-      tx.onabort = () => reject(new Error('Storage failed. No changes were saved.'));
+      tx.onabort = () => reject(new UserError('Storage failed. No changes were saved.'));
     });
   } finally {
     db.close();
@@ -219,10 +234,10 @@ async function readLatest(target?: SavedWord) {
       latest.contextSentence !== target.contextSentence ||
       latest.example !== target.example
     ) {
-      throw new Error('This word changed. Reload to practice the latest version.');
+      throw new UserError('This word changed. Reload to practice the latest version.');
     }
   }
-  return { current, log: await decryptPractice(current.practiceVault) };
+  return { current, log: await practiceHistory(current) };
 }
 
 async function write(
@@ -231,15 +246,14 @@ async function write(
   { savedWords, stats }: Pick<Library, 'savedWords' | 'stats'>,
 ) {
   const sessions = mergePractice(log, [session]);
-  const practiceVault = await encryptPractice(sessions);
-  const library = await accessLibrary({ ...current, savedWords, stats, practiceVault });
-  return { library, sessions, practiceVault };
+  const library = await accessLibrary({ ...current, savedWords, stats }, sessions);
+  return { library, sessions };
 }
 
 function checkSession(log: PracticeSession[], session: PracticeSession) {
   const prior = log.find((s) => s.id === session.id);
   if ((prior?.attempts.length ?? 0) !== session.attempts.length)
-    throw new Error('This session changed in another tab. Start a new session.');
+    throw new UserError('This session changed in another tab. Start a new session.');
 }
 
 export async function recordPractice(
@@ -265,17 +279,30 @@ export async function recordPractice(
 }
 
 export async function recordCard(
-  session: PracticeSession | undefined,
+  session: PracticeSession,
   target: SavedWord,
   rating: SRSRating,
   ms: number,
 ) {
   const latest = await readLatest(target);
   const { current, log } = latest;
-  if (session) checkSession(log, session);
+  // A lost reply can leave the exact rating already committed on the server.
+  const prior = log.find((s) => s.id === session.id);
+  const attempt = prior?.attempts[session.attempts.length];
+  if (
+    prior &&
+    prior.attempts.length === session.attempts.length + 1 &&
+    attempt?.kind === 'card' &&
+    attempt.word === target.word &&
+    attempt.rating === rating
+  ) {
+    const xp = [{ reason: 'card' as const, xp: attempt.xp ?? 0, label: 'Card reviewed' }];
+    return { library: current, sessions: log, session: prior, xp };
+  }
+  checkSession(log, session);
   const result = rateCard(session, target, current.savedWords, current.stats, rating, Date.now(), {
     ms,
-    log: log.filter((s) => s.id !== session?.id),
+    log: log.filter((s) => s.id !== session.id),
   });
   const saved = await write(latest, result.session, result);
   return { ...saved, session: result.session, xp: result.xp };

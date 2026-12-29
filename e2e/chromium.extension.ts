@@ -279,7 +279,13 @@ test(
         await press('Save word');
         await press('Remove', false);
         await press('Close');
-        await studio.getByRole('button', { name: 'Practice ' + word }).click();
+        // Daily recall can hide the selected word on Today.
+        await studio.getByRole('link', { name: 'Wordbook', exact: true }).click();
+        await studio
+          .getByRole('group', { name: 'Your words' })
+          .getByRole('button', { name: new RegExp('^' + word + '(,| |$)') })
+          .click();
+        await studio.getByRole('button', { name: 'Practice word', exact: true }).click();
         await expect(studio.getByRole('heading', { name: word, exact: true })).toBeVisible();
       }
       await saveSelection('crescent');

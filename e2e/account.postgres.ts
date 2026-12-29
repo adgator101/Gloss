@@ -240,7 +240,7 @@ export async function browserAccount(store: ApiStore) {
     await expect(other.getByRole('region', { name: 'Daily recall' })).toContainText(
       'Come back tomorrow',
     );
-    await expect(other.getByText('crescent', { exact: true }).first()).toBeVisible();
+    await expect(other.getByRole('button', { name: 'Practice crescent' })).toBeVisible();
     await other.route('**/v1/library', (route) =>
       route.request().method() === 'PUT' ? route.abort() : route.continue(),
     );
@@ -290,7 +290,39 @@ export async function browserAccount(store: ApiStore) {
     const games = bundled.getByRole('region', { name: 'Practice games' });
     await games.getByRole('button', { name: /^Flashcards/ }).click();
     await click(bundled, 'Reveal meaning');
+    // First fail before writing, then drop the reply after the database commits.
+    await bundled.evaluate(() => {
+      const send = window.fetch.bind(window);
+      let writes = 0;
+      window.fetch = async (input, init) => {
+        if (init?.method !== 'PUT' || !String(input).endsWith('/v1/library'))
+          return send(input, init);
+        if (++writes === 1)
+          return Response.json(
+            { error: 'sensitive provider details' },
+            {
+              status: 503,
+              headers: { 'X-Gloss-Request-Id': '1234567890abcdef1234' },
+            },
+          );
+        const reply = await send(input, init);
+        window.fetch = send;
+        if (reply.ok) throw new TypeError('lost reply');
+        return reply;
+      };
+    });
     await bundled.getByRole('button', { name: /^Good/i }).click();
+    const problem = bundled.getByRole('alert');
+    await expect(problem).toContainText('Couldn’t confirm “Good”');
+    await expect(problem).toContainText('Reference 1234567890abcdef1234');
+    await expect(bundled.getByRole('button', { name: 'Retry save' })).toBeFocused();
+    await expect(problem).not.toContainText(/sensitive|npm|repository/);
+    expect((await library())?.version).toBe(practiced!.version);
+    await bundled.keyboard.press('1');
+    await click(bundled, 'Retry save');
+    await expect(problem).toContainText('Cannot reach Gloss');
+    expect((await library())?.version).toBe(practiced!.version + 1);
+    await click(bundled, 'Retry save');
     await expect(bundled.getByRole('dialog')).toContainText('Session complete');
     await click(bundled, 'Done');
     await games.getByRole('button', { name: /^Sentence builder/ }).click();

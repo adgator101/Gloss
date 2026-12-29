@@ -1,3 +1,4 @@
+import { UserError } from '@gloss/core/errors';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { RotateCw } from 'lucide-react';
 import {
@@ -21,6 +22,8 @@ import { play } from './sound.ts';
 
 const ratings = ['again', 'hard', 'good', 'easy'] as const;
 const THROW = 110;
+const ratingLabel = (rating: SRSRating) => rating[0].toUpperCase() + rating.slice(1);
+type FailedRating = { rating: SRSRating; ms: number; problem: UserError };
 
 export function Cards({
   queue,
@@ -50,39 +53,43 @@ export function Cards({
   const [show, setShow] = useState(false);
   const [flipped, setFlipped] = useState(false);
   const [offset, setOffset] = useState(0);
-  const [session, setSession] = useState<PracticeSession>();
+  const [session, setSession] = useState<PracticeSession>(() => ({
+    id: crypto.randomUUID(),
+    mode: 'cards',
+    startedAt: Date.now(),
+    attempts: [],
+  }));
   const [gains, setGains] = useState<XpLine[]>([]);
   const [last, setLast] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [failed, setFailed] = useState<FailedRating>();
+  const recovery = useRef<HTMLButtonElement>(null);
   const item = cards[index];
-  const xp = session?.attempts.reduce((sum, a) => sum + attemptXp(a), 0) ?? 0;
+  const xp = session.attempts.reduce((sum, a) => sum + attemptXp(a), 0);
 
   useLayoutEffect(() => {
-    (show ? back.current : reveal.current)?.focus({ preventScroll: true });
-  }, [show, index]);
+    if (failed) recovery.current?.focus();
+    else (show ? back.current : reveal.current)?.focus({ preventScroll: true });
+  }, [show, index, failed]);
   useEffect(() => {
     shownAt.current = performance.now();
   }, [index]);
 
   function flip(next: boolean) {
-    if (busy) return;
+    if (busy || failed) return;
     play('flip');
     setFlipped(true);
     setShow(next);
   }
-  async function rate(rating: SRSRating) {
+  async function rate(rating: SRSRating, ms = performance.now() - shownAt.current) {
     if (!item || saving.current) return;
     saving.current = true;
     setBusy(true);
-    setError('');
+    press.current = undefined;
+    setOffset(0);
     try {
-      const result = await recordCard(
-        session,
-        words.find((w) => w.word === item.word) ?? item,
-        rating,
-        performance.now() - shownAt.current,
-      );
+      const result = await recordCard(session, item, rating, ms);
+      setFailed(undefined);
       onUpdate(result.library, result.sessions);
       const next = result.library.savedWords.find((w) => w.word === item.word)?.srs;
       play(rating === 'again' ? 'wrong' : 'right');
@@ -98,16 +105,23 @@ export function Cards({
       setShow(false);
       setIndex(index + 1);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this rating. Try again.');
+      setFailed({
+        rating,
+        ms,
+        problem:
+          cause instanceof UserError
+            ? cause
+            : new UserError('Gloss couldn’t confirm the save. Try again.', 'unavailable'),
+      });
     } finally {
-      setOffset(0);
       saving.current = false;
       setBusy(false);
     }
   }
 
   function shortcut(event: KeyboardEvent<HTMLDialogElement>) {
-    if (event.altKey || event.metaKey || event.ctrlKey || event.repeat || busy || !item) return;
+    if (event.altKey || event.metaKey || event.ctrlKey || event.repeat || busy || failed || !item)
+      return;
     const inHeader = (event.target as HTMLElement).closest('header');
     if (event.key === ' ' && !inHeader && (!show || event.target === back.current)) {
       event.preventDefault();
@@ -127,7 +141,7 @@ export function Cards({
       title="Flashcards"
       theme="cards"
       marks={cards.map((_, i) => {
-        const attempt = session?.attempts[i];
+        const attempt = session.attempts[i];
         return attempt ? (attempt.correct ? 'right' : 'missed') : i === index ? 'now' : 'next';
       })}
       count={Math.min(index + 1, cards.length) + ' of ' + cards.length}
@@ -158,7 +172,8 @@ export function Cards({
                     : undefined
                 }
                 onPointerDown={(e) => {
-                  if (busy || e.button || (e.target as HTMLElement).closest('button')) return;
+                  if (busy || failed || e.button || (e.target as HTMLElement).closest('button'))
+                    return;
                   press.current = e.clientX;
                   e.currentTarget.setPointerCapture(e.pointerId);
                 }}
@@ -178,7 +193,11 @@ export function Cards({
               >
                 <div className="card-tools">
                   <Speak text={item.word} label="Hear pronunciation" />
-                  <button className="flip-back" disabled={busy} onClick={() => flip(false)}>
+                  <button
+                    className="flip-back"
+                    disabled={busy || !!failed}
+                    onClick={() => flip(false)}
+                  >
                     <RotateCw /> Flip back
                   </button>
                 </div>
@@ -205,9 +224,27 @@ export function Cards({
               </button>
             )}
           </div>
-          {error && <p role="alert">{error}</p>}
           <div className="deck-controls">
-            {show ? (
+            {busy ? (
+              <p role="status">Saving rating…</p>
+            ) : failed ? (
+              <div className="save-problem" role="alert">
+                <div>
+                  <strong>Couldn’t confirm “{ratingLabel(failed.rating)}”</strong>
+                  <p>{failed.problem.message}</p>
+                  {failed.problem.reference && <small>Reference {failed.problem.reference}</small>}
+                </div>
+                <button
+                  ref={recovery}
+                  className="btn"
+                  onClick={() =>
+                    failed.problem.retryable ? void rate(failed.rating, failed.ms) : onClose()
+                  }
+                >
+                  {failed.problem.retryable ? 'Retry save' : 'Close deck'}
+                </button>
+              </div>
+            ) : show ? (
               <>
                 <p>How well did you remember it?</p>
                 <div className="ratings">
@@ -219,7 +256,7 @@ export function Cards({
                       onClick={() => void rate(rating)}
                       aria-keyshortcuts={String(i + 1)}
                     >
-                      {rating[0].toUpperCase() + rating.slice(1)}
+                      {ratingLabel(rating)}
                       <small>
                         {item.srs && item.srs.dueAt > now && rating !== 'again'
                           ? 'on time'
@@ -229,7 +266,8 @@ export function Cards({
                   ))}
                 </div>
                 <small>
-                  Drag the card right if you knew it, left if not. Every rating earns 5 XP.
+                  Drag the card right if you knew it, left if not. Every rating counts toward your
+                  goal.
                 </small>
               </>
             ) : (
@@ -248,33 +286,31 @@ export function Cards({
           </div>
         </div>
       ) : (
-        session && (
-          <RoundSummary
-            title="Session complete"
-            session={session}
-            before={cards}
-            words={words}
-            gains={gains}
-            progress={progress}
-            start={startProgress}
-            note={
-              <div className="deck-stats">
-                {ratings.map((rating) => (
-                  <span key={rating} data-rating={rating}>
-                    <b>{session.attempts.filter((a) => a.rating === rating).length}</b> {rating}
-                  </span>
-                ))}
-              </div>
-            }
-          >
-            <button className="btn" onClick={again}>
-              Another deck
-            </button>
-            <button className="btn primary" onClick={onClose}>
-              Done
-            </button>
-          </RoundSummary>
-        )
+        <RoundSummary
+          title="Session complete"
+          session={session}
+          before={cards}
+          words={words}
+          gains={gains}
+          progress={progress}
+          start={startProgress}
+          note={
+            <div className="deck-stats">
+              {ratings.map((rating) => (
+                <span key={rating} data-rating={rating}>
+                  <b>{session.attempts.filter((a) => a.rating === rating).length}</b> {rating}
+                </span>
+              ))}
+            </div>
+          }
+        >
+          <button className="btn" onClick={again}>
+            Another deck
+          </button>
+          <button className="btn primary" onClick={onClose}>
+            Done
+          </button>
+        </RoundSummary>
       )}
     </GameFrame>
   );

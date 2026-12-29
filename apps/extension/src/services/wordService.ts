@@ -1,7 +1,6 @@
+import { UserError } from '@gloss/core/errors';
 import { accounts } from '../../../../packages/account/src/account.ts';
-import { encryptPractice, decryptPractice } from '../../../../packages/account/src/journal.ts';
-import { accountArea, type Area } from './accountStorage.ts';
-import { deleteWordRecord } from '@gloss/core';
+import { accountArea, readPractice, saveWithPractice, type Area } from './accountStorage.ts';
 import {
   baseForm,
   buildLookupCandidates,
@@ -22,6 +21,7 @@ import {
 } from '@gloss/core/dictionarySources';
 import {
   changeDailyGoal,
+  deleteWordRecord,
   isWorthRecalling,
   type SavedReview,
   withLegacyGoal,
@@ -102,8 +102,6 @@ interface StoredDictCache {
   misses: number;
 }
 
-/* ─── Per-key serialized storage mutation queue ─── */
-
 const storageLocks = new Map<string, Promise<unknown>>();
 
 function withStorageLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
@@ -132,8 +130,6 @@ function canUseStorage(): boolean {
     return false;
   }
 }
-
-/* ─── Abort/Timeout helpers ─── */
 
 function createTimedSignal(
   timeoutMs: number,
@@ -172,8 +168,6 @@ function createTimedSignal(
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError';
 }
-
-/* ─── Dictionary LRU + TTL Cache ─── */
 
 let volatileCache: StoredDictCache = { entries: {}, hits: 0, misses: 0 };
 async function readDictCache(): Promise<StoredDictCache> {
@@ -317,8 +311,6 @@ export async function clearDictionaryCache(): Promise<void> {
   });
 }
 
-/* ─── Multi-source dictionary fetchers ─── */
-
 async function fetchFreeDictionaryCandidate(
   word: string,
   externalSignal?: AbortSignal,
@@ -428,10 +420,10 @@ const lookupWord = async (
 ): Promise<FetchWordDetailedResult> => {
   const word = sanitizeWord(rawWord);
   if (!word) {
-    throw new Error('Please select or type a valid word.');
+    throw new UserError('Please select or type a valid word.');
   }
   if (word.length > MAX_WORD_LENGTH) {
-    throw new Error('Selection is too long. Please select a single word or short phrase.');
+    throw new UserError('Selection is too long. Please select a single word or short phrase.');
   }
 
   const cacheKey = word.toLowerCase();
@@ -534,9 +526,7 @@ const lookupWord = async (
   // If every single source suffered transient network/5xx/timeout errors, do NOT cache!
   if (!hadConfirmedNotFound && lastTransientError) {
     if (lastTransientError instanceof TypeError) {
-      throw new Error('Network error. Please check your internet connection.', {
-        cause: lastTransientError,
-      });
+      throw new UserError('Network error. Please check your internet connection.', 'offline');
     }
     throw lastTransientError;
   }
@@ -585,8 +575,6 @@ const fetchWordExplanation = async (
 };
 
 export const fetchWord = fetchWordExplanation;
-
-/* ─── Richer History ─── */
 
 function normalizeHistoryEntry(item: unknown): LookupHistoryEntry | null {
   if (typeof item === 'string') {
@@ -693,7 +681,7 @@ async function recordLookup(
   { bookmark, linkId }: { bookmark?: DictionaryEntry; linkId?: string } = {},
 ) {
   const cleaned = sanitizeWord(rawWord);
-  if (!cleaned || !canUseStorage()) throw new Error('Could not record this lookup.');
+  if (!cleaned || !canUseStorage()) throw new UserError('Could not record this lookup.');
   const write = async (db: Area) => {
     const lowerKey = cleaned.toLowerCase();
     const existingEntries = await getLookupHistoryEntries(db);
@@ -788,8 +776,6 @@ const clearSearchHistory = async (): Promise<void> => {
     });
   });
 };
-
-/* ─── Settings ─── */
 
 export function normalizeSettings(raw: Partial<ExtensionSettings> | undefined): ExtensionSettings {
   const doubleClickMode: DoubleClickMode =
@@ -896,8 +882,6 @@ const saveSettings = async (patch: Partial<ExtensionSettings>): Promise<Extensio
     return next;
   });
 };
-
-/* ─── Saved Words & Tombstones ─── */
 
 function capSavedWordList(raw: SavedWord[]): SavedWord[] {
   if (accounts) return raw;
@@ -1020,7 +1004,7 @@ const removeSavedWord = async (
       const now = Date.now();
       const target = raw.find((item) => item.word.trim().toLowerCase() === key && !item.deletedAt);
       if (!target || target.savedAt !== savedAt)
-        throw new Error('This word changed. Look it up again.');
+        throw new UserError('This word changed. Look it up again.');
       const nextRaw = raw.map((item) => (item === target ? deleteWordRecord(item, now) : item));
       const capped = capSavedWordList(nextRaw);
       await db.set({ [SAVED_WORDS_KEY]: capped });
@@ -1060,36 +1044,32 @@ export async function upsertSavedWords(
   stats?: LearningStats,
   practice?: PracticeSession[],
 ): Promise<SavedWord[]> {
-  if (!canUseStorage()) throw new Error('Wordbook storage is unavailable.');
+  if (!canUseStorage()) throw new UserError('Wordbook storage is unavailable.');
   return mutate(
     SAVED_WORDS_KEY,
     async (db) => {
       // Read errors must abort the import, never treat them as an empty wordbook.
       const stored = await db.get([SAVED_WORDS_KEY, LEARNING_STATS_KEY, 'glossPracticeVault']);
       const raw = stored[SAVED_WORDS_KEY] ?? [];
-      if (!Array.isArray(raw)) throw new Error('Could not read your existing wordbook.');
+      if (!Array.isArray(raw)) throw new UserError('Could not read your existing wordbook.');
       const { merged } = mergeImport(raw, words);
       if (!accounts && merged.filter((item) => !item.deletedAt).length > MAX_SAVED_WORDS) {
-        throw new Error(`Import would exceed the ${MAX_SAVED_WORDS}-word limit. No changes made.`);
+        throw new UserError(
+          `Import would exceed the ${MAX_SAVED_WORDS}-word limit. No changes made.`,
+        );
       }
       const capped = capSavedWordList(merged);
       const current = stored[LEARNING_STATS_KEY] as LearningStats | undefined;
-      await db.set({
+      const changes = {
         [SAVED_WORDS_KEY]: capped,
-        ...(practice?.length
-          ? {
-              glossPracticeVault: await encryptPractice(
-                mergePractice(
-                  await decryptPractice(stored.glossPracticeVault as string | undefined),
-                  practice,
-                ),
-              ),
-            }
-          : {}),
         ...(stats
           ? { [LEARNING_STATS_KEY]: mergeStats(current ?? DEFAULT_LEARNING_STATS, stats) }
           : {}),
-      });
+      };
+      if (practice?.length) {
+        const sessions = mergePractice(await readPractice(db, stored), practice);
+        await saveWithPractice(db, changes, sessions);
+      } else await db.set(changes);
       return capped.filter((item) => !item.deletedAt);
     },
     { withStats: true },
@@ -1106,8 +1086,6 @@ const clearSavedWords = async (): Promise<void> => {
     await db.set({ [SAVED_WORDS_KEY]: capped });
   });
 };
-
-/* ─── Learning Stats & SRS Reviews ─── */
 
 function readStats(result: Record<string, unknown>) {
   const raw = result[LEARNING_STATS_KEY] as Partial<LearningStats> | undefined;
@@ -1157,11 +1135,11 @@ export const recordWordReview = async (
   return mutate(
     SAVED_WORDS_KEY,
     async (db) => {
-      if (!canUseStorage()) throw new Error('Could not save this review.');
+      if (!canUseStorage()) throw new UserError('Could not save this review.');
       const stored = await db.get([SAVED_WORDS_KEY, LEARNING_STATS_KEY, SETTINGS_KEY]);
       const current = readStats(stored);
       const raw = stored[SAVED_WORDS_KEY] as SavedWord[] | undefined;
-      if (!Array.isArray(raw)) throw new Error('Could not read your existing wordbook.');
+      if (!Array.isArray(raw)) throw new UserError('Could not read your existing wordbook.');
       const key = word.trim().toLowerCase();
       const item = raw.find((entry) => entry.word.trim().toLowerCase() === key && !entry.deletedAt);
       if (!item) {
@@ -1199,9 +1177,9 @@ export const reviewSavedWord = async (
         'glossPracticeVault',
       ]);
       const words = (stored[SAVED_WORDS_KEY] ?? []) as SavedWord[];
-      const log = await decryptPractice(stored.glossPracticeVault as string | undefined);
+      const log = await readPractice(db, stored);
       const target = words.find((w) => w.word === word && w.savedAt === savedAt && !w.deletedAt);
-      if (!target) throw new Error('This word changed. Look it up again.');
+      if (!target) throw new UserError('This word changed. Look it up again.');
       const earlier = log.find((session) => session.id === id);
       if (earlier)
         return {
@@ -1212,18 +1190,19 @@ export const reviewSavedWord = async (
         ms,
         log,
       });
-      await db.set({
-        [SAVED_WORDS_KEY]: capSavedWordList(result.savedWords),
-        [LEARNING_STATS_KEY]: result.stats,
-        glossPracticeVault: await encryptPractice(mergePractice(log, [{ ...result.session, id }])),
-      });
+      await saveWithPractice(
+        db,
+        {
+          [SAVED_WORDS_KEY]: capSavedWordList(result.savedWords),
+          [LEARNING_STATS_KEY]: result.stats,
+        },
+        mergePractice(log, [{ ...result.session, id }]),
+      );
       const next = result.savedWords.find((w) => w.word === word && w.savedAt === savedAt);
       return { days: next?.srs?.interval ?? 0, xp: sumXp(result.xp) };
     },
     { withStats: true, linkId },
   );
-
-/* ─── Formatting & CSV (delegated to exportService) ─── */
 
 export function formatSavedWordsCsv(words: SavedWord[]): string {
   return exportFormatSavedWordsCsv(words);
@@ -1241,8 +1220,6 @@ export function formatEntryForCopy(entry: DictionaryEntry): string {
   }
   return parts.join('\n');
 }
-
-/* ─── In-context audio playback ─── */
 
 let activeAudio: HTMLAudioElement | null = null;
 let finishActiveAudio: ((result: { success: boolean; error?: string }) => void) | null = null;
@@ -1319,10 +1296,10 @@ export function playAudioInContext(url: string): Promise<{ success: boolean; err
 
     audio.onended = () => finish({ success: true });
     audio.onerror = () => finish({ success: false, error: 'Could not play pronunciation audio.' });
-    audio.play().catch((err: unknown) => {
+    audio.play().catch(() => {
       finish({
         success: false,
-        error: err instanceof Error ? err.message : 'Playback failed.',
+        error: 'Playback failed.',
       });
     });
   });
