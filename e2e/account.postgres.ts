@@ -172,7 +172,10 @@ export async function browserAccount(store: ApiStore) {
     await expect(bundled.getByRole('link', { name: 'Connect with Gloss' })).toBeVisible();
     await studio.bringToFront();
     await click(studio, 'Connect extension');
-    await expect(studio.getByText(/Connected! Open Gloss/)).toBeVisible({ timeout: 20000 });
+    const approved = studio.getByText('Extension connected', { exact: true });
+    await expect(approved).toBeVisible({ timeout: 20000 });
+    await expect(studio.getByText('Use a linking code instead')).toHaveCount(0);
+    await expect(studio.getByText(/Connect the Gloss extension installed/)).toHaveCount(0);
     await expect(
       studio.locator('.account-security li').filter({ hasText: 'Browser extension' }),
     ).toHaveCount(1);
@@ -201,6 +204,17 @@ export async function browserAccount(store: ApiStore) {
     await popup.goto(origin + '/index.html');
     await expect(popup.getByRole('region', { name: 'Recent words' })).toContainText('crescent');
     expect(await worker.evaluate(() => chrome.storage.local.get(null))).toEqual({});
+    await studio.bringToFront();
+    // Finish saving under the original approval before deliberately replacing the grant.
+    await click(studio, 'Revoke');
+    await expect(link).toBeVisible();
+    await expect(
+      studio.locator('.account-security li').filter({ hasText: 'Browser extension' }),
+    ).toHaveCount(0);
+    await click(studio, 'Connect extension');
+    await expect(approved).toBeVisible({ timeout: 20000 });
+    await bundled.reload();
+    await unlock(bundled);
     await studio.bringToFront();
     await click(studio, 'Lock this tab');
     await unlock(studio);

@@ -122,6 +122,22 @@
   color: var(--brand);
   flex: none;
 }
+.account-block .extension-approved {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  color: var(--good);
+  background: var(--good-soft);
+}
+.extension-approved strong {
+  display: block;
+  margin-bottom: 3px;
+}
+.extension-approved svg {
+  flex-shrink: 0;
+}
 .account-block label {
   width: 100%;
   font-weight: 700;
@@ -207,6 +223,9 @@
   }
 }
 
+.account-security ul {
+  width: 100%;
+}
 .account-security li {
   display: flex;
   justify-content: space-between;

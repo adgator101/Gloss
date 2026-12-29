@@ -1,5 +1,5 @@
 import { invitation } from './friends/invite.ts';
-import { AccountSecurity, ConnectButton } from './AccountSecurity.tsx';
+import { AccountSecurity, ApprovalProvider, ExtensionApproval } from './AccountSecurity.tsx';
 import { UserError, userMessage } from '@gloss/core/errors';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
@@ -51,7 +51,12 @@ const message = (cause: unknown) => userMessage(cause, 'Unable to reach Gloss.')
 
 export function AccountGate({ children }: { children: ReactNode }) {
   const closing = useWebSession();
-  if (!closing) return <AccountAccess>{children}</AccountAccess>;
+  if (!closing)
+    return (
+      <ApprovalProvider>
+        <AccountAccess>{children}</AccountAccess>
+      </ApprovalProvider>
+    );
   return (
     <main className="account-gate">
       <div className="gate-banner">
@@ -244,8 +249,9 @@ function AccountAccess({ children }: { children: ReactNode }) {
         {profile && <p>{profile.email}</p>}
         {profile && stage === 'unlock' && !embedded && route() === 'link' && (
           <div className="account-block">
-            <p>Approve this browser extension here. Unlock inside the extension to start saving.</p>
-            <ConnectButton owner={profile.id} />
+            <ExtensionApproval owner={profile.id}>
+              Approve this browser extension here. Unlock inside the extension to start saving.
+            </ExtensionApproval>
           </div>
         )}
         <form
@@ -436,12 +442,10 @@ export function AccountControl({
 }
 
 function Pairing({
-  onConnected,
   busy,
   run,
 }: {
   busy: boolean;
-  onConnected: () => void;
   run: (operation: () => Promise<void>) => Promise<void>;
 }) {
   const profile = useContext(User);
@@ -529,18 +533,16 @@ function Pairing({
           </div>
         </>
       ) : (
-        <>
-          <p>
-            Connect the Gloss extension installed in this browser to {profile?.email}. Unlock it
+        profile && (
+          <ExtensionApproval
+            owner={profile.id}
+            busy={busy}
+            onCode={firefox ? undefined : () => void run(generate)}
+          >
+            Connect the Gloss extension installed in this browser to {profile.email}. Unlock it
             separately to keep your words private.
-          </p>
-          {profile && <ConnectButton owner={profile.id} onConnected={onConnected} />}
-          {!firefox && (
-            <button className="link-btn" disabled={busy} onClick={() => void run(generate)}>
-              Use a linking code instead
-            </button>
-          )}
-        </>
+          </ExtensionApproval>
+        )
       )}
     </section>
   );
@@ -568,7 +570,6 @@ export function AccountPage({
   editGoal: () => void;
 }) {
   const profile = useContext(User);
-  const [connected, setConnected] = useState(0);
   const [editing, setEditing] = useState(false);
   const [status, setStatus] = useState('');
   const [legacy, setLegacy] = useState<Library>();
@@ -718,8 +719,8 @@ export function AccountPage({
         </section>
       </aside>
       <div className="account-stack">
-        <Pairing busy={pending} run={run} onConnected={() => setConnected((n) => n + 1)} />
-        {!embedded && profile && <AccountSecurity owner={profile.id} connected={connected} />}
+        <Pairing busy={pending} run={run} />
+        {!embedded && profile && <AccountSecurity owner={profile.id} />}
         <section className="card account-block">
           <h2>
             <ShieldCheck /> Wordbook &amp; backups
