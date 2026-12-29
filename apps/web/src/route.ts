@@ -2,7 +2,7 @@ import { embedded } from './library.ts';
 
 // The website uses real addresses. The copy inside the extension is one file
 // with no server to answer /wordbook, so there the page name goes after a #.
-const known = ['wordbook', 'progress', 'practice', 'focus', 'link', 'account'] as const;
+const known = ['wordbook', 'progress', 'practice', 'focus', 'friends', 'link', 'account'] as const;
 export type Route = 'today' | (typeof known)[number];
 const changed = 'gloss-navigate';
 
