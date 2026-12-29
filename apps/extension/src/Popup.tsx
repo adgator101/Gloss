@@ -128,8 +128,8 @@ export function Popup() {
     const id = request.current;
     setSaveError('');
     try {
-      const list = saved
-        ? await wordService.removeSavedWord(entry.word)
+      const list = bookmark
+        ? await wordService.removeSavedWord(entry.word, bookmark.savedAt)
         : (
             await wordService.toggleSavedWord(entry, {
               keep: true,
@@ -174,8 +174,8 @@ export function Popup() {
 
   const progress = learningProgress(stats, now);
   const entry = Array.isArray(lookup?.data) ? lookup.data[0] : undefined;
-  const saved =
-    !!entry && words.some((w) => w.word.toLowerCase() === entry.word.trim().toLowerCase());
+  const bookmark =
+    entry && words.find((w) => w.word.toLowerCase() === entry.word.trim().toLowerCase());
   const { due, fresh, shown } = useMemo(() => {
     const isNew = (w: SavedWord) => getWordSRS(w, now).status === 'new';
     const waiting = words.filter((w) => !isNew(w) && isDueForReview(w, now));
@@ -279,7 +279,7 @@ export function Popup() {
                     saving={saving}
                     lookupUnconfirmed={lookup.lookupUnconfirmed}
                     saveError={saveError}
-                    isSaved={saved}
+                    isSaved={!!bookmark}
                     canGoBack={trail.length > 0}
                     onGoBack={() => {
                       const last = trail.at(-1)!;

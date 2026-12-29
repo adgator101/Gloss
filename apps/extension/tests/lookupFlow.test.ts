@@ -159,7 +159,7 @@ it('respects the context preference on bookmarks, right-click saves, history and
     contextSentence: 'A crescent moon rose.',
   };
   // A stale tab or context menu may still supply metadata.
-  await wordService.recordLookup(entry.word, meta, entry);
+  await wordService.recordLookup(entry.word, meta, { bookmark: entry });
   assert.equal((await wordService.getLearningStats()).totalLookups, 1);
   assert.equal((await wordService.getSavedWords()).length, 1);
   for (const item of [
@@ -187,6 +187,10 @@ it('respects the context preference on bookmarks, right-click saves, history and
   assert.equal(revived.list[0].sourceTitle, undefined);
   assert.equal(revived.list[0].contextSentence, undefined);
   assert.equal(revived.list[0].sourceUrl, undefined);
+  const savedAt = revived.list[0].savedAt;
+  await assert.rejects(wordService.removeSavedWord(entry.word, savedAt - 1), /changed/);
+  assert.equal((await wordService.getSavedWords())[0].savedAt, savedAt);
+  assert.deepEqual(await wordService.removeSavedWord(entry.word, savedAt), []);
   settingsUnavailable = false;
   await wordService.recordLookup('private', {
     sourceUrl: 'https://name:fixture@example.org/',

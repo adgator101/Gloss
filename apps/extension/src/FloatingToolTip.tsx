@@ -87,7 +87,12 @@ interface LookupOptions {
   caption?: Caption;
 }
 
-interface SaveRequest {
+interface Bookmark {
+  linkId?: string;
+  savedAt?: number;
+}
+
+interface SaveRequest extends Bookmark {
   action: 'account_toggle';
   entry: DictionaryEntry;
   remove: boolean;
@@ -207,6 +212,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
   const [accountSaved, setAccountSaved] = useState<string>();
   const [lookupUnconfirmed, setLookupUnconfirmed] = useState(false);
   const statusRequest = useRef(0);
+  const bookmark = useRef<Bookmark>({});
   const [savedWords, setSavedWords] = useState<SavedWord[]>([]);
   const [selectionPill, setSelectionPill] = useState<SelectionPillState | null>(null);
   const [hoveredWordRect, setHoveredWordRect] = useState<HoveredWordRect | null>(null);
@@ -335,6 +341,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
 
   const resetSave = useCallback(() => {
     statusRequest.current++;
+    bookmark.current = {};
     pendingSave.current = undefined;
     setAccessNeeded(undefined);
     setAccountSaved(undefined);
@@ -509,8 +516,10 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
 
           setWordData(response.data);
           setLookupUnconfirmed(!!response.lookupUnconfirmed);
-          if (accounts && response.saved !== undefined && Array.isArray(response.data))
+          if (accounts && response.saved !== undefined && Array.isArray(response.data)) {
+            bookmark.current = { linkId: response.linkId, savedAt: response.savedAt };
             setAccountSaved(response.saved ? response.data[0].word : '');
+          }
           setReview(response.review && { ...response.review, id: crypto.randomUUID() });
           setErrorMessage(null);
           currentSnapshotRef.current = {
@@ -570,7 +579,21 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     setSaving(true);
     setSaveError(null);
     try {
-      const result = await chrome.runtime.sendMessage(message);
+      let { linkId } = message;
+      if (!linkId && !message.remove) {
+        const status = await chrome.runtime.sendMessage({
+          action: 'account_status',
+          entry: { word: message.entry.word },
+        });
+        if (id !== statusRequest.current) return;
+        if (!status?.linkId) {
+          setAccessNeeded(accessLabel(status));
+          setSaveError(status?.error || 'Check your account and try again.');
+          return;
+        }
+        linkId = status.linkId;
+      }
+      const result = await chrome.runtime.sendMessage({ ...message, linkId });
       if (id !== statusRequest.current) return;
       setAccessNeeded(message.remove && result?.locked ? 'Unlock to remove' : accessLabel(result));
       if (typeof result?.saved !== 'boolean' || result.error) {
@@ -579,6 +602,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
         );
         return;
       }
+      bookmark.current = { linkId, savedAt: result.savedAt };
       setAccountSaved(result.saved ? message.entry.word : '');
     } catch {
       if (id === statusRequest.current)
@@ -594,6 +618,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       .sendMessage({ action: 'account_status', entry: { word } })
       .catch(() => undefined);
     if (id !== statusRequest.current) return;
+    bookmark.current = { linkId: result?.linkId, savedAt: result?.savedAt };
     setAccountSaved(result?.saved ? word : '');
     setAccessNeeded(accessLabel(result));
   }, []);
@@ -635,6 +660,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       if (accounts) {
         if (saving) return;
         const message: SaveRequest = {
+          ...bookmark.current,
           action: 'account_toggle',
           remove,
           entry,
@@ -670,6 +696,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     const { word, savedAt, id } = review;
     const result: ReviewWordResponse | undefined = await chrome.runtime.sendMessage({
       action: 'review_word',
+      linkId: bookmark.current.linkId,
       word,
       savedAt,
       rating,
@@ -766,7 +793,12 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       _sender: chrome.runtime.MessageSender,
       respond: (value: unknown) => void,
     ) => {
-      if (request?.action === 'trigger_explanation') {
+      if (request?.action === 'account_changed') {
+        closePopup();
+        setWordData(null);
+        setNotice(undefined);
+        setSelectionPill(null);
+      } else if (request?.action === 'trigger_explanation') {
         void claimShortcut(request.triggerId).then((accepted) => {
           if (!accepted) return;
           const { text, anchor, contextSentence } = getSelectionAnchor();

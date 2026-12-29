@@ -29,6 +29,7 @@ export type Snapshot = {
   version: number;
   data: SyncPayload;
   baseline?: LibraryBaseline;
+  linkId?: string;
 };
 type StoredLibrary = { version: number; envelope: string; records?: LibraryRecord[] };
 type State<T = StoredLibrary> = { ownerId: string; library: T | null };
@@ -38,7 +39,7 @@ let current: Access | undefined;
 const SESSION = 'glossAccount';
 export const ACCOUNT_CHANGE = 'gloss-account-change';
 
-function expire() {
+export function expire() {
   current = undefined;
   globalThis.dispatchEvent?.(new Event(ACCOUNT_CHANGE));
 }
@@ -51,6 +52,17 @@ async function getGrant(): Promise<Grant | undefined> {
     throw new Error('The linked account changed. Reopen Gloss.');
   }
   return grant;
+}
+
+// A random, non-authorizing link ID scopes page actions without sharing
+// the bearer, account ID or unlock key with content scripts.
+export async function extensionLinkId() {
+  return (await getGrant())?.id;
+}
+
+async function verifyLink(linkId?: string) {
+  if (extensionPage && (!linkId || linkId !== (await extensionLinkId())))
+    throw new Error('The linked account changed. Look up the word again.');
 }
 
 // A worker may sleep between two captures. Store only a non-extractable device
@@ -154,7 +166,7 @@ async function authorize(grant?: Grant): Promise<Access> {
       error.needsLink = false;
       throw error;
     }
-    return current ?? { grant, key: binding.key };
+    return (current ??= { grant, key: binding.key });
   }
   if (!current) throw new SignedOut();
   return current;
@@ -210,8 +222,11 @@ export async function logoutAccount() {
   }
 }
 async function activate(key: SyncKey, snapshot: Snapshot, grant?: Grant) {
-  if (grant) await deviceKey({ id: grant.id, key });
-  current = { key, grant, snapshot };
+  if (grant) {
+    await verifyLink(grant.id);
+    await deviceKey({ id: grant.id, key });
+  }
+  current = { key, grant, snapshot: { ...snapshot, linkId: grant?.id } };
 }
 
 async function decodeLibrary(
@@ -285,6 +300,7 @@ async function commit(snapshot: Snapshot, access: Access) {
     snapshot.version + 1,
     snapshot.baseline,
   );
+  await verifyLink(grant?.id);
   const { version } = await api<{ version: number }>(
     'library',
     { expectedVersion: snapshot.version, envelope, patch },
@@ -306,26 +322,36 @@ function requireLibrary<T>(access: Access, state: State<T>) {
 
 // Reuse only the unlocked view in this account session, after the server
 // confirms both identity and revision. Workers without a session view read fresh.
-export async function readAccount(): Promise<Snapshot> {
+export async function readAccount(expectedLink?: string): Promise<Snapshot> {
   const access = await authorize(await getGrant());
+  const linkId = access.grant?.id;
+  if (expectedLink !== undefined && expectedLink !== linkId)
+    throw new Error('The linked account changed. Look up the word again.');
   const cached = access.snapshot;
   if (cached) {
     const state = await libraryVersion(access.grant);
     const { version } = requireLibrary(access, state);
-    if (version === cached.version) return cached;
+    if (version === cached.version) {
+      await verifyLink(linkId);
+      return cached;
+    }
     if (version < cached.version) throw new Error('Account changed. Reload.');
   }
   const path = cached?.baseline ? 'library?since=' + cached.version : 'library';
   const state = await api<State>(path, undefined, access.grant);
   const library = requireLibrary(access, state);
   const { snapshot } = await decodeLibrary(library, state.ownerId, access.key, cached?.baseline);
-  if (!access.snapshot || access.snapshot.version < snapshot.version) access.snapshot = snapshot;
-  return snapshot;
+  await verifyLink(linkId);
+  if (!access.snapshot || access.snapshot.version < snapshot.version)
+    access.snapshot = { ...snapshot, linkId };
+  return access.snapshot;
 }
 
 export async function saveAccount(snapshot: Snapshot) {
   const access = await authorize(await getGrant());
+  await verifyLink(snapshot.linkId);
   const saved = await commit(snapshot, access);
+  await verifyLink(snapshot.linkId);
   access.snapshot = saved;
   if (extensionPage) {
     await displayPreferences(saved.data);

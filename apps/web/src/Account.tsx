@@ -71,7 +71,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
       if (
         area === 'session' &&
         'glossAccount' in changes &&
-        !(changes.glossAccount as chrome.storage.StorageChange).newValue
+        (changes.glossAccount as chrome.storage.StorageChange).oldValue
       )
         reset();
     };

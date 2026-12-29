@@ -3,14 +3,15 @@ import { decryptPractice, encryptPractice } from '../../../../packages/account/s
 import type { SyncPayload } from '@gloss/core';
 
 export interface Area {
+  readonly linkId?: string;
   get(keys: string | string[]): Promise<Record<string, unknown>>;
   set(values: Record<string, unknown>): Promise<void>;
 }
 
 // One API snapshot per operation. All reads in a mutation must refer to that
 // same version, including read/modify/write operations on several fields.
-export async function accountArea(): Promise<Area> {
-  const snapshot = await readAccount();
+export async function accountArea(expectedLink?: string): Promise<Area> {
+  const snapshot = await readAccount(expectedLink);
   const { data } = snapshot;
   const record: Record<string, unknown> = {
     savedWords: data.savedWords,
@@ -20,6 +21,7 @@ export async function accountArea(): Promise<Area> {
     searchHistory: data.history?.map((item) => item.word) ?? [],
   };
   return {
+    linkId: snapshot.linkId,
     async get(keys) {
       if (keys.includes('glossPracticeVault') && data.practice?.length) {
         record.glossPracticeVault = await encryptPractice(data.practice);

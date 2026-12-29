@@ -1,5 +1,11 @@
 import { ShortcutClaims } from './shortcut.ts';
-import { accounts, SignedOut } from '../../../../packages/account/src/account.ts';
+import { registerPageActions } from './pageActions.ts';
+import {
+  accounts,
+  expire,
+  extensionLinkId,
+  SignedOut,
+} from '../../../../packages/account/src/account.ts';
 import {
   clearDictionaryCache,
   fetchWordDetailed,
@@ -112,15 +118,20 @@ function scheduleAutoSync(): void {
   }, AUTO_SYNC_DEBOUNCE_MS);
 }
 
-// All capture surfaces (including subtitles and the app) write to the same storage.
+async function notifyReaders(message: ExtensionMessage) {
+  for (const tab of await chrome.tabs.query({}))
+    if (tab.id !== undefined) safeSendToTab(tab.id, message);
+}
 chrome.storage.onChanged?.addListener((changes, area) => {
+  if (accounts && area === 'session' && changes.glossAccount?.oldValue) {
+    expire();
+    latestFetchRequestByOrigin.clear();
+    void notifyReaders({ action: 'account_changed' });
+  }
   if (accounts && area === 'session' && changes.glossDisplay) {
     const settings =
       (changes.glossDisplay.newValue as ExtensionSettings | undefined) ?? DEFAULT_SETTINGS;
-    void chrome.tabs.query({}).then((tabs) => {
-      for (const tab of tabs)
-        if (tab.id !== undefined) safeSendToTab(tab.id, { action: 'settings_updated', settings });
-    });
+    void notifyReaders({ action: 'settings_updated', settings });
   }
   if (area !== 'local') return;
   for (const key of ['savedWords', 'glossLearningStats', 'glossHistoryClearedAt']) {
@@ -171,6 +182,8 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
         .catch(() => {});
     void (async () => {
       try {
+        const linkId = accounts ? await extensionLinkId() : undefined;
+        if (accounts && !linkId) throw new SignedOut();
         const context: { contextSentence?: string; mediaTime?: number } | undefined =
           await chrome.tabs
             .sendMessage(tabId, { action: 'capture_context', text: raw }, options)
@@ -192,7 +205,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
             partOfSpeech: entry.meanings?.[0]?.partOfSpeech,
             phonetic: entry.phonetic ?? entry.phonetics?.find((p) => p.text)?.text ?? null,
           },
-          entry,
+          { bookmark: entry, linkId },
         );
         scheduleAutoSync();
         notify({ word: entry.word, ok: true });
@@ -248,91 +261,7 @@ export function canSend(action: string, sender: chrome.runtime.MessageSender): b
   return url === chrome.runtime.getURL('index.html') && action !== 'sync_inspect';
 }
 
-// Only the packaged content script may ask for a single word's state.
-// Never send a session, key or the rest of the library into the page.
-if (accounts)
-  chrome.runtime.onMessage.addListener((request, sender, respond) => {
-    if (sender.id !== chrome.runtime.id || !sender.tab || !sender.url || !isSafeHttpUrl(sender.url))
-      return false;
-    const sourceUrl = sender.url;
-    if (
-      !['account_toggle', 'account_status', 'account_display', 'account_open'].includes(
-        request?.action,
-      )
-    )
-      return false;
-    void (async () => {
-      if (request.action === 'account_display') {
-        const { glossDisplay } = await chrome.storage.session.get('glossDisplay');
-        return { settings: glossDisplay };
-      }
-      if (request.action === 'account_open') {
-        await chrome.tabs.create({ url: chrome.runtime.getURL('studio/index.html') });
-        return {};
-      }
-      const word = request.entry?.word;
-      if (typeof word !== 'string' || !word.trim() || word.length > 200)
-        throw new Error('Invalid word.');
-      if (request.action === 'account_status')
-        return {
-          saved: (await wordService.getSavedWords()).some(
-            (item) => item.word.toLowerCase() === word.toLowerCase(),
-          ),
-        };
-      if (request.remove === true) {
-        await wordService.removeSavedWord(word);
-        return { saved: false };
-      }
-      const { saved } = await wordService.toggleSavedWord(request.entry, {
-        sourceUrl,
-        sourceTitle: sender.tab?.title,
-        contextSentence: request.contextSentence,
-        mediaTime: typeof request.mediaTime === 'number' ? request.mediaTime : undefined,
-        keep: true,
-      });
-      return { saved };
-    })().then(respond, (err) =>
-      respond({
-        locked: err instanceof SignedOut,
-        needsLink: err instanceof SignedOut && err.needsLink,
-        error: err instanceof Error && err.message ? err.message : 'Could not save this word.',
-      }),
-    );
-    return true;
-  });
-
-// A page may only rate the word it just looked up, never read the wordbook.
-chrome.runtime.onMessage.addListener((request, sender, respond) => {
-  if (
-    request?.action !== 'review_word' ||
-    sender.id !== chrome.runtime.id ||
-    !sender.tab ||
-    !sender.url ||
-    !isSafeHttpUrl(sender.url)
-  )
-    return false;
-  const { word, savedAt, rating, id, ms } = request;
-  if (
-    typeof word !== 'string' ||
-    !word ||
-    word.length > 200 ||
-    !Number.isSafeInteger(savedAt) ||
-    !['again', 'good'].includes(rating) ||
-    typeof id !== 'string' ||
-    !/^[\da-f-]{36}$/.test(id) ||
-    !Number.isFinite(ms)
-  ) {
-    respond({ error: 'Invalid review.' });
-    return false;
-  }
-  void wordService.reviewSavedWord(word, savedAt, rating, id, ms).then(respond, (err) =>
-    respond({
-      locked: err instanceof SignedOut,
-      error: err instanceof Error && err.message ? err.message : 'Could not save this review.',
-    }),
-  );
-  return true;
-});
+registerPageActions();
 
 chrome.runtime.onMessage.addListener(
   (request: ExtensionMessage, sender, sendResponse: (response: BackgroundResponse) => void) => {
@@ -387,10 +316,14 @@ chrome.runtime.onMessage.addListener(
       latestFetchRequestByOrigin.set(originKey, token);
       const isLatestRequest = () => latestFetchRequestByOrigin.get(originKey) === token;
 
+      const originalLink = accounts ? extensionLinkId().catch(() => undefined) : undefined;
       fetchWordDetailed(text, undefined, { bypassCache, preferredAccent })
         .then(async (result) => {
           const explanation = result.data;
-          let recorded: Pick<FetchWordResponse, 'review' | 'saved' | 'lookupUnconfirmed'> = {};
+          let recorded: Pick<
+            FetchWordResponse,
+            'review' | 'saved' | 'lookupUnconfirmed' | 'linkId' | 'savedAt'
+          > = {};
           if (isLatestRequest()) {
             if (!accounts)
               await chrome.storage.local.set({ currentSelectionExplanation: explanation });
@@ -399,16 +332,22 @@ chrome.runtime.onMessage.addListener(
                 const primary = explanation[0];
                 const displayWord =
                   sanitizeWord(primary.word || text) || sanitizeWord(text) || text;
-                const { saved, review } = await wordService.recordLookup(displayWord, {
-                  sourceUrl,
-                  sourceTitle,
-                  partOfSpeech: primary.meanings?.[0]?.partOfSpeech,
-                  phonetic:
-                    primary.phonetic ??
-                    primary.phonetics?.find((p) => p.text?.trim())?.text?.trim() ??
-                    null,
-                });
-                if (sender.tab) recorded = { saved, review };
+                const linkId = await originalLink;
+                if (accounts && !linkId) throw new SignedOut();
+                const status = await wordService.recordLookup(
+                  displayWord,
+                  {
+                    sourceUrl,
+                    sourceTitle,
+                    partOfSpeech: primary.meanings?.[0]?.partOfSpeech,
+                    phonetic:
+                      primary.phonetic ??
+                      primary.phonetics?.find((p) => p.text?.trim())?.text?.trim() ??
+                      null,
+                  },
+                  { linkId },
+                );
+                if (sender.tab && isLatestRequest()) recorded = status;
               }
             } catch (error) {
               if (!accounts) throw error;

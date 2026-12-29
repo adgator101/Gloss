@@ -13,6 +13,13 @@ const phrase = 'river snowy woods summer noon';
 function click(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true }).click();
 }
+async function createWordbook(page: Page) {
+  await page.getByLabel('Passphrase', { exact: true }).fill(phrase);
+  await page.getByLabel('Confirm passphrase').fill(phrase);
+  await click(page, 'Create recovery key');
+  await page.getByRole('checkbox').check();
+  await click(page, 'Create wordbook');
+}
 async function unlock(page: Page) {
   await page.getByLabel('Passphrase', { exact: true }).fill(phrase);
   await click(page, 'Unlock');
@@ -66,11 +73,7 @@ export async function browserAccount(store: ApiStore) {
     };
     const studio = await context.newPage();
     await login(studio, subject, '/link');
-    await studio.getByLabel('Passphrase', { exact: true }).fill(phrase);
-    await studio.getByLabel('Confirm passphrase').fill(phrase);
-    await click(studio, 'Create recovery key');
-    await studio.getByRole('checkbox').check();
-    await click(studio, 'Create wordbook');
+    await createWordbook(studio);
     await expect(studio).toHaveURL(base + '/link');
     await expect(studio.getByRole('button', { name: 'Link extension' })).toBeVisible();
     await click(studio, 'Account');
@@ -246,6 +249,7 @@ export async function browserAccount(store: ApiStore) {
     expect((await library())?.version).toBe(practiced!.version);
     expect(await other.evaluate(() => localStorage.length)).toBe(0);
     expect(await other.evaluate(async () => await indexedDB.databases())).toEqual([]);
+    await other.unroute('**/v1/library');
     await other.reload();
     await unlock(other);
     await expect(other.getByRole('progressbar', { name: 'Daily review goal' })).not.toHaveAttribute(
@@ -258,6 +262,10 @@ export async function browserAccount(store: ApiStore) {
     await login(other, 'unrelated-subject');
     await expect(other.getByRole('heading', { name: 'Protect your wordbook' })).toBeVisible();
     await expect(other.getByText(/crescent/)).toHaveCount(0);
+    await createWordbook(other);
+    await click(other, 'Account');
+    await click(other, 'Link extension');
+    const secondCode = await other.getByLabel('Linking code').inputValue();
     // A previous browser user may have left words behind. Only the confirmed
     // import may combine these with the current encrypted account.
     await bundled.reload();
@@ -382,6 +390,16 @@ export async function browserAccount(store: ApiStore) {
     await click(bundled, 'Sign out');
     await expect(bundled.getByLabel('Linking code')).toBeVisible();
     expect(await worker.evaluate(() => chrome.storage.session.get('glossAccount'))).toEqual({});
+    await expect.poll(choose.text).not.toContain('Having cohesion.');
+    await bundled.getByLabel('Linking code').fill(secondCode);
+    await click(bundled, 'Link extension');
+    await unlock(bundled);
+    await expect(bundled.getByText(/crescent|lantern|cohesive/)).toHaveCount(0);
+    await reader.bringToFront();
+    await reader.locator('span').dblclick();
+    await choose('Explain selected text with Gloss');
+    await choose('Save word', false);
+    await expect.poll(choose.text).not.toContain('Remove');
     expect(errors).toEqual([]);
   } finally {
     for (const close of cleanup.reverse()) await close();

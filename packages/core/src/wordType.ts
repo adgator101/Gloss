@@ -82,6 +82,8 @@ export interface FetchWordResponse {
   review?: SavedReview;
   saved?: boolean;
   lookupUnconfirmed?: boolean;
+  savedAt?: number;
+  linkId?: string;
 }
 
 // The one saved word that was just looked up, when it is due for review.
@@ -392,6 +394,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
 
 export type ExtensionMessage =
   | { action: 'trigger_explanation'; triggerId: string }
+  | { action: 'account_changed' }
   | { action: 'explain_selection'; text?: string }
   | { action: 'claim_trigger'; triggerId: string }
   | { action: 'capture_context'; text: string }
@@ -408,6 +411,7 @@ export type ExtensionMessage =
     }
   | {
       action: 'review_word';
+      linkId?: string;
       word: string;
       savedAt: number;
       rating: SRSRating;

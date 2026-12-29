@@ -617,10 +617,14 @@ async function readArea(): Promise<Area> {
     reading = undefined;
   }));
 }
-function mutate<T>(key: string, fn: (db: Area) => Promise<T>, both = false): Promise<T> {
-  if (accounts) return withStorageLock('account', async () => fn(await accountArea()));
+function mutate<T>(
+  key: string,
+  fn: (db: Area) => Promise<T>,
+  { withStats, linkId }: { withStats?: boolean; linkId?: string } = {},
+): Promise<T> {
+  if (accounts) return withStorageLock('account', async () => fn(await accountArea(linkId)));
   return withStorageLock(key, () =>
-    both
+    withStats
       ? withStorageLock(LEARNING_STATS_KEY, () => fn(chrome.storage.local))
       : fn(chrome.storage.local),
   );
@@ -683,9 +687,13 @@ async function captureContext(
 
 // A lookup counts only when the dictionary returned a definition. Return the
 // saved state and due review from the same revision that recorded the lookup.
-async function recordLookup(rawWord: string, meta?: HistoryMeta, bookmark?: DictionaryEntry) {
+async function recordLookup(
+  rawWord: string,
+  meta?: HistoryMeta,
+  { bookmark, linkId }: { bookmark?: DictionaryEntry; linkId?: string } = {},
+) {
   const cleaned = sanitizeWord(rawWord);
-  if (!cleaned || !canUseStorage()) return { saved: undefined, review: undefined };
+  if (!cleaned || !canUseStorage()) throw new Error('Could not record this lookup.');
   const write = async (db: Area) => {
     const lowerKey = cleaned.toLowerCase();
     const existingEntries = await getLookupHistoryEntries(db);
@@ -746,9 +754,9 @@ async function recordLookup(rawWord: string, meta?: HistoryMeta, bookmark?: Dict
       [LEARNING_STATS_KEY]: updateStatsAfterLookup(stats, now),
       ...(save ? { [SAVED_WORDS_KEY]: addBookmark(raw, bookmark, meta, context) } : {}),
     });
-    return { saved: !!item || !!bookmark, review };
+    return { saved: !!item || !!bookmark, savedAt: item?.savedAt, linkId: db.linkId, review };
   };
-  const record = () => mutate(HISTORY_ENTRIES_KEY, write, true);
+  const record = () => mutate(HISTORY_ENTRIES_KEY, write, { withStats: true, linkId });
   return bookmark && !accounts ? withStorageLock(SAVED_WORDS_KEY, record) : record();
 }
 
@@ -943,57 +951,83 @@ function addBookmark(
   return capSavedWordList([item, ...raw.filter((w) => w.word.trim().toLowerCase() !== key)]);
 }
 
+export async function bookmarkStatus(word: string) {
+  const db = await readArea();
+  const key = word.trim().toLowerCase();
+  const saved = (await getAllSavedWordsRaw(db)).find(
+    (item) => !item.deletedAt && item.word.trim().toLowerCase() === key,
+  );
+  return { saved: !!saved, savedAt: saved?.savedAt, linkId: db.linkId };
+}
+
 const toggleSavedWord = async (
   entry: DictionaryEntry,
   // A retry must never remove a word that the first attempt did save.
-  { keep, ...meta }: SaveWordMeta & { keep?: boolean } = {},
-): Promise<{ saved: boolean; list: SavedWord[] }> => {
+  { keep, linkId, ...meta }: SaveWordMeta & { keep?: boolean; linkId?: string } = {},
+): Promise<{ saved: boolean; savedAt?: number; list: SavedWord[] }> => {
   if (!canUseStorage()) return { saved: false, list: [] };
-  return mutate(SAVED_WORDS_KEY, async (db) => {
-    const raw = await getAllSavedWordsRaw(db);
-    const key = entry.word.trim().toLowerCase();
-    const existingIdx = raw.findIndex((item) => item.word.trim().toLowerCase() === key);
-    const now = Date.now();
+  return mutate(
+    SAVED_WORDS_KEY,
+    async (db) => {
+      const raw = await getAllSavedWordsRaw(db);
+      const key = entry.word.trim().toLowerCase();
+      const existingIdx = raw.findIndex((item) => item.word.trim().toLowerCase() === key);
+      const now = Date.now();
 
-    let saved: boolean;
-    let nextRaw: SavedWord[];
+      let saved: boolean;
+      let nextRaw: SavedWord[];
 
-    if (existingIdx >= 0 && !raw[existingIdx].deletedAt) {
-      if (keep) return { saved: true, list: raw.filter((item) => !item.deletedAt) };
-      // Soft-delete with tombstone so cloud sync propagates deletions.
-      saved = false;
-      nextRaw = capSavedWordList(
-        raw.map((item, idx) => (idx === existingIdx ? deleteWordRecord(item, now) : item)),
-      );
-    } else {
-      saved = true;
-      const context = await captureContext(db, meta);
-      nextRaw = addBookmark(raw, entry, meta, context);
-    }
+      if (existingIdx >= 0 && !raw[existingIdx].deletedAt) {
+        if (keep)
+          return {
+            saved: true,
+            savedAt: raw[existingIdx].savedAt,
+            list: raw.filter((item) => !item.deletedAt),
+          };
+        // Soft-delete with tombstone so cloud sync propagates deletions.
+        saved = false;
+        nextRaw = capSavedWordList(
+          raw.map((item, idx) => (idx === existingIdx ? deleteWordRecord(item, now) : item)),
+        );
+      } else {
+        saved = true;
+        const context = await captureContext(db, meta);
+        nextRaw = addBookmark(raw, entry, meta, context);
+      }
 
-    await db.set({ [SAVED_WORDS_KEY]: nextRaw });
-    return {
-      saved,
-      list: nextRaw.filter((item) => !item.deletedAt),
-    };
-  });
+      await db.set({ [SAVED_WORDS_KEY]: nextRaw });
+      return {
+        saved,
+        savedAt: saved ? nextRaw[0]?.savedAt : undefined,
+        list: nextRaw.filter((item) => !item.deletedAt),
+      };
+    },
+    { linkId },
+  );
 };
 
-const removeSavedWord = async (word: string): Promise<SavedWord[]> => {
+const removeSavedWord = async (
+  word: string,
+  savedAt: number,
+  linkId?: string,
+): Promise<SavedWord[]> => {
   if (!canUseStorage()) return [];
-  return mutate(SAVED_WORDS_KEY, async (db) => {
-    const raw = await getAllSavedWordsRaw(db);
-    const key = word.trim().toLowerCase();
-    const now = Date.now();
-    const nextRaw = raw.map((item) =>
-      item.word.trim().toLowerCase() === key && !item.deletedAt
-        ? deleteWordRecord(item, now)
-        : item,
-    );
-    const capped = capSavedWordList(nextRaw);
-    await db.set({ [SAVED_WORDS_KEY]: capped });
-    return capped.filter((item) => !item.deletedAt);
-  });
+  return mutate(
+    SAVED_WORDS_KEY,
+    async (db) => {
+      const raw = await getAllSavedWordsRaw(db);
+      const key = word.trim().toLowerCase();
+      const now = Date.now();
+      const target = raw.find((item) => item.word.trim().toLowerCase() === key && !item.deletedAt);
+      if (!target || target.savedAt !== savedAt)
+        throw new Error('This word changed. Look it up again.');
+      const nextRaw = raw.map((item) => (item === target ? deleteWordRecord(item, now) : item));
+      const capped = capSavedWordList(nextRaw);
+      await db.set({ [SAVED_WORDS_KEY]: capped });
+      return capped.filter((item) => !item.deletedAt);
+    },
+    { linkId },
+  );
 };
 
 export const updateSavedWord = async (
@@ -1058,7 +1092,7 @@ export async function upsertSavedWords(
       });
       return capped.filter((item) => !item.deletedAt);
     },
-    true,
+    { withStats: true },
   );
 }
 
@@ -1141,7 +1175,7 @@ export const recordWordReview = async (
       await db.set({ [SAVED_WORDS_KEY]: list, [LEARNING_STATS_KEY]: stats });
       return { word: updated, stats, list: list.filter((entry) => !entry.deletedAt) };
     },
-    true,
+    { withStats: true },
   );
 };
 
@@ -1153,6 +1187,7 @@ export const reviewSavedWord = async (
   rating: SRSRating,
   id: string,
   ms: number,
+  linkId?: string,
 ): Promise<{ days: number; xp: number }> =>
   mutate(
     SAVED_WORDS_KEY,
@@ -1185,7 +1220,7 @@ export const reviewSavedWord = async (
       const next = result.savedWords.find((w) => w.word === word && w.savedAt === savedAt);
       return { days: next?.srs?.interval ?? 0, xp: sumXp(result.xp) };
     },
-    true,
+    { withStats: true, linkId },
   );
 
 /* ─── Formatting & CSV (delegated to exportService) ─── */
