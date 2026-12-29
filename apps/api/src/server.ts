@@ -1,3 +1,5 @@
+import { referenceHeader } from '@gloss/core/errors';
+import { requestTrace, type FailureTrace } from './trace.ts';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRemoteJWKSet, EncryptJWT, jwtDecrypt, jwtVerify, type JWTVerifyGetKey } from 'jose';
@@ -98,6 +100,7 @@ class HttpError extends Error {
 }
 
 export interface ApiDeps {
+  report?: (event: FailureTrace) => void;
   fetchFn?: typeof fetch;
   verifyKey?: JWTVerifyGetKey;
   now?: () => number;
@@ -236,6 +239,9 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
   }
 
   return async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const trace = requestTrace(req.method, deps.report);
+    let path = '';
+    res.setHeader(referenceHeader, trace.reference);
     res.setHeader('Cache-Control', 'no-store');
     if (!config.allowInsecureLocalCookies)
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -255,11 +261,13 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Access-Control-Allow-Credentials', 'true');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
+        res.setHeader('Access-Control-Expose-Headers', referenceHeader);
         res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
       }
     }
 
     const send = (status: number, body: unknown) => {
+      if (status >= 400) trace.failure(path, status);
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(body));
     };
@@ -267,7 +275,7 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
     try {
       const method = req.method ?? 'GET';
       const url = new URL(req.url ?? '/', config.apiOrigin);
-      const path = url.pathname;
+      path = url.pathname;
 
       if (method === 'OPTIONS') {
         if (origin && !isAllowedOrigin) throw new HttpError(403, 'Origin not allowed.');
@@ -291,11 +299,11 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
             speechAssessment: Boolean(config.speech),
             dictionaryProxy: true,
             encryptedVaultSync: true,
+            libraryRecords: true,
           },
         });
       }
 
-      // ─── Auth (OAuth 2.0 + PKCE + DB-backed revocable sessions) ───
       if (method === 'POST' && path === '/v1/auth/google/start') {
         if (!config.google) return send(503, { configured: false });
         if (!isAllowedOrigin) throw new HttpError(403, 'Origin not allowed.');
@@ -454,7 +462,6 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         return send(200, { ok: true });
       }
 
-      // ─── E2EE Vault & Optimistic-Locked Encrypted Records ───
       if (path === '/v1/vault' && (method === 'GET' || method === 'PUT')) {
         const { user } = await requireAuth(req);
         await enforceRateLimit(`vault:${user.id}`, 60, 60_000);
@@ -567,7 +574,6 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         return send(200, { cached: false, enrichment });
       }
 
-      // ─── AI Sentence Formulation Coach (ephemeral, zero retention) ───
       if (method === 'POST' && path === '/v1/ai/evaluate-sentence') {
         if (!config.ai) return send(503, { configured: false });
         const { user } = await requireAuth(req);
@@ -580,7 +586,6 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         return send(200, { evaluation, remainingToday: config.ai.dailyQuota - quota.used });
       }
 
-      // ─── Ephemeral Phoneme-Level Pronunciation Assessment (Azure Speech) ───
       if (method === 'POST' && path === '/v1/speech/assess') {
         if (!config.speech) return send(503, { configured: false });
         const { user } = await requireAuth(req);
