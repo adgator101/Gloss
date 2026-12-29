@@ -1,0 +1,284 @@
+.friends-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2.15fr) minmax(308px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.friends-main,
+.friend-list,
+.recap-tools,
+.handle-form,
+.send-card {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.recap-studio {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) minmax(280px, 1.1fr);
+  gap: 26px;
+  align-items: center;
+}
+.recap-art {
+  transform: rotate(-2deg);
+  box-shadow: 4px 10px 16px #1b1d3f21;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.friends-layout canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.recap-picker {
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.recap-picker button {
+  flex: 1;
+  padding: 9px 5px;
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 7px;
+}
+.recap-picker button[aria-pressed='true'] {
+  background: var(--ink);
+  color: white;
+}
+.earlier,
+.friend-heading,
+.friend-heading h2,
+.export-actions,
+.friend-actions,
+.friend-mail li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.earlier {
+  font-size: 15px;
+  font-weight: 650;
+}
+.earlier input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand);
+}
+.recap-tools p,
+.friend-list p,
+.friend-mail p,
+.friends-layout small {
+  color: var(--muted);
+  line-height: 1.45;
+}
+.recap-tools small,
+.friend-list small,
+.friend-mail small {
+  font-size: 14px;
+}
+.export-actions,
+.friend-actions,
+.friend-mail li {
+  flex-wrap: wrap;
+}
+.friends-layout .btn svg,
+.friends-layout .link-btn svg {
+  width: 18px;
+  height: 18px;
+}
+.send-card {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  gap: 10px;
+}
+.friend-heading,
+.friend-actions {
+  justify-content: space-between;
+}
+.friend-heading b,
+.bell {
+  background: var(--sun);
+  border-radius: 100%;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+}
+.circle-welcome {
+  border-radius: 12px;
+  padding: 10px 16px;
+  background: var(--sun);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.circle-welcome .pip {
+  width: 44%;
+  max-width: 132px;
+}
+.circle-welcome strong {
+  font:
+    750 24px/1.1 Besley,
+    serif;
+  letter-spacing: -0.03em;
+}
+.friend-handle {
+  font-size: 20px;
+  color: var(--brand);
+}
+.friends-layout strong {
+  overflow-wrap: anywhere;
+}
+.handle-form {
+  gap: 10px;
+}
+.handle-form label,
+.send-card label {
+  font-weight: 700;
+  min-width: 0;
+}
+.handle-form label span,
+.send-card select {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: 8px;
+  gap: 2px;
+  border: 1px solid #8991ab;
+  font-weight: 500;
+  margin-top: 7px;
+  min-height: 46px;
+  width: 100%;
+}
+.handle-form input {
+  min-width: 0;
+  width: 100%;
+  padding: 10px 0;
+  outline: none;
+}
+.handle-form label span:focus-within {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+.friend-list li,
+.friend-mail li {
+  border-top: 1px solid var(--line);
+  padding: 16px 0 0;
+  margin-top: 14px;
+}
+.friend-actions {
+  margin-top: 6px;
+}
+.friend-actions .link-btn:last-child {
+  color: var(--muted);
+}
+.friend-mail > .friend-heading {
+  margin-bottom: 12px;
+}
+.mini-card {
+  width: 76px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+.friend-mail li > div {
+  flex: 1 1 160px;
+  overflow-wrap: anywhere;
+}
+.studio-modal.card-viewer {
+  max-width: min(448px, 92vw);
+}
+.card-viewer canvas {
+  max-height: 72vh;
+  object-fit: contain;
+}
+.friends-layout .friend-notice[role='alert'] {
+  pointer-events: auto;
+  left: 50%;
+  width: min(480px, 90%);
+  border: 1px solid var(--rust);
+  box-shadow: 0 4px 14px #1b1d3f25;
+}
+.friend-notice button {
+  text-decoration: underline;
+}
+@media (max-width: 1040px) {
+  .recap-studio {
+    grid-template-columns: 1fr;
+  }
+  .recap-art {
+    width: min(100%, 300px);
+    margin: auto;
+  }
+}
+@media (min-width: 721px) and (max-width: 1000px) {
+  .topbar-inner:has(a[href$='friends']) {
+    gap: 10px;
+  }
+  .topbar nav:has(a[href$='friends']) a {
+    padding-inline: 6px;
+    font-size: 15px;
+  }
+  .topbar-inner:has(a[href$='friends']) .level-link span,
+  .topbar-inner:has(a[href$='friends']) .account-button span {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .friends-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .friends-main {
+    display: contents;
+  }
+  .friend-list {
+    grid-row: 2;
+  }
+  .friends-layout .card {
+    padding: 18px;
+  }
+  .circle-welcome strong {
+    font-size: 21px;
+  }
+}
+@media (max-width: 720px) {
+  .topbar nav:has(a[href$='friends']) {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+  }
+  .topbar nav:has(a[href$='friends']) a {
+    font-size: clamp(13px, 3.8vw, 16px);
+    padding: 6px 2px 0;
+  }
+}
+.friend-update {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 12px;
+  padding: 6px 10px 6px 16px;
+  margin-bottom: 16px;
+  background: var(--sun);
+  font-weight: 700;
+}
+.friend-update a:hover {
+  text-decoration: underline;
+}
+.friend-update svg {
+  width: 20px;
+  flex: none;
+}
+.friend-update button {
+  margin-left: auto;
+  min-width: 40px;
+  min-height: 40px;
+  display: grid;
+  place-items: center;
+}
+.friend-list .invite-copy {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}

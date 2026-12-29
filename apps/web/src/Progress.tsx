@@ -1,3 +1,4 @@
+import { accounts } from '../../../packages/account/src/account.ts';
 import { useState } from 'react';
 import { ChevronDown, ImageDown } from 'lucide-react';
 import {
@@ -119,8 +120,13 @@ function Week({ words, stats, activity, now, progress }: PageProps) {
                 .catch(() => setFailed(true));
             }}
           >
-            <ImageDown /> Save as a picture
+            <ImageDown /> {accounts ? 'Save picture with words' : 'Save as a picture'}
           </button>
+        )}
+        {accounts && (
+          <Link className="btn" to="friends">
+            Share stats with friends
+          </Link>
         )}
         {failed && <p role="alert">Could not draw the picture. Try again.</p>}
       </div>

@@ -1,3 +1,4 @@
+import { accounts } from '../../../packages/account/src/account.ts';
 import { getWordSRS, isDueForReview, type SavedWord } from '@gloss/core';
 
 const cloths = ['noun', 'verb', 'adjective', 'adverb'] as const;
@@ -40,4 +41,5 @@ export const pages = [
   { id: 'today', title: 'Today' },
   { id: 'wordbook', title: 'Wordbook' },
   { id: 'progress', title: 'Progress' },
+  ...(accounts ? [{ id: 'friends', title: 'Friends' } as const] : []),
 ] as const;
