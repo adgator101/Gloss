@@ -16,7 +16,7 @@ This file is the **single source of truth** for designers, developers, and AI as
 
 The [account flow](README.md#where-words-and-progress-live) supersedes local-first and Drive designs in the beta and historical phase notes. Studio and the extension use one PostgreSQL-backed encrypted library. The local launcher and release prerequisites are documented in [the API setup](apps/api/README.md). Phase 3 remains skipped.
 
-## Start here — Studio handoff, 28 December 2026
+## Start here — Studio handoff, 29 December 2026
 
 **Read this section before continuing.** It records the development checkout at handoff. The phase descriptions below also contain old designs, beta behavior and proposed features. The latest work has not been deployed or approved by the user. The immediate design scope is **Gloss Studio** in `apps/web`, including the same Studio bundled in the extension. Leave the landing site and popup design alone unless explicitly asked.
 
@@ -26,7 +26,11 @@ The user expects maintainable code and explicit reasoning about scale. For persi
 
 The [current account schema](apps/api/README.md#how-the-account-library-scales) uses four partitions for encrypted library rows and one versioned index. The launcher must restart to install schema changes. The first successful edit by a current client converts an older account. Update Studio, API and both extensions together.
 
+See [error references and support access](SECURITY.md#error-references-and-support-access) for the diagnostic fields and proposed staff controls. The development API emits sanitized JSON failures. There is no superadmin console. Use `UserError` for authored client messages and `userMessage` for catch boundaries. Avoid displaying raw server or exception text.
+
 ### Follow-up in the development checkout
+
+- **Today** offers a short Focus set and shows a time-dependent reading scene. Keep the answer out of recall clues. Flashcard retries retain the original rating and check for an existing attempt before crediting XP.
 
 - **Account** is a page at `/account` or `#account` inside the extension. `/link` brings the pairing panel forward on phones. Hosted sign-in restores the requested account page. A display name is optional and lives in the encrypted payload. Backups, legacy import and the daily goal use the existing shared actions. Local Chromium links automatically and hosted codes expire after two minutes.
 - **Capture** checks access for the displayed word. Link or unlock from the card, then return to finish a pending save. Closing the card or changing the lookup cancels the pending intent. Retrying a lost save reply keeps an existing record. Removal is explicit. Hold Alt or Option for video caption interaction, or use the lookup shortcut with nothing selected. Native caption buttons disappear on release or blur.

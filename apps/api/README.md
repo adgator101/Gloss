@@ -52,6 +52,8 @@ A save locks the matching account revision, removes superseded rows and inserts 
 
 The [10,000-word fixture](../../packages/core/tests/library.test.ts) with short definitions measured a 1,519,665-byte legacy lookup PUT and a 254,810-byte indexed PUT. That includes the index and the change to recent history. The two changed records and removal IDs used 579 bytes. These are uncompressed JSON request sizes for a single synthetic lookup. The test guards the full request size against regression.
 
+**Readiness.** Check `GET /v1/health` on every instance for `features.libraryRecords: true` before updating clients. A successful status alone can also come from an older server. [Error references](../../SECURITY.md#error-references-and-support-access) correlate failed requests with sanitized diagnostic events.
+
 **Upgrade order.** Back up the database, apply the schema and grants, replace all instances of the API, then update Studio and the extensions together. The local launcher reapplies the schema on restart. The first confirmed write from an unlocked updated client converts a legacy snapshot within the transaction. A failed conversion preserves the old revision. Allow for the new record overhead near the 16 MiB limit. Older clients cannot read converted libraries. Rolling back requires a compatible reader or a coordinated restore of the pre-upgrade backup.
 
 ## Account protocol
