@@ -549,7 +549,7 @@ async function sharingJourney(a: Page, b: Page) {
   await a.setViewportSize({ width: 1280, height: 820 });
   await click(a, 'Month');
   const download = a.waitForEvent('download');
-  await click(a, 'Save PNG');
+  await a.getByRole('link', { name: 'Save PNG' }).click();
   const png = await download;
   expect(png.suggestedFilename()).toMatch(/^gloss-month-.*[.]png$/);
   await click(a, 'Trophies');

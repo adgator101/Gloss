@@ -177,18 +177,40 @@ export function paint(canvas: HTMLCanvasElement, card: Poster) {
   canvas.setAttribute('aria-label', dateRange(card) + ' · ' + describeCard(card));
 }
 
-export function toFile(canvas: HTMLCanvasElement, card: Poster) {
-  return new Promise<File>((resolve, reject) =>
-    canvas.toBlob((blob) => {
-      if (blob)
-        resolve(
-          new File(
-            [blob],
-            'gloss-' + card.period + ('through' in card ? '-' + card.through : '') + '.png',
-            { type: 'image/png' },
-          ),
-        );
-      else reject(new Error('No image'));
-    }, 'image/png'),
-  );
+export function fileName(card: Poster) {
+  return 'gloss-' + card.period + ('through' in card ? '-' + card.through : '') + '.png';
+}
+
+export function toFile(canvas: HTMLCanvasElement, filename: string, signal: AbortSignal) {
+  return new Promise<File>((resolve, reject) => {
+    let finished = false;
+    function finish(blob: Blob | null) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      if (signal.aborted) return reject(signal.reason);
+      try {
+        // Some engines defer toBlob until idle. Only use a synchronous read if
+        // that encoder stalls on this fixed-size canvas.
+        const data =
+          blob ??
+          Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (c) =>
+            c.charCodeAt(0),
+          );
+        resolve(new File([data], filename, { type: 'image/png' }));
+      } catch (error) {
+        reject(error);
+      }
+    }
+    const cancel = () => finish(null);
+    const timer = setTimeout(() => finish(null), 650);
+    signal.addEventListener('abort', cancel, { once: true });
+    if (signal.aborted) return cancel();
+    try {
+      canvas.toBlob(finish, 'image/png');
+    } catch {
+      finish(null);
+    }
+  });
 }

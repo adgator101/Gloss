@@ -1,24 +1,39 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Download, Send, Share2 } from 'lucide-react';
+import { Send } from 'lucide-react';
 import type { Circle, Period, Poster, SocialAction } from '@gloss/core/social';
 import { periods } from '@gloss/core/social';
 import type { LearningStats, PracticeSession } from '@gloss/core';
 import { makeRecap, periodNames, initialCard } from './recap.ts';
-import { paint, toFile } from './poster.ts';
+import { paint, fileName } from './poster.ts';
+import { CardExport } from './CardExport.tsx';
+import type { RefObject } from 'react';
 
-export function Artwork({ card, mini = false }: { card: Poster; mini?: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null);
+export function Artwork({
+  card,
+  mini = false,
+  canvasRef,
+}: {
+  card: Poster;
+  mini?: boolean;
+  canvasRef?: RefObject<HTMLCanvasElement | null>;
+}) {
+  const own = useRef<HTMLCanvasElement>(null);
+  const ref = canvasRef ?? own;
   useLayoutEffect(() => {
     const canvas = ref.current!;
     let active = true;
     paint(canvas, card);
-    void document.fonts.ready.then(() => {
-      if (active) paint(canvas, card);
-    });
+    if (!document.fonts.check('900 32px Figtree'))
+      void document.fonts
+        .load('900 32px Figtree')
+        .then(() => {
+          if (active) paint(canvas, card);
+        })
+        .catch(() => {});
     return () => {
       active = false;
     };
-  }, [card]);
+  }, [card, ref]);
   return <canvas ref={ref} role="img" width={mini ? 152 : 1080} height={mini ? 190 : 1350} />;
 }
 
@@ -34,38 +49,16 @@ export function PosterView({ stats, log, now, friends, busy, perform }: Props) {
   const [period, setPeriod] = useState<Period>(() => initialCard(location.hash).period);
   const [previous, setPrevious] = useState<boolean>(() => initialCard(location.hash).previous);
   const [friend, setFriend] = useState('');
-  const [error, setError] = useState('');
-  const frame = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
   const card = useMemo(
     () => makeRecap(stats, log, now, period, previous),
     [stats, log, now, period, previous],
   );
   const recipient = friends.find((f) => f.id === friend);
-  const native =
-    typeof navigator.share === 'function' &&
-    navigator.canShare?.({ files: [new File([], 'gloss.png', { type: 'image/png' })] });
-  async function share(external: boolean) {
-    setError('');
-    try {
-      const file = await toFile(frame.current!.querySelector('canvas')!, card);
-      if (external) {
-        await navigator.share({ files: [file], title: 'My Gloss recap' });
-        return;
-      }
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(file);
-      a.download = file.name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-    } catch (cause) {
-      if (!(cause instanceof DOMException && cause.name === 'AbortError'))
-        setError('Couldn’t share the picture. Save the PNG and try your social app directly.');
-    }
-  }
   return (
     <section className="card recap-studio" aria-label="Share a recap">
-      <div ref={frame} className="recap-art">
-        <Artwork card={card} />
+      <div className="recap-art">
+        <Artwork canvasRef={canvas} card={card} />
       </div>
       <div className="recap-tools">
         <h2>Your share card</h2>
@@ -101,19 +94,7 @@ export function PosterView({ stats, log, now, friends, busy, perform }: Props) {
             card.partialRecall &&
             ' The + marks a minimum because some review details are no longer in your history.'}
         </p>
-        <div className="export-actions">
-          <button className="btn" onClick={() => void share(false)}>
-            <Download />
-            Save PNG
-          </button>
-          {native && (
-            <button className="btn" onClick={() => void share(true)}>
-              <Share2 />
-              Share
-            </button>
-          )}
-        </div>
-        {error && <p role="alert">{error}</p>}
+        <CardExport key={JSON.stringify(card)} canvas={canvas} filename={fileName(card)} />
         {friends.length > 0 && (
           <div className="send-card">
             <label>
