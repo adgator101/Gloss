@@ -391,9 +391,9 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
 /* ─── Runtime Messages ─── */
 
 export type ExtensionMessage =
-  | { action: 'trigger_explanation'; text?: string; triggerId?: number }
-  | { action: 'claim_trigger'; triggerId: number }
-  | { action: 'show_empty_hint' }
+  | { action: 'trigger_explanation'; triggerId: string }
+  | { action: 'explain_selection'; text?: string }
+  | { action: 'claim_trigger'; triggerId: string }
   | { action: 'capture_context'; text: string }
   | { action: 'save_notice'; word: string; ok: boolean; locked?: boolean }
   | {

@@ -1,3 +1,4 @@
+import { ShortcutClaims } from './shortcut.ts';
 import { accounts, SignedOut } from '../../../../packages/account/src/account.ts';
 import {
   clearDictionaryCache,
@@ -30,18 +31,10 @@ import type {
 
 const CONTEXT_MENU_EXPLAIN_ID = 'gloss-explain-selection';
 const CONTEXT_MENU_SAVE_ID = 'gloss-save-selection';
-const CLAIM_TRIGGER_TIMEOUT_MS = 300;
 const AUTO_SYNC_DEBOUNCE_MS = 5_000;
 
 let creatingOffscreenPromise: Promise<void> | null = null;
-let triggerCounter = 0;
-
-interface PendingTrigger {
-  tabId: number;
-  timer: ReturnType<typeof setTimeout>;
-}
-
-const pendingTriggers = new Map<number, PendingTrigger>();
+const shortcuts = new ShortcutClaims();
 const latestFetchRequestByOrigin = new Map<string, symbol>();
 let autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -99,15 +92,6 @@ const safeSendToTab = (tabId: number, message: ExtensionMessage, frameId?: numbe
     console.error('Gloss message error:', err);
   });
 };
-
-function clearPendingTriggersForTab(tabId: number): void {
-  for (const [id, entry] of pendingTriggers.entries()) {
-    if (entry.tabId === tabId) {
-      clearTimeout(entry.timer);
-      pendingTriggers.delete(id);
-    }
-  }
-}
 
 function scheduleAutoSync(): void {
   if (accounts) return;
@@ -169,8 +153,8 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === CONTEXT_MENU_EXPLAIN_ID) {
     safeSendToTab(
       tab.id,
-      { action: 'trigger_explanation', text: info.selectionText },
-      info.frameId,
+      { action: 'explain_selection', text: info.selectionText },
+      info.frameId ?? 0,
     );
     return;
   }
@@ -223,29 +207,11 @@ chrome.commands.onCommand.addListener(async (command) => {
   if (command !== 'trigger_popup') return;
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id) return;
-
-  const tabId = tab.id;
-  clearPendingTriggersForTab(tabId);
-
-  triggerCounter += 1;
-  const triggerId = triggerCounter;
-
-  const timer = setTimeout(() => {
-    const entry = pendingTriggers.get(triggerId);
-    if (!entry || entry.tabId !== tabId) return;
-    pendingTriggers.delete(triggerId);
-    safeSendToTab(tabId, { action: 'show_empty_hint' }, 0);
-  }, CLAIM_TRIGGER_TIMEOUT_MS);
-
-  pendingTriggers.set(triggerId, { tabId, timer });
-
-  safeSendToTab(tabId, { action: 'trigger_explanation', triggerId });
+  if (tab?.id === undefined) return;
+  safeSendToTab(tab.id, { action: 'trigger_explanation', triggerId: shortcuts.begin(tab.id) });
 });
 
-chrome.tabs.onRemoved?.addListener((tabId) => {
-  clearPendingTriggersForTab(tabId);
-});
+chrome.tabs.onRemoved?.addListener((tabId) => shortcuts.close(tabId));
 
 // Remove old persistent credentials on upgrade. Credentials now live only in
 // trusted extension session storage, so a browser restart requires sign-in.
@@ -374,11 +340,7 @@ chrome.runtime.onMessage.addListener(
       return false;
 
     if (request.action === 'claim_trigger') {
-      const entry = pendingTriggers.get(request.triggerId);
-      if (entry) {
-        clearTimeout(entry.timer);
-        pendingTriggers.delete(request.triggerId);
-      }
+      sendResponse({ ok: shortcuts.claim(sender.tab?.id, request.triggerId) });
       return false;
     }
 

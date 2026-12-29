@@ -1,18 +1,53 @@
 import { tooltip } from './tooltip.ts';
-import { resolve } from 'node:path';
+import { resolve, join } from 'node:path';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import type { SavedWord } from '@gloss/core';
-import { chromium, expect } from '@playwright/test';
+import { chromium, expect, type Worker } from '@playwright/test';
 import { accessibilityIssues } from './accessibility.ts';
 
-function extensionContext() {
-  const extension = resolve('apps/extension/dist');
+function extensionContext(extension = resolve('apps/extension/dist')) {
   return chromium.launchPersistentContext('', {
     channel: 'chromium',
     headless: true,
     chromiumSandbox: !process.env.CI,
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
   });
+}
+
+// Chromium's headless shortcuts don't reach chrome.commands. Intercept the
+// registered handler in a temporary copy, leaving the packaged worker intact.
+async function withCommands() {
+  const dir = mkdtempSync(join(tmpdir(), 'gloss-commands-'));
+  cpSync(resolve('apps/extension/dist'), dir, { recursive: true });
+  const file = join(dir, 'background.js');
+  writeFileSync(
+    file,
+    `
+    const commands = chrome.commands.onCommand;
+    const add = commands.addListener.bind(commands);
+    commands.addListener = fn => { globalThis.runCommand = fn; add(fn); };
+  ` + readFileSync(file, 'utf8'),
+  );
+  try {
+    const context = await extensionContext(dir);
+    context.once('close', () => rmSync(dir, { recursive: true, force: true }));
+    return context;
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function shortcut(worker: Worker) {
+  await worker.evaluate(() =>
+    (
+      globalThis as typeof globalThis & {
+        runCommand: (command: string) => Promise<void>;
+      }
+    ).runCommand('trigger_popup'),
+  );
 }
 
 test(
@@ -394,7 +429,7 @@ test(
   'a phrase is chosen from a drawn caption, saved with its line, and the line replays',
   { timeout: 45_000 },
   async () => {
-    const context = await extensionContext();
+    const context = await withCommands();
     try {
       context.setDefaultTimeout(6_000);
       const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
@@ -466,10 +501,7 @@ test(
       await expect.poll(paused).toBe(false);
       // With nothing selected, the shortcut opens the caption for the keyboard.
       await expect.poll(time).toBeGreaterThan(4.4);
-      await worker.evaluate(async () => {
-        for (const tab of await chrome.tabs.query({}))
-          await chrome.tabs.sendMessage(tab.id!, { action: 'trigger_explanation' }).catch(() => {});
-      });
+      await shortcut(worker);
       await press('Nobody', false);
       expect(await paused()).toBe(true);
       for (const key of ['ArrowRight', 'ArrowRight', 'Enter', 'ArrowRight', 'ArrowRight', 'Enter'])
@@ -570,7 +602,7 @@ test(
 );
 
 test('native captions only become selectable while holding Alt or using the shortcut', async () => {
-  const context = await extensionContext();
+  const context = await withCommands();
   try {
     const page = await context.newPage();
     await page.route('https://reader.example/**', (route) =>
@@ -599,13 +631,61 @@ test('native captions only become selectable while holding Alt or using the shor
     await expect.poll(press.text).not.toContain('Look up crescent');
     await page.keyboard.up('Alt');
     const worker = context.serviceWorkers()[0];
-    await worker.evaluate(async () => {
-      for (const tab of await chrome.tabs.query({}))
-        await chrome.tabs.sendMessage(tab.id!, { action: 'trigger_explanation' }).catch(() => {});
-    });
+    await shortcut(worker);
     await press('Replay line', false);
     await press('crescent');
     await press('Look up “crescent”', false);
+  } finally {
+    await context.close();
+  }
+});
+
+test('one shortcut uses only the focused frame and ignores editable text', async () => {
+  const context = await withCommands();
+  try {
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+    const page = await context.newPage();
+    await worker.evaluate(() => {
+      const words: string[] = [];
+      Object.assign(globalThis, { words });
+      globalThis.fetch = async (input) => {
+        const word = String(input).split('/').at(-1)!;
+        words.push(word);
+        return Response.json([
+          {
+            word,
+            meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'An example.' }] }],
+          },
+        ]);
+      };
+    });
+    const requests = () =>
+      worker.evaluate(() => (globalThis as typeof globalThis & { words: string[] }).words);
+    await page.route('https://frames.example/**', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: route.request().url().endsWith('/inner')
+          ? '<p><span>focused</span></p>'
+          : '<p>stale</p><input value="private"><iframe src="/inner"></iframe>',
+      }),
+    );
+    await page.goto('https://frames.example/index');
+    const frame = page.frameLocator('iframe');
+    for (const scope of [page, frame])
+      await scope.locator('#gloss-extension-host').waitFor({ state: 'attached' });
+    await page.locator('p').selectText();
+    await page.locator('input').selectText();
+    await shortcut(worker);
+    await page.waitForTimeout(200);
+    expect(await requests()).toEqual([]);
+    await page.locator('p').selectText();
+    await frame.locator('span').dblclick();
+    expect(await frame.locator('span').evaluate(() => getSelection()?.toString())).toBe('focused');
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe('stale');
+    await shortcut(worker);
+    await expect.poll(requests).toEqual(['focused']);
+    await page.waitForTimeout(200);
+    expect(await requests()).toEqual(['focused']);
   } finally {
     await context.close();
   }

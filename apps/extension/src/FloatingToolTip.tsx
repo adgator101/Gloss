@@ -15,6 +15,7 @@ import {
   tokenizeCueLine,
 } from './services/subtitleService';
 import type { NativeCueState } from './services/subtitleService';
+import { claimShortcut, isEditableElement, isEditableEvent } from './services/shortcut';
 import { stopSpeaking } from './services/ttsService';
 import {
   isLookupCandidate,
@@ -129,6 +130,12 @@ function getSelectionAnchor(pageOnly = false): {
   }
 
   const range = selection.getRangeAt(0);
+  if (
+    [range.startContainer, range.endContainer].some((node) =>
+      isEditableElement(node instanceof Element ? node : node.parentElement),
+    )
+  )
+    return { text: '', anchor: null, rect: null };
   if (pageOnly && text && isCaptionSelection(range)) return { text: '', anchor: null, rect: null };
   const rect = range.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) {
@@ -152,18 +159,6 @@ function anchorToViewport(anchor: PageAnchor | null): SelectionCoords | null {
     y: anchor.pageY - window.scrollY,
     bottom: anchor.pageBottom - window.scrollY,
   };
-}
-
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  const tag = target.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  return (target as HTMLElement).isContentEditable;
-}
-
-function isEditableEvent(e: KeyboardEvent): boolean {
-  if (isEditableElement(e.target)) return true;
-  return e.composedPath().some((node) => isEditableElement(node));
 }
 
 function filterActiveSavedWords(raw: unknown): SavedWord[] {
@@ -772,43 +767,28 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       respond: (value: unknown) => void,
     ) => {
       if (request?.action === 'trigger_explanation') {
-        const { text: selectedText, anchor, contextSentence } = getSelectionAnchor();
-        const text = selectedText || request.text || '';
-        // With nothing selected, the shortcut opens the caption on screen.
-        const line =
-          !text.trim() && settingsRef.current.subtitleModeEnabled ? currentCaption() : undefined;
-
-        if (typeof request.triggerId === 'number') {
-          if (!text.trim() && !line) return;
-          if (isExtensionContextValid()) {
-            try {
-              chrome.runtime
-                .sendMessage({
-                  action: 'claim_trigger',
-                  triggerId: request.triggerId,
-                } satisfies ExtensionMessage)
-                .catch(() => {});
-            } catch {
-              // Ignore invalidated context.
-            }
-          }
-        }
-
-        if (line) {
-          pauseVideoIfNeeded(line.video);
-          lookupWord('', rectToPageAnchor(line.rect), {
-            contextSentence: line.text,
-            caption: line,
-          });
-        } else lookupWord(text, anchor, { contextSentence });
+        void claimShortcut(request.triggerId).then((accepted) => {
+          if (!accepted) return;
+          const { text, anchor, contextSentence } = getSelectionAnchor();
+          const line =
+            !text && settingsRef.current.subtitleModeEnabled ? currentCaption() : undefined;
+          if (line) {
+            pauseVideoIfNeeded(line.video);
+            lookupWord('', rectToPageAnchor(line.rect), {
+              contextSentence: line.text,
+              caption: line,
+            });
+          } else lookupWord(text, anchor, { contextSentence });
+        });
+      } else if (request?.action === 'explain_selection') {
+        const { text, anchor, contextSentence } = getSelectionAnchor();
+        lookupWord(request.text || text, anchor, { contextSentence });
       } else if (request?.action === 'capture_context') {
         if (settingsRef.current.saveContextSentence === false) return;
         const { contextSentence } = getSelectionAnchor();
         respond({ contextSentence, mediaTime: playbackTime() });
       } else if (request?.action === 'save_notice') {
         setNotice({ word: request.word, ok: request.ok, locked: request.locked });
-      } else if (request?.action === 'show_empty_hint') {
-        lookupWord('', null);
       } else if (request?.action === 'settings_updated' && request.settings) {
         setSettings(normalizeSettings(request.settings));
       }
@@ -855,7 +835,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       // Ignore right/middle clicks.
       if (e.button !== 0) return;
       if (isEventInsideExtension(e)) return;
-      if (isEditableElement(e.target)) return;
+      if (isEditableEvent(e)) return;
 
       const { text, anchor, rect, contextSentence } = getSelectionAnchor(true);
       if (!text || !anchor || !rect) {
@@ -891,7 +871,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       const mode = settingsRef.current.doubleClickMode;
       if (mode === 'off') return;
       if (mode === 'alt' && !e.altKey) return;
-      if (isEventInsideExtension(e) || isEditableElement(e.target)) return;
+      if (isEventInsideExtension(e) || isEditableEvent(e)) return;
 
       const { text, anchor, contextSentence } = getSelectionAnchor(true);
       if (!text || !isLookupCandidate(text)) return;
