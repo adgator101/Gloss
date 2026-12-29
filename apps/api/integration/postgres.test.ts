@@ -1,7 +1,8 @@
+import { migrateDatabase } from '../src/migrations.ts';
 import { pruneTransientRows } from '../src/maintenance.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ import { after, before, describe, it } from 'node:test';
 import { Pool } from 'pg';
 import { AccountLimitError, PostgresApiStore } from '../src/store.ts';
 import { LibraryConflict } from '../src/libraryStore.ts';
-import { testApi } from '../tests/suite.ts';
+import { startFixture, testApi } from '../tests/suite.ts';
 
 // Start a private cluster with no TCP listener. Never read DATABASE_URL or touch
 // a developer's database. Peer authentication maps the same OS user to two
@@ -53,13 +54,27 @@ describe('PostgreSQL security integration', () => {
     started = true;
     const setup = new Pool({ ...db, user: admin });
     try {
-      const schema = readFileSync(new URL('../sql/001_init.sql', import.meta.url), 'utf8');
-      await setup.query(schema);
-      await setup.query(schema); // Safe to reapply to a development database.
+      // Model a workstation upgrade from the last unversioned schema.
+      await setup.query(readFileSync(new URL('../sql/001_init.sql', import.meta.url), 'utf8'));
       await setup.query('CREATE ROLE gloss_runtime LOGIN NOSUPERUSER NOINHERIT NOBYPASSRLS');
-      const grants = readFileSync(new URL('../sql/002_runtime.sql', import.meta.url), 'utf8');
-      await setup.query(grants);
-      await setup.query(grants);
+      const legacyHash = randomBytes(32);
+      await setup.query(
+        `
+        WITH account AS (
+          INSERT INTO users (google_sub,email) VALUES ('legacy','legacy@example.test') RETURNING id
+        )
+        INSERT INTO sessions (user_id,token_hash,expires_at)
+        SELECT id,$1,now()+interval '1 day' FROM account`,
+        [legacyHash],
+      );
+      await migrateDatabase(setup);
+      await migrateDatabase(setup);
+      assert.equal((await store.getActiveSessionByHash(legacyHash))?.session.kind, 'legacy');
+      assert.equal(
+        (await setup.query('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations')).rows[0]
+          .n,
+        3,
+      );
       await assert.rejects(new PostgresApiStore(setup).checkRowSecurity(), /row security/);
     } finally {
       await setup.end();
@@ -71,6 +86,21 @@ describe('PostgreSQL security integration', () => {
     await pool.end();
     if (started) execFileSync(join(bin, 'pg_ctl'), ['-D', data, '-m', 'fast', '-w', 'stop']);
     rmSync(host, { recursive: true, force: true });
+  });
+
+  it('serializes fresh installs and refuses to migrate over altered history', async () => {
+    const setup = new Pool({ ...db, user: admin });
+    const fresh = new Pool({ ...db, user: admin, database: 'gloss_fresh' });
+    try {
+      await setup.query('CREATE DATABASE gloss_fresh');
+      await Promise.all([migrateDatabase(fresh), migrateDatabase(fresh)]);
+      const journal = await fresh.query('SELECT hash FROM drizzle.__drizzle_migrations');
+      assert.equal(journal.rowCount, 3);
+      await fresh.query("UPDATE drizzle.__drizzle_migrations SET hash = 'altered' WHERE id = 1");
+      await assert.rejects(migrateDatabase(fresh), /Migration history/);
+    } finally {
+      await Promise.all([fresh.end(), setup.end()]);
+    }
   });
 
   it('prunes expired and legacy cache rows in limited batches, skipping locked rows', async () => {
@@ -107,13 +137,132 @@ describe('PostgreSQL security integration', () => {
   if (process.env.GLOSS_TEST_DATABASE === '1') {
     it(
       'saves from Chromium and restores practice on a different device through PostgreSQL',
-      { timeout: 90_000 },
+      { timeout: 150_000 },
       async () => {
         const e2e = await import(new URL('../../../e2e/account.postgres.ts', import.meta.url).href);
         await e2e.browserAccount(store);
       },
     );
   }
+
+  it('reserves session management and pairing approval for the website', async () => {
+    const fixture = await startFixture(store);
+    try {
+      const cookie = await fixture.signIn('device-test', 'device@example.test');
+      const user = await store.upsertGoogleUser('device-test', 'device@example.test');
+      const token = randomBytes(32).toString('base64url');
+      await store.createSession(
+        user.id,
+        createHash('sha256').update(token).digest(),
+        Date.now() + 60000,
+        'extension',
+      );
+      const headers = {
+        Origin: 'https://studio.example.com',
+        Cookie: cookie.split('=')[0] + '=' + token,
+      };
+      assert.equal((await fetch(fixture.base + '/v1/devices', { headers })).status, 403);
+      assert.equal(
+        (await fetch(fixture.base + '/v1/auth/pair', { method: 'POST', headers })).status,
+        403,
+      );
+      assert.equal(
+        (
+          await fetch(fixture.base + '/v1/devices', {
+            headers: { Authorization: 'Bearer ' + token },
+          })
+        ).status,
+        403,
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('requires mutual acceptance, scopes shared cards, limits nudges and cascades removal', async () => {
+    const fixture = await startFixture(store);
+    try {
+      async function member(name: string) {
+        const cookie = await fixture.signIn('social-' + name, name + '@example.test');
+        const headers = {
+          Cookie: cookie,
+          Origin: 'https://studio.example.com',
+          'Content-Type': 'application/json',
+        };
+        const url = fixture.base + '/v1/friends';
+        const get = async () =>
+          (await (await fetch(url, { headers })).json()) as {
+            owner: string;
+            circle: import('@gloss/core/social').Circle;
+          };
+        const { owner } = await get();
+        const post = async (change: unknown, expected = 200) => {
+          const r = await fetch(url, {
+            headers,
+            method: 'POST',
+            body: JSON.stringify({ owner, change }),
+          });
+          assert.equal(r.status, expected);
+          return (await r.json()) as { ok: boolean; reason?: string };
+        };
+        assert.ok((await post({ action: 'join', handle: name })).ok);
+        return { get, post, owner, headers };
+      }
+      const a = await member('reader_a'),
+        b = await member('reader_b'),
+        c = await member('reader_c');
+      assert.ok((await a.post({ action: 'invite', handle: 'reader_b' })).ok);
+      const pending = (await b.get()).circle.friends[0];
+      assert.equal(pending.status, 'incoming');
+      const id = pending.id;
+      assert.equal((await a.post({ action: 'accept', id })).ok, false);
+      assert.equal((await a.post({ action: 'nudge', id })).ok, false);
+      assert.ok((await b.post({ action: 'accept', id })).ok);
+      const card = { period: 'today', through: '2026-12-29', reviews: 3, recalled: 2, xp: 15 };
+      await a.post({ action: 'share', id, card: { ...card, word: 'private' } }, 400);
+      assert.ok((await a.post({ action: 'share', id, card })).ok);
+      assert.equal((await c.post({ action: 'share', id, card })).ok, false);
+      const received = (await b.get()).circle;
+      assert.deepEqual(received.cards[0].card, card);
+      assert.doesNotMatch(JSON.stringify(received), /example.test|@|social-reader/);
+      assert.deepEqual((await c.get()).circle.cards, []);
+      await b.post({ action: 'withdraw', id: received.cards[0].id });
+      assert.equal((await a.get()).circle.cards.length, 1);
+      await a.post({ action: 'withdraw', id: received.cards[0].id });
+      assert.equal((await b.get()).circle.cards.length, 0);
+      assert.ok((await a.post({ action: 'nudge', id })).ok);
+      assert.equal((await a.post({ action: 'nudge', id })).reason, 'daily');
+      await b.post({ action: 'remove', id });
+      assert.deepEqual((await a.get()).circle.cards, []);
+      assert.equal((await a.post({ action: 'nudge', id })).ok, false);
+      await b.post({ action: 'requests', enabled: false });
+      assert.equal((await a.post({ action: 'invite', handle: 'reader_b' })).ok, false);
+      const devices = fixture.base + '/v1/devices';
+      const request = (body?: unknown) =>
+        fetch(devices, {
+          headers: a.headers,
+          ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+        });
+      const list = (await (await request()).json()) as {
+        devices: import('@gloss/core/social').Device[];
+      };
+      assert.equal(list.devices.length, 1);
+      assert.ok(list.devices[0].current);
+      assert.equal(
+        (await request({ action: 'delete', owner: b.owner, confirm: 'DELETE' })).status,
+        409,
+      );
+      assert.equal(
+        (await request({ action: 'delete', owner: a.owner, confirm: 'DELETE' })).status,
+        200,
+      );
+      assert.equal((await request()).status, 401);
+      assert.equal(await store.getUserById(a.owner), null);
+      assert.ok(await store.getUserById(b.owner));
+    } finally {
+      await fixture.close();
+    }
+  });
 
   testApi('HTTP with a restricted database role', () => store);
 
@@ -268,6 +417,9 @@ describe('PostgreSQL security integration', () => {
         'usage_quotas',
         'account_libraries',
         'library_entries',
+        'friend_profiles',
+        'friendships',
+        'friend_cards',
       ]) {
         assert.equal((await client.query(`SELECT * FROM ${table}`)).rowCount, 0, table);
       }

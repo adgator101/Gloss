@@ -1,3 +1,4 @@
+import { scopedAccount, type AccountQueries } from './connections.ts';
 import type { DictionaryEntry } from '@gloss/core/wordType';
 
 import { AccountLimitError, readLibrary, writeLibrary, type LibraryRow } from './libraryStore.ts';
@@ -12,7 +13,10 @@ export interface UserRow {
   email: string;
 }
 
+export type SessionKind = 'web' | 'extension' | 'pair' | 'legacy';
 export interface SessionRow {
+  kind?: SessionKind;
+  createdAt?: number;
   id: string;
   userId: string;
   tokenHash: Uint8Array;
@@ -79,6 +83,7 @@ export interface PutRecordResult {
 }
 
 export interface ApiStore {
+  account?<T>(owner: string, fn: (queries: AccountQueries) => Promise<T>): Promise<T>;
   getLibraryVersion(userId: string): Promise<number | null>;
   getLibrary(userId: string, since?: number): Promise<LibraryRow | null>;
   putLibrary(
@@ -86,11 +91,17 @@ export interface ApiStore {
     expected: number,
     envelope: string,
     patch?: LibraryPatch,
+    keepSession?: string,
   ): Promise<number | null>;
   consumePairing(hash: Uint8Array, now: number): Promise<string | null>;
   upsertGoogleUser(googleSub: string, email: string): Promise<UserRow>;
   getUserById(userId: string): Promise<UserRow | null>;
-  createSession(userId: string, tokenHash: Uint8Array, expiresAt: number): Promise<SessionRow>;
+  createSession(
+    userId: string,
+    tokenHash: Uint8Array,
+    expiresAt: number,
+    kind?: SessionKind,
+  ): Promise<SessionRow>;
   getActiveSessionByHash(
     tokenHash: Uint8Array,
     now?: number,
@@ -176,7 +187,7 @@ export class PostgresApiStore implements ApiStore {
            AND NOT has_schema_privilege(current_user,'public','CREATE')
            AND current_setting('server_version_num')::int >= 150000 AS active
        FROM unnest(ARRAY['users','sessions','vaults','vault_records','usage_quotas','account_libraries',
-          'library_entries','library_words','library_practice_sessions','library_activity_days','library_stats']) t(name)
+          'library_entries','library_words','library_practice_sessions','library_activity_days','library_stats','friend_profiles','friendships','friend_cards']) t(name)
        JOIN pg_class c ON c.oid=t.name::regclass`,
     );
     if (!result.rows[0]?.active) {
@@ -200,10 +211,23 @@ export class PostgresApiStore implements ApiStore {
     return this.withTenant(userId, (client) => readLibrary(client, userId, since));
   }
 
-  async putLibrary(userId: string, expected: number, envelope: string, patch?: LibraryPatch) {
-    return this.withTenant(userId, (client) =>
-      writeLibrary(client, userId, expected, envelope, patch),
-    );
+  account<T>(owner: string, fn: (queries: AccountQueries) => Promise<T>) {
+    return this.withTenant(owner, (client) => fn(scopedAccount(client, owner)));
+  }
+
+  async putLibrary(
+    userId: string,
+    expected: number,
+    envelope: string,
+    patch?: LibraryPatch,
+    keepSession?: string,
+  ) {
+    return this.withTenant(userId, async (client) => {
+      const version = await writeLibrary(client, userId, expected, envelope, patch);
+      if (version && keepSession)
+        await scopedAccount(client, userId).revoke({ except: keepSession });
+      return version;
+    });
   }
 
   async consumePairing(hash: Uint8Array, now: number) {
@@ -275,15 +299,16 @@ export class PostgresApiStore implements ApiStore {
     userId: string,
     tokenHash: Uint8Array,
     expiresAt: number,
+    kind: SessionKind = 'web',
   ): Promise<SessionRow> {
     return this.withTenant(userId, async (client) => {
       const res = await client.query<{ id: string }>(
-        `INSERT INTO sessions (user_id, token_hash, expires_at)
-         VALUES ($1, $2, to_timestamp($3 / 1000.0))
+        `INSERT INTO sessions (user_id, token_hash, expires_at,kind)
+         VALUES ($1, $2, to_timestamp($3 / 1000.0),$4)
          RETURNING id`,
-        [userId, Buffer.from(tokenHash), expiresAt],
+        [userId, Buffer.from(tokenHash), expiresAt, kind],
       );
-      return { id: res.rows[0].id, userId, tokenHash, expiresAt, revokedAt: null };
+      return { id: res.rows[0].id, userId, tokenHash, expiresAt, revokedAt: null, kind };
     });
   }
 
@@ -294,8 +319,14 @@ export class PostgresApiStore implements ApiStore {
   ): Promise<T | null> {
     const hash = Buffer.from(tokenHash);
     return this.withScope('app.session_hash', hash.toString('hex'), async (client) => {
-      const res = await client.query<{ id: string; user_id: string; expires_at: Date }>(
-        `SELECT id, user_id, expires_at FROM sessions
+      const res = await client.query<{
+        id: string;
+        user_id: string;
+        expires_at: Date;
+        kind: SessionKind;
+        created_at: Date;
+      }>(
+        `SELECT id, user_id, expires_at, kind, created_at FROM sessions
          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > to_timestamp($2 / 1000.0)`,
         [hash, now],
       );
@@ -307,6 +338,8 @@ export class PostgresApiStore implements ApiStore {
         userId: row.user_id,
         tokenHash,
         expiresAt: row.expires_at.getTime(),
+        createdAt: row.created_at.getTime(),
+        kind: row.kind,
         revokedAt: null,
       });
     });

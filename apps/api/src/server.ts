@@ -1,3 +1,4 @@
+import { socialAction } from '@gloss/core/social';
 import { referenceHeader } from '@gloss/core/errors';
 import { requestTrace, type FailureTrace } from './trace.ts';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
@@ -9,7 +10,7 @@ import { libraryPatch, oversizedLibraryPatch } from '@gloss/core/libraryRecords'
 import { LibraryConflict } from './libraryStore.ts';
 import type { ApiConfig } from './config.ts';
 import { AccountLimitError, RECORD_PAGE_SIZE } from './store.ts';
-import type { ApiStore, RecordType, UserRow } from './store.ts';
+import type { ApiStore, RecordType, UserRow, SessionRow } from './store.ts';
 import {
   isPublicWord,
   lookupLexicalRelations,
@@ -65,9 +66,16 @@ const recordPutSchema = z.strictObject({
   deleted: z.boolean(),
   updatedAtMs: z.int().check(z.nonnegative(), z.maximum(8_640_000_000_000_000)),
 });
+const deviceAction = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('revoke'), id: z.uuid(), owner: z.uuid() }),
+  z.strictObject({ action: z.literal('all'), owner: z.uuid() }),
+  z.strictObject({ action: z.literal('delete'), owner: z.uuid(), confirm: z.literal('DELETE') }),
+]);
+const socialWrite = z.strictObject({ owner: z.uuid(), change: socialAction });
 const libraryPutSchema = z.strictObject({
   expectedVersion: z.int().check(z.nonnegative()),
   patch: z.optional(libraryPatch),
+  rotate: z.optional(z.literal(true)),
   envelope: z.strictObject({
     format: z.enum(['gloss-sync-vault', 'gloss-library']),
     ownerId: z.uuid(),
@@ -223,13 +231,13 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
 
   async function requireAuth(
     req: IncomingMessage,
-  ): Promise<{ user: UserRow; tokenHash: Uint8Array }> {
+  ): Promise<{ user: UserRow; tokenHash: Uint8Array; session: SessionRow }> {
     const token = extractSessionToken(req);
     if (!token) throw new HttpError(401, 'Sign in required.');
     const tokenHash = sha256(token);
     const active = await store.getActiveSessionByHash(tokenHash, now());
     if (!active) throw new HttpError(401, 'Session expired or revoked.');
-    return { user: active.user, tokenHash };
+    return { user: active.user, tokenHash, session: active.session };
   }
 
   async function enforceRateLimit(bucket: string, limit: number, windowMs: number) {
@@ -300,6 +308,7 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
             dictionaryProxy: true,
             encryptedVaultSync: true,
             libraryRecords: true,
+            friends: Boolean(store.account),
           },
         });
       }
@@ -397,10 +406,22 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
       if (method === 'POST' && path === '/v1/auth/pair') {
         if (origin !== config.webOrigin || req.headers.authorization)
           throw new HttpError(403, 'Use the Gloss website to link an extension.');
-        const { user } = await requireAuth(req);
+        const { user, session } = await requireAuth(req);
+        if (session.kind === 'extension')
+          throw new HttpError(403, 'Use the Gloss website to link an extension.');
+        if (
+          req.headers['content-length'] !== '0' &&
+          (req.headers['content-length'] || req.headers['transfer-encoding'])
+        ) {
+          const request = z
+            .strictObject({ owner: z.optional(z.uuid()) })
+            .safeParse(await readJsonBody(req, 1024));
+          if (!request.success || (request.data.owner && request.data.owner !== user.id))
+            throw new HttpError(409, 'Account changed.');
+        }
         await enforceRateLimit('pair:' + user.id, 5, 60_000);
         const code = randomBytes(24).toString('base64url');
-        await store.createSession(user.id, pairingHash(code), now() + 120_000);
+        await store.createSession(user.id, pairingHash(code), now() + 120_000, 'pair');
         return send(200, { code });
       }
       if (method === 'POST' && path === '/v1/auth/redeem') {
@@ -414,11 +435,60 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         const userId = await store.consumePairing(pairingHash(parsed.data.code), now());
         if (!userId) throw new HttpError(401, 'Linking code expired or already used.');
         const token = randomBytes(32).toString('base64url');
-        await store.createSession(userId, sha256(token), now() + config.sessionTtlSeconds * 1000);
+        await store.createSession(userId, sha256(token), now() + 30 * 86400000, 'extension');
         return send(200, { token });
       }
+      if (
+        (path === '/v1/friends' || path === '/v1/devices') &&
+        (method === 'GET' || method === 'POST')
+      ) {
+        const { user, session } = await requireAuth(req);
+        if (!store.account) throw new HttpError(503, 'Account storage unavailable.');
+        await enforceRateLimit('account:' + user.id, 100, 60_000);
+        if (path === '/v1/friends') {
+          if (method === 'GET' && url.searchParams.get('view') === 'updates')
+            return send(200, {
+              owner: user.id,
+              update: await store.account(user.id, (q) => q.updates()),
+            });
+          if (method === 'GET')
+            return send(200, {
+              owner: user.id,
+              circle: await store.account(user.id, (q) => q.circle()),
+            });
+          const parsed = socialWrite.safeParse(await readJsonBody(req, 4096));
+          if (!parsed.success) throw new HttpError(400, 'Invalid friend action.');
+          const { owner, change } = parsed.data;
+          if (owner !== user.id) throw new HttpError(409, 'Account changed.');
+          if (change.action === 'invite' || change.action === 'join')
+            await enforceRateLimit('invite:' + user.id, 20, 3600000);
+          return send(200, await store.account(owner, (q) => q.change(change)));
+        }
+        if (req.headers.authorization || session.kind === 'extension')
+          throw new HttpError(403, 'Manage sessions on the website.');
+        if (method === 'GET')
+          return send(200, {
+            owner: user.id,
+            devices: await store.account(user.id, (q) => q.devices(session.id)),
+          });
+        if (origin !== config.webOrigin) throw new HttpError(403, 'Website required.');
+        const parsed = deviceAction.safeParse(await readJsonBody(req, 1024));
+        if (!parsed.success) throw new HttpError(400, 'Invalid account action.');
+        const action = parsed.data;
+        if (action.owner !== user.id) throw new HttpError(409, 'Account changed.');
+        if (action.action === 'delete') {
+          if (session.kind !== 'web' || !session.createdAt || now() - session.createdAt > 600000)
+            return send(200, { ok: false, reauth: true });
+          await store.account(user.id, (q) => q.erase());
+        } else {
+          await store.account(user.id, (q) =>
+            q.revoke(action.action === 'all' ? { all: true } : { only: action.id }),
+          );
+        }
+        return send(200, { ok: true });
+      }
       if (path === '/v1/library' && (method === 'GET' || method === 'PUT')) {
-        const { user } = await requireAuth(req);
+        const { user, session } = await requireAuth(req);
         await enforceRateLimit('library:' + user.id, 180, 60_000);
         if (method === 'GET') {
           if (url.searchParams.get('view') === 'version') {
@@ -434,7 +504,17 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         if (oversizedLibraryPatch(body)) throw new HttpError(413, 'Too many library records.');
         const parsed = libraryPutSchema.safeParse(body);
         if (!parsed.success) throw new HttpError(400, 'Invalid encrypted library.');
-        const { expectedVersion, envelope, patch } = parsed.data;
+        const { expectedVersion, envelope, patch, rotate } = parsed.data;
+        if (
+          rotate &&
+          (!patch ||
+            !expectedVersion ||
+            session.kind === 'extension' ||
+            req.headers.authorization ||
+            origin !== config.webOrigin ||
+            !store.account)
+        )
+          throw new HttpError(403, 'Use the website to change credentials.');
         if ((envelope.format === 'gloss-library') !== !!patch)
           throw new HttpError(400, 'Invalid library format.');
         if (envelope.ownerId !== user.id) throw new HttpError(403, 'Account changed.');
@@ -443,6 +523,7 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
           expectedVersion,
           JSON.stringify(envelope),
           patch,
+          rotate ? session.id : undefined,
         );
         if (!version) throw new HttpError(409, 'Reload the current library.');
         return send(200, { version });

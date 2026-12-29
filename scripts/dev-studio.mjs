@@ -2,18 +2,11 @@
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  writeFileSync,
-  rmdirSync,
-} from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, writeFileSync, rmdirSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { migrateDatabase } from '../apps/api/src/migrations.ts';
 import { Pool } from 'pg';
 import { loadConfig } from '../apps/api/src/config.ts';
 import { createApiHandler } from '../apps/api/src/server.ts';
@@ -97,6 +90,7 @@ async function linkLocally(req, res) {
     user.id,
     createHash('sha256').update(token).digest(),
     Date.now() + 86400000,
+    'extension',
   );
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ token }));
@@ -165,15 +159,10 @@ try {
   started = true;
   const owner = new Pool({ ...options, user: admin });
   try {
-    await owner.query(
-      readFileSync(new URL('../apps/api/sql/001_init.sql', import.meta.url), 'utf8'),
-    );
     if (!(await owner.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [runtime])).rowCount) {
       await owner.query('CREATE ROLE gloss_runtime LOGIN NOSUPERUSER NOINHERIT NOBYPASSRLS');
     }
-    await owner.query(
-      readFileSync(new URL('../apps/api/sql/002_runtime.sql', import.meta.url), 'utf8'),
-    );
+    await migrateDatabase(owner);
   } finally {
     await owner.end();
   }
