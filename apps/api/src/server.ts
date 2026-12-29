@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRemoteJWKSet, EncryptJWT, jwtDecrypt, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import * as z from 'zod/mini';
 import { isLookupCandidate, sanitizeWord } from '@gloss/core/dictionary';
-import { libraryPatch } from '@gloss/core/libraryRecords';
+import { libraryPatch, oversizedLibraryPatch } from '@gloss/core/libraryRecords';
 import { LibraryConflict } from './libraryStore.ts';
 import type { ApiConfig } from './config.ts';
 import { AccountLimitError, RECORD_PAGE_SIZE } from './store.ts';
@@ -414,7 +414,9 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
             throw new HttpError(400, 'Invalid library revision.');
           return send(200, { ownerId: user.id, library: await store.getLibrary(user.id, since) });
         }
-        const parsed = libraryPutSchema.safeParse(await readJsonBody(req, 16 * 1024 * 1024));
+        const body = await readJsonBody(req, 16 * 1024 * 1024);
+        if (oversizedLibraryPatch(body)) throw new HttpError(413, 'Too many library records.');
+        const parsed = libraryPutSchema.safeParse(body);
         if (!parsed.success) throw new HttpError(400, 'Invalid encrypted library.');
         const { expectedVersion, envelope, patch } = parsed.data;
         if ((envelope.format === 'gloss-library') !== !!patch)

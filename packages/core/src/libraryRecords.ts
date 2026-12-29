@@ -13,7 +13,19 @@ export const libraryRecord = z.strictObject({
   ...id,
   ciphertext: z.string().check(z.minLength(24), z.regex(/^[a-zA-Z0-9+/]+={0,2}$/)),
 });
-const maxRecords = Object.values(recordLimits).reduce((a, b) => a + b);
+export const maxRecords = Object.values(recordLimits).reduce((a, b) => a + b);
+// Check lengths before the schema visits every element and allocates issues.
+// A full replacement may legitimately insert and remove maxRecords rows each.
+export function oversizedLibraryPatch(body: unknown): boolean {
+  if (!body || typeof body !== 'object' || !('patch' in body)) return false;
+  const { patch } = body;
+  if (!patch || typeof patch !== 'object') return false;
+  return (
+    ('insert' in patch && Array.isArray(patch.insert) && patch.insert.length > maxRecords) ||
+    ('remove' in patch && Array.isArray(patch.remove) && patch.remove.length > maxRecords)
+  );
+}
+
 export const libraryPatch = z
   .strictObject({
     insert: z.array(libraryRecord).check(z.maxLength(maxRecords)),

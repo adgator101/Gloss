@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { maxRecords } from '@gloss/core/libraryRecords';
 import { loadConfig } from '../src/config.ts';
 import { createApiHandler } from '../src/server.ts';
 import { assessPronunciationEphemeral } from '../src/services/speechCoach.ts';
@@ -337,19 +338,23 @@ export function testApi(name: string, createStore: () => ApiStore) {
       assert.notEqual(other.ownerId, ownerId);
       const indexed = { ...envelope, format: 'gloss-library' };
       const row = { kind: 'stats', ...wrap };
-      const convert = (insert: unknown[]) =>
+      const convert = (insert: unknown[], remove: unknown[] = []) =>
         fetch(url, {
           method: 'PUT',
           headers,
           body: JSON.stringify({
             expectedVersion: 2,
             envelope: indexed,
-            patch: { insert, remove: [] },
+            patch: { insert, remove },
           }),
         });
       assert.equal((await write(alice, 2, indexed)).status, 400);
       assert.equal((await convert([{ ...row, totalReviews: 35 }])).status, 400);
       assert.equal((await convert([row, row])).status, 400);
+      const tooMany = Array(maxRecords + 1).fill(null);
+      assert.equal((await convert(tooMany)).status, 413);
+      assert.equal((await convert([], tooMany)).status, 413);
+      assert.equal(await fx.store.getLibraryVersion(ownerId), 2);
       assert.equal((await convert([row, { ...row, iv: 'd'.repeat(16) }])).status, 413);
       assert.equal((await convert([row])).status, 200);
       assert.equal((await write(alice, 3)).status, 409);
