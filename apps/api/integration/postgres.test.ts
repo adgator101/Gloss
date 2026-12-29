@@ -134,6 +134,17 @@ describe('PostgreSQL security integration', () => {
     ]);
   });
 
+  if (process.env.GLOSS_TEST_FIREFOX === '1') {
+    it(
+      'approves and unlocks two clean Firefox installations without registering their IDs',
+      { timeout: 120000 },
+      async () => {
+        const e2e = await import(new URL('../../../e2e/firefox/account.mjs', import.meta.url).href);
+        await e2e.firefoxAccounts(store);
+      },
+    );
+  }
+
   if (process.env.GLOSS_TEST_DATABASE === '1') {
     it(
       'saves from Chromium and restores practice on a different device through PostgreSQL',

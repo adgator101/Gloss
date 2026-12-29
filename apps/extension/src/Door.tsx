@@ -5,7 +5,8 @@ import {
   ACCOUNT_CHANGE,
   inspectAccount,
   linkExtension,
-  localBuild,
+  autoConnect,
+  firefox,
   logoutAccount,
   SignedOut,
   extensionSignOutWarning,
@@ -22,13 +23,12 @@ async function inspect() {
     return await inspectAccount();
   } catch (cause) {
     // On this computer there is nobody else to link to.
-    if (!localBuild || !(cause instanceof SignedOut)) throw cause;
+    if (!autoConnect || !(cause instanceof SignedOut)) throw cause;
     await linkExtension();
     return inspectAccount();
   }
 }
 
-// Linking and unlocking happen right here, without a detour through a tab.
 export function Door({ children }: { children: ReactNode }) {
   const [stage, setStage] = useState<Stage>('loading');
   const [owner, setOwner] = useState<Profile>();
@@ -126,9 +126,11 @@ export function Door({ children }: { children: ReactNode }) {
         <>
           <p>Sign in on the website and approve this browser. Then unlock your wordbook here.</p>
           {web('Connect with Gloss')}
-          <button className="link-btn" onClick={() => setManual(!manual)}>
-            Use a code instead
-          </button>
+          {!firefox && (
+            <button className="link-btn" onClick={() => setManual(!manual)}>
+              Use a code instead
+            </button>
+          )}
         </>
       )}
       {stage === 'offline' && (
@@ -165,7 +167,7 @@ export function Door({ children }: { children: ReactNode }) {
           <button onClick={() => setRecovery(!recovery)}>
             Use {recovery ? 'passphrase' : 'recovery key'}
           </button>
-          {!localBuild && (
+          {!autoConnect && (
             <button onClick={() => void logoutAccount().catch((e) => setError(message(e)))}>
               Disconnect
             </button>

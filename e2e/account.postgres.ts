@@ -173,6 +173,9 @@ export async function browserAccount(store: ApiStore) {
     await studio.bringToFront();
     await click(studio, 'Connect extension');
     await expect(studio.getByText(/Connected! Open Gloss/)).toBeVisible({ timeout: 20000 });
+    await expect(
+      studio.locator('.account-security li').filter({ hasText: 'Browser extension' }),
+    ).toHaveCount(1);
     await bundled.bringToFront();
     await unlock(bundled);
     await worker.evaluate(() => Object.assign(globalThis, { loseReply: true }));

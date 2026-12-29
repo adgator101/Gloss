@@ -19,7 +19,6 @@ delete manifest.minimum_chrome_version;
 delete manifest.key;
 delete manifest.oauth2;
 
-// Keep "identity" for cross-browser Google OAuth; drop Chromium-only "offscreen".
 manifest.permissions = (manifest.permissions ?? []).filter((p) => p !== 'offscreen');
 
 manifest.background = {
@@ -32,14 +31,18 @@ manifest.browser_specific_settings = {
     id: 'gloss@adgator101.github.io',
     // Firefox 140+ provides the built-in data_collection_permissions consent UI.
     strict_min_version: '140.0',
-    // Core lookups require no account or tracking. Google Sign-In & Drive appDataFolder
-    // sync are strictly opt-in. Review before AMO submission whether synced sourceUrl /
-    // contextSentence fields warrant adding "browsingActivity" or "websiteContent", or
-    // whether user-triggered dictionary lookups affect classification.
-    data_collection_permissions: {
-      required: ['none'],
-      optional: ['authenticationInfo', 'personallyIdentifyingInfo'],
-    },
+    data_collection_permissions:
+      process.env.GLOSS_OFFLINE_TEST === '1'
+        ? { required: ['none'], optional: ['authenticationInfo', 'personallyIdentifyingInfo'] }
+        : {
+            required: [
+              'authenticationInfo',
+              'personallyIdentifyingInfo',
+              'websiteContent',
+              'browsingActivity',
+              'searchTerms',
+            ],
+          },
   },
 };
 

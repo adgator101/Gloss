@@ -228,8 +228,7 @@ chrome.commands.onCommand.addListener(async (command) => {
 
 chrome.tabs.onRemoved?.addListener((tabId) => shortcuts.close(tabId));
 
-// Remove old persistent credentials on upgrade. Credentials now live only in
-// trusted extension session storage, so a browser restart requires sign-in.
+// Discard legacy Google Drive credentials on upgrade.
 void chrome.storage.local
   .remove?.([AUTH_STATE_STORAGE_KEY, AUTH_TOKEN_STORAGE_KEY])
   .catch(() => {});

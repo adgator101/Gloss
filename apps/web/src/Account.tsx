@@ -32,7 +32,8 @@ import {
   unlockAccount,
   extensionSignOutWarning,
   linkExtension,
-  localBuild,
+  autoConnect,
+  firefox,
   studioOrigin,
   SignedOut,
   ACCOUNT_CHANGE,
@@ -109,14 +110,14 @@ function AccountAccess({ children }: { children: ReactNode }) {
       if (
         area === 'session' &&
         'glossAccount' in changes &&
-        (!localBuild || (changes.glossAccount as chrome.storage.StorageChange).oldValue)
+        (!autoConnect || (changes.glossAccount as chrome.storage.StorageChange).oldValue)
       )
         reset();
     };
 
     const inspect = () =>
       inspectAccount().catch(async (err) => {
-        if (!embedded || !localBuild || !(err instanceof SignedOut)) throw err;
+        if (!embedded || !autoConnect || !(err instanceof SignedOut)) throw err;
         await linkExtension();
         return inspectAccount();
       });
@@ -270,9 +271,11 @@ function AccountAccess({ children }: { children: ReactNode }) {
                 >
                   Connect with Gloss
                 </a>
-                <button type="button" className="link-btn" onClick={() => setManual(!manual)}>
-                  Use a code instead
-                </button>
+                {!firefox && (
+                  <button type="button" className="link-btn" onClick={() => setManual(!manual)}>
+                    Use a code instead
+                  </button>
+                )}
                 {manual && (
                   <label>
                     Linking code
@@ -433,10 +436,12 @@ export function AccountControl({
 }
 
 function Pairing({
+  onConnected,
   busy,
   run,
 }: {
   busy: boolean;
+  onConnected: () => void;
   run: (operation: () => Promise<void>) => Promise<void>;
 }) {
   const profile = useContext(User);
@@ -459,7 +464,7 @@ function Pairing({
   }, [pair]);
   async function generate() {
     const expires = Date.now() + 120000;
-    const { code } = await api<{ code: string }>('auth/pair', {});
+    const { code } = await api<{ code: string }>('auth/pair', { owner: profile?.id });
     setSeconds(Math.ceil((expires - Date.now()) / 1000));
     setCopied(false);
     setPair({ code, expires });
@@ -471,12 +476,12 @@ function Pairing({
       </h2>
       {embedded ? (
         <p>
-          {localBuild
+          {autoConnect
             ? 'This browser connects to your local account automatically.'
             : 'This browser stays connected for up to 30 days.'}{' '}
           Unlock your wordbook again after restarting.
         </p>
-      ) : localBuild ? (
+      ) : autoConnect ? (
         <p>
           The local extension connects automatically. Open Gloss in your browser toolbar and enter
           your wordbook passphrase.
@@ -529,10 +534,12 @@ function Pairing({
             Connect the Gloss extension installed in this browser to {profile?.email}. Unlock it
             separately to keep your words private.
           </p>
-          {profile && <ConnectButton owner={profile.id} />}
-          <button className="link-btn" disabled={busy} onClick={() => void run(generate)}>
-            Use a linking code instead
-          </button>
+          {profile && <ConnectButton owner={profile.id} onConnected={onConnected} />}
+          {!firefox && (
+            <button className="link-btn" disabled={busy} onClick={() => void run(generate)}>
+              Use a linking code instead
+            </button>
+          )}
         </>
       )}
     </section>
@@ -561,6 +568,7 @@ export function AccountPage({
   editGoal: () => void;
 }) {
   const profile = useContext(User);
+  const [connected, setConnected] = useState(0);
   const [editing, setEditing] = useState(false);
   const [status, setStatus] = useState('');
   const [legacy, setLegacy] = useState<Library>();
@@ -710,8 +718,8 @@ export function AccountPage({
         </section>
       </aside>
       <div className="account-stack">
-        <Pairing busy={pending} run={run} />
-        {!embedded && profile && <AccountSecurity owner={profile.id} />}
+        <Pairing busy={pending} run={run} onConnected={() => setConnected((n) => n + 1)} />
+        {!embedded && profile && <AccountSecurity owner={profile.id} connected={connected} />}
         <section className="card account-block">
           <h2>
             <ShieldCheck /> Wordbook &amp; backups
