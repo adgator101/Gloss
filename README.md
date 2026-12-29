@@ -198,6 +198,8 @@ npm run test:account     # Rebuild and test the real account path through Postgr
 npm run test:firefox-account # Two clean Firefox profiles using that account build
 ```
 
+The [GitHub checks](.github/workflows/checks.yml) run the Chromium and Firefox suites in that build order. They finish with a production build against `https://studio.example.test` to verify release settings. The workflow does not publish artifacts.
+
 The app regression build uses its own dist-regression directory. The extension and account tests overwrite dist directories. Never distribute them. The older app and extension regression suites explicitly enable the beta storage path with `GLOSS_OFFLINE_TEST=1`. The separate account test uses PostgreSQL and two browser profiles with external Google and dictionary fixtures. Run a fresh production build before packaging. Chromium exercises page selection, popup controls, messaging, accessibility, account storage and shared progress. Firefox uses WebDriver BiDi and a temporary copy of the add-on to verify practice history, legacy Drive migration, automatic uploads and locking. The PostgreSQL suite creates a temporary socket-only cluster and runs the API under a restricted database role. It ignores `DATABASE_URL`. See the [release checklist](SECURITY.md#before-release) for live checks.
 
 See [CONTEXT.md](CONTEXT.md) for the complete product roadmap, API flow map, and security/encryption architecture.
