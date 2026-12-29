@@ -10,7 +10,7 @@ export async function send<T>(message: ExtensionMessage): Promise<T | undefined>
 }
 
 // Only fixed fragments. A saved word never belongs in an address.
-export function openGloss(mode?: 'focus') {
+export function openGloss(mode?: 'focus' | 'account') {
   void chrome.tabs.create({
     url: chrome.runtime.getURL('studio/index.html' + (mode ? '#' + mode : '')),
   });

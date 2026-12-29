@@ -18,6 +18,7 @@ export interface DashboardProps {
   busy: boolean;
   start: Start;
   editGoal: () => void;
+  editStreak: () => void;
 }
 
 export function StarterWords({ addSamples, busy }: { addSamples: () => void; busy: boolean }) {

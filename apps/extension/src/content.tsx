@@ -115,6 +115,9 @@ function mountGloss() {
     }
   `;
   shadowRoot.appendChild(style);
+  // Players listen for Space and the arrow keys. Keep keys used in the card there.
+  for (const type of ['keydown', 'keypress', 'keyup'])
+    host.addEventListener(type, (event) => event.stopPropagation());
 
   const mountPoint = document.createElement('div');
   mountPoint.style.cssText = 'position: fixed; inset: 0; pointer-events: none;';

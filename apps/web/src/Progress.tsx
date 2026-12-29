@@ -9,6 +9,7 @@ import {
   type WordSkill,
 } from '@gloss/core';
 import { downloadFile } from '@gloss/backup-ui/files';
+import { MedalShelf } from './Medals.tsx';
 import { Goal } from './Goal.tsx';
 import { LevelCard, Ranks } from './Level.tsx';
 import { Activity } from './Activity.tsx';
@@ -19,6 +20,7 @@ import { drawWeek } from './shareWeek.ts';
 import { RecentPractice } from './WordHistory.tsx';
 import type { DashboardProps } from './MorePractice.tsx';
 import type { useWordProgress } from './useWordProgress.ts';
+import { Link } from './Link.tsx';
 import './progress.css';
 
 type PageProps = DashboardProps & {
@@ -246,9 +248,9 @@ function Skills({ words, activity, busy, onPick }: PageProps) {
         (!words.length || !skills.size ? (
           <p>
             Practice shows which words you can recall and use in a sentence.{' '}
-            <a href="#today" className="link-btn">
+            <Link to="today" className="link-btn">
               Practice a word
-            </a>
+            </Link>
           </p>
         ) : (
           <p>
@@ -281,7 +283,7 @@ function Skills({ words, activity, busy, onPick }: PageProps) {
                         {w.word}
                       </button>
                     ))}
-                    {group.length > 12 && <a href="#wordbook">all words</a>}
+                    {group.length > 12 && <Link to="wordbook">all words</Link>}
                   </div>
                 ) : (
                   <p>{hint}</p>
@@ -300,7 +302,13 @@ export function ProgressPage(props: PageProps) {
     <div className="progress-layout">
       <div className="progress-top">
         <Week {...props} />
-        <LevelCard progress={props.progress} stats={stats} now={now}>
+        <LevelCard
+          editStreak={props.editStreak}
+          busy={busy}
+          progress={props.progress}
+          stats={stats}
+          now={now}
+        >
           <Goal stats={stats} progress={props.progress} busy={busy} edit={props.editGoal} />
         </LevelCard>
       </div>
@@ -349,6 +357,7 @@ export function ProgressPage(props: PageProps) {
       <Collection words={words} now={now} onOpen={onHistory} />
       <Records records={activity.records} stats={stats} onOpen={onHistory} />
       <Skills {...props} />
+      <MedalShelf progress={props.progress} />
       <RankCard progress={props.progress} />
     </div>
   );

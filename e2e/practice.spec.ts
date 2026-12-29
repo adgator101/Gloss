@@ -182,6 +182,8 @@ test('a perfect session explains its XP, and the goal bonus is paid exactly once
     await click(page, i === plan.length - 1 ? 'See results' : 'Continue');
   }
   await expect(dialog).toContainText('A perfect round');
+  await expect(dialog).toContainText('Bronze · Page turner');
+  await expect(dialog).toContainText('Bronze · Sharp eye');
   await expect(dialog).toContainText('Level 2 unlocked!');
   await expect(dialog).toContainText('2 more reviews');
   const first = (await localLibrary(page))!.stats;
@@ -197,6 +199,7 @@ test('a perfect session explains its XP, and the goal bonus is paid exactly once
     await click(page, i === 1 ? 'See results' : 'Continue');
   }
   await expect(dialog).toContainText('Daily goal reached!');
+  await expect(dialog).not.toContainText('Medal earned');
   await click(page, 'Done');
   await click(page, 'Typing recall');
   await click(page, 'I don’t know');
@@ -303,4 +306,43 @@ test('flashcards are fully keyboard operable and distinguish missed and recalled
   await click(page, 'Sentence builder');
   await click(page, 'I don’t know');
   await expect(dialog.getByRole('status')).toContainText('You’ll see this one again');
+});
+
+test('streak targets change independently of earned days and medals', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-03-01T11:00:00+05:45'));
+  await page.setViewportSize({ width: 320, height: 680 });
+  await openStudio(page);
+  await page.getByRole('button', { name: /^Edit streak challenge/ }).click();
+  await fits(page);
+  expect(await accessibilityIssues(page)).toEqual([]);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /7 days/ }).click();
+  await click(page, 'Save challenge');
+  await expect(dialog).toBeHidden();
+  await page.reload();
+  await expect(page.getByText('7-day challenge')).toBeVisible();
+  await expect(page.getByText('No streak yet')).toBeVisible();
+  await click(page, 'Add all five');
+  for (const day of [1, 2, 3]) {
+    await page.clock.setFixedTime(new Date('2026-03-0' + day + 'T11:00:00+05:45'));
+    await page.reload();
+    await click(page, 'Flashcards');
+    await click(page, 'Reveal meaning');
+    await page.getByRole('button', { name: /^Good/i }).click();
+    await expect(dialog).toContainText(/2 of [1-5]/);
+    await click(page, 'Exit practice');
+  }
+  await expect(page.getByText('3-day streak', { exact: true }).last()).toBeVisible();
+  await page.getByRole('button', { name: /^Edit streak challenge/ }).click();
+  await expect(dialog).toContainText('3 / 7 days');
+  await expect(dialog).toContainText('Earned');
+  await click(page, 'Close');
+  await page.clock.setFixedTime(new Date('2026-03-05T11:00:00+05:45'));
+  await page.reload();
+  await navigate(page, 'Progress');
+  await expect(page.getByRole('region', { name: 'Medals' })).toContainText(
+    'Bronze · 3 days in a row',
+  );
+  await expect(page.getByRole('region', { name: 'Your level' })).toContainText('0-day streak');
+  await fits(page);
 });

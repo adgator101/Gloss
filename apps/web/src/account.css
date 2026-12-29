@@ -1,0 +1,208 @@
+/* The same library card at the door and inside the account. */
+.account-gate {
+  width: min(450px, 100% - 32px);
+  margin: clamp(20px, 9vh, 102px) auto;
+  background: white;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  box-shadow: 0 12px 38px #1b1d3f0d;
+}
+.gate-banner,
+.learner-art {
+  background: var(--sun);
+  border-bottom: 2px dashed #d7a247;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 28px;
+}
+.gate-banner .pip {
+  width: 105px;
+}
+.gate-content {
+  padding: clamp(20px, 5vw, 34px);
+}
+.gate-content h1 {
+  font: 760 clamp(28px, 5vw, 34px)/1.1 var(--display);
+  letter-spacing: -0.025em;
+  margin-bottom: 10px;
+}
+.setup-step {
+  display: block;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.gate-content p,
+.account-page p,
+.pair-actions small {
+  color: var(--muted);
+}
+.account-gate form {
+  margin-top: 20px;
+}
+.account-gate button[type='submit'] {
+  width: 100%;
+  min-height: 50px;
+}
+.account-gate .acknowledge {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.acknowledge input {
+  width: 20px;
+  height: 20px;
+}
+.account-gate .reveal {
+  margin-top: -6px;
+}
+.account-gate [role='alert'] {
+  color: var(--rust);
+}
+.topbar-tools > .account-button {
+  width: auto;
+  gap: 8px;
+  padding: 4px 10px;
+  display: flex;
+  font-weight: 700;
+}
+.account-button b {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--sun);
+  color: var(--ink);
+}
+.account-button[aria-current] b {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+@media (min-width: 960px) {
+  .topbar-tools > .account-button span {
+    position: static;
+    clip-path: none;
+    width: auto;
+    height: auto;
+  }
+}
+@media (max-width: 959px) {
+  .topbar-tools > .account-button {
+    padding: 4px;
+  }
+}
+.account-page {
+  display: grid;
+  grid-template-columns: minmax(300px, 0.82fr) minmax(0, 1.55fr);
+  gap: 20px;
+  overflow-wrap: anywhere;
+}
+.account-page aside,
+.account-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.account-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 12px;
+}
+.account-block h2 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.account-block h2 svg {
+  color: var(--brand);
+  flex: none;
+}
+.account-block label {
+  width: 100%;
+  font-weight: 700;
+}
+.account-block .pair-code {
+  margin-top: 6px;
+  font-weight: 500;
+}
+.pair-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.learner-card {
+  text-align: center;
+  padding: 0;
+  overflow: hidden;
+}
+.learner-art {
+  justify-content: center;
+  background: radial-gradient(circle at center, #fff4d6 0 65px, transparent 66px), var(--sun);
+  padding: 18px;
+}
+.learner-art .pip {
+  width: 146px;
+}
+.learner-card > div:nth-child(2) {
+  padding: 20px 20px 14px;
+}
+.learner-card h2 {
+  font-size: 28px;
+}
+.learner-card .editor {
+  margin-top: 12px;
+  text-align: left;
+}
+.learner-card .editor button {
+  margin: 0;
+}
+.learner-card .link-btn {
+  margin-top: 6px;
+}
+.learner-card dl {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  padding: 18px 6px;
+  border-top: 1px solid var(--line);
+}
+.learner-card dt {
+  font-size: 14px;
+  color: var(--muted);
+}
+.learner-card dd {
+  font-size: 18px;
+  font-weight: 750;
+}
+.learner-card dl div + div {
+  border-left: 1px solid var(--line);
+}
+@media (max-width: 800px) {
+  .account-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .learner-art {
+    padding: 8px;
+    background: var(--sun);
+  }
+  .learner-art .pip {
+    width: 100px;
+  }
+}
+
+.account-button b::before {
+  content: attr(data-initial-letter);
+}
+.account-page .toast[role='alert'] {
+  pointer-events: auto;
+}
+@media (max-width: 800px) {
+  .account-page[data-link='true'] aside {
+    order: 2;
+  }
+}

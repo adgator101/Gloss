@@ -19,6 +19,7 @@ import {
   type XpLine,
 } from '@gloss/core';
 import { Builder } from './Builder.tsx';
+import { NewMedals } from './Medals.tsx';
 import { Gains } from './GameFrame.tsx';
 import { Speak } from './Speak.tsx';
 import { clothFor } from './books.ts';
@@ -26,6 +27,7 @@ import { play } from './sound.ts';
 import { WordSteps } from './WordSkills.tsx';
 import { SpellingFeedback } from './SpellingFeedback.tsx';
 import type { useWordProgress } from './useWordProgress.ts';
+import { Link } from './Link.tsx';
 import './focus.css';
 
 interface FocusProps {
@@ -578,6 +580,7 @@ function FocusRound({
             typed={stage.typed}
             xp={stage.xp}
           >
+            <NewMedals before={stage.before} after={progress}/>
             <div className="focus-actions">
               {next ? (
                 <button className="btn primary" onClick={() => setStage('exercise')}>
@@ -681,9 +684,9 @@ function FocusRound({
                   </button>
                 )}
                 {!focus && (
-                  <a href="#progress" className={another ? 'link-btn' : 'btn primary'}>
+                  <Link to="progress" className={another ? 'link-btn' : 'btn primary'}>
                     See progress <ArrowRight />
-                  </a>
+                  </Link>
                 )}
               </div>
             </div>

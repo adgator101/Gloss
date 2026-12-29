@@ -137,6 +137,8 @@ export interface NativeCueState {
   video: HTMLVideoElement;
   videoRect: DOMRect;
   contextSentence: string;
+  start: number;
+  end: number;
 }
 
 let cachedVideos: HTMLVideoElement[] = [];
@@ -149,6 +151,20 @@ let lastShadowScanAt = 0;
 let shadowScanDirty = true;
 let videoCacheDirty = true;
 let domObserver: MutationObserver | null = null;
+
+// Caption lines are often separate blocks with no space between them, so plain
+// textContent would join the last word of one line to the first of the next.
+function spacedText(el: Element): string {
+  let out = '';
+  for (const node of el.childNodes) {
+    if (node.nodeType === Node.TEXT_NODE) out += node.textContent;
+    else if (node instanceof Element) {
+      const inline = node.tagName !== 'BR' && getComputedStyle(node).display.startsWith('inline');
+      out += inline ? spacedText(node) : ' ' + spacedText(node) + ' ';
+    }
+  }
+  return out;
+}
 
 export function cleanCueText(raw: string): string {
   return raw.replace(HTML_TAG_REGEX, '').replace(/\s+/g, ' ').trim();
@@ -181,7 +197,7 @@ export function extractSubtitleSentence(
   if (!el) return undefined;
   const cueContainer = el.closest?.(SUBTITLE_CUE_CONTAINER_SELECTORS);
   if (cueContainer) {
-    const text = trimContextText(cueContainer.textContent ?? '', maxLen);
+    const text = trimContextText(spacedText(cueContainer), maxLen);
     if (text && text.length >= 2) return text;
   }
 
@@ -708,16 +724,35 @@ function findOverlayWordInsideVideo(
   return null;
 }
 
+// Let the player own ordinary selections, even with double-click lookup enabled.
+export function isCaptionSelection(range: Range) {
+  const element =
+    range.startContainer.nodeType === Node.ELEMENT_NODE
+      ? (range.startContainer as Element)
+      : range.startContainer.parentElement;
+  if (!element?.closest(SUBTITLE_SELECTORS)) return false;
+  const rect = range.getBoundingClientRect();
+  return findAllVideos().some((video) =>
+    isPointInsideRect(
+      rect.left + rect.width / 2,
+      rect.top + rect.height / 2,
+      video.getBoundingClientRect(),
+    ),
+  );
+}
+
 export function hasVisibleDomSubtitle(): boolean {
-  if (findAllVideos().length === 0) return false;
+  return visibleDomSubtitle() !== undefined;
+}
+
+export function visibleDomSubtitle(): Element | undefined {
+  if (findAllVideos().length === 0) return undefined;
   const elements = getSubtitleElements();
   for (let i = 0; i < elements.length; i += 1) {
     const el = elements[i];
-    if (el.textContent?.trim() && isElementVisible(el)) {
-      return true;
-    }
+    if (el.textContent?.trim() && isElementVisible(el)) return el;
   }
-  return false;
+  return undefined;
 }
 
 export function findSubtitleWordAtPoint(x: number, y: number): SubtitleWordHit | null {
@@ -771,6 +806,8 @@ export function getActiveNativeCue(): NativeCueState | null {
 
     let hasShowingCue = false;
     const lines: string[] = [];
+    let start = Infinity;
+    let end = 0;
     for (let t = 0; t < tracks.length; t += 1) {
       const track = tracks[t];
       if (track.mode !== 'showing') continue;
@@ -783,7 +820,10 @@ export function getActiveNativeCue(): NativeCueState | null {
         const cue = cues[j] as VTTCue;
         if (typeof cue?.text === 'string') {
           const cleaned = cleanCueText(cue.text);
-          if (cleaned) lines.push(cleaned);
+          if (!cleaned) continue;
+          lines.push(cleaned);
+          start = Math.min(start, cue.startTime);
+          end = Math.max(end, cue.endTime);
         }
       }
     }
@@ -799,6 +839,8 @@ export function getActiveNativeCue(): NativeCueState | null {
       video,
       videoRect: new DOMRect(videoRect.left, videoRect.top, videoRect.width, videoRect.height),
       contextSentence: trimContextText(joined) ?? joined.slice(0, MAX_CONTEXT_LENGTH),
+      start,
+      end,
     };
     break;
   }

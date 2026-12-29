@@ -124,14 +124,14 @@ test('Today shows a capture in context and waits for the learner to start', asyn
   await expect(page.locator('.hero')).toHaveCount(0);
   await expect(page.locator('.word-focus blockquote')).toContainText(sentence);
   await expect(page.locator('.word-focus mark')).toHaveText('routes');
-  expect(new URL(page.url()).hash).toBe('#practice');
+  expect(new URL(page.url()).pathname).toBe('/practice');
   await page.goBack();
   await expect(row).toBeVisible();
   await row.click();
   await expect(page.locator('.headword')).toHaveText('routes');
   await page.reload();
   await expect(row).toBeVisible();
-  expect(new URL(page.url()).hash).toBe('#today');
+  expect(new URL(page.url()).pathname).toBe('/');
   await expect(page.locator('.word-focus')).toHaveCount(0);
   await expect(page.getByRole('banner')).toContainText('0 XP');
 });
@@ -286,6 +286,43 @@ test('the Wordbook explains a few words and offers new ones to collect', async (
   for (const width of [320, 768, 1280]) {
     await page.setViewportSize({ width, height: 760 });
     await fits(page);
+  }
+  await accessibility(page);
+});
+
+test('every page has its own address and old links with a # still work', async ({ page }) => {
+  await openStudio(page);
+  await navigate(page, 'Wordbook');
+  expect(new URL(page.url()).pathname).toBe('/wordbook');
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Wordbook');
+  expect(
+    await page.locator('.brand img').evaluate((img: HTMLImageElement) => img.naturalWidth),
+  ).toBeGreaterThan(0);
+  await page.goto('/#progress');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Progress');
+  expect(page.url()).toMatch(/\/progress$/);
+  await page.goto('/wordbook/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Wordbook');
+  expect(page.url()).toMatch(/\/wordbook$/);
+  await page.goto('/not-a-page');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today');
+});
+
+test('Focus fills the window from edge to edge', async ({ page }) => {
+  await openStudio(page);
+  await click(page, 'Save and practice lucid');
+  await click(page, 'Focus');
+  for (const [width, height] of [
+    [1440, 900],
+    [768, 1000],
+    [375, 740],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await fits(page);
+    const area = await page.locator('.word-focus').boundingBox();
+    expect(area).toMatchObject({ x: 0, width });
+    expect(Math.round(area!.y + area!.height)).toBeGreaterThanOrEqual(height - 1);
   }
   await accessibility(page);
 });

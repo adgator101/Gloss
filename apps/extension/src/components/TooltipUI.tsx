@@ -14,6 +14,10 @@ import type {
   FontSizeOption,
   PlayAudioResponse,
 } from '../types/wordType';
+import type { SavedReview } from '@gloss/core';
+import type { Caption } from '../services/captionService';
+import { CaptionStrip } from './CaptionStrip';
+import { RecallCard } from './RecallCard';
 import { WordDefinitionCard } from './WordDefinitionCard';
 
 const MAX_TOOLTIP_WIDTH = 372;
@@ -33,10 +37,20 @@ interface TooltipUIProps {
   wordData: DictionaryResponse | null;
   queriedWord?: string;
   errorMessage?: string | null;
+  lookupUnconfirmed?: boolean;
   saveError?: string | null;
-  onUnlock?: () => void;
+  saveLabel?: string;
+  saving?: boolean;
   selectionCoords: SelectionCoords | null;
   isSaved?: boolean;
+  reviewed?: string;
+  review?: SavedReview;
+  onRate: (rating: 'again' | 'good', ms: number) => Promise<void>;
+  onSkipReview: () => void;
+  caption?: Caption;
+  replaying: boolean;
+  onReplay: () => void;
+  onLookupPhrase: (phrase: string) => void;
   isPinned?: boolean;
   canGoBack?: boolean;
   preferredAccent?: AccentPreference;
@@ -50,7 +64,7 @@ interface TooltipUIProps {
   onTogglePin?: () => void;
   onGoBack?: () => void;
   onLookupWord?: (word: string) => void;
-  onToggleSave?: (entry: DictionaryEntry) => void;
+  onToggleSave?: (entry: DictionaryEntry, remove?: boolean) => void;
   onChoose?: (entry: DictionaryEntry) => void;
   onClose: () => void;
 }
@@ -94,10 +108,20 @@ const TooltipUI = ({
   wordData,
   queriedWord,
   errorMessage,
+  lookupUnconfirmed,
   saveError,
-  onUnlock,
+  saveLabel,
+  saving,
   selectionCoords,
   isSaved,
+  reviewed,
+  review,
+  onRate,
+  onSkipReview,
+  caption,
+  replaying,
+  onReplay,
+  onLookupPhrase,
   isPinned = false,
   canGoBack,
   preferredAccent = 'any',
@@ -467,6 +491,22 @@ const TooltipUI = ({
     }
   }
 
+  // Fit the entire card, including multiline errors and the caption controls.
+  let available = viewportHeight - EDGE_PADDING * 2;
+  if (dragPos) available = viewportHeight - dragPos.top - EDGE_PADDING;
+  else if (showCaret) {
+    available = (placeBelow ? viewportHeight - parseFloat(top) : parseFloat(top)) - EDGE_PADDING;
+    if (available < (caption ? 390 : 300)) {
+      showCaret = false;
+      top = '50%';
+      transform = 'translate(0, -50%)';
+      available = viewportHeight - EDGE_PADDING * 2;
+      maxBodyHeight = Math.min(compactMode ? 300 : 360, available - 78 - DRAG_BAR_HEIGHT);
+    }
+  }
+  // The caption sits above the card, so the card gives up the same height.
+  maxBodyHeight = Math.max(160, maxBodyHeight - (caption ? 96 : 0));
+
   const baseFontSize = fontSize === 'sm' ? 14 : fontSize === 'lg' ? 17.5 : 15.5;
 
   const wrapperStyle: CSSProperties = {
@@ -491,7 +531,9 @@ const TooltipUI = ({
     background: tokens.surface,
     borderRadius: 16,
     border: `1px solid ${isPinned ? tokens.accentBorder : tokens.border}`,
-    overflow: 'hidden',
+    maxHeight: Math.max(80, available),
+    overflowY: 'auto',
+    overscrollBehavior: 'contain',
     animation: dragPos ? undefined : 'gloss-pop 0.16s cubic-bezier(0.16, 1, 0.3, 1)',
     transformOrigin:
       selectionCoords && !dragPos
@@ -552,9 +594,11 @@ const TooltipUI = ({
           ? audioError
           : isPlayingAnyAudio
             ? `Playing pronunciation for ${activeWord || 'word'}`
-            : currentEntry
-              ? `Definition loaded for ${currentEntry.word}.${isSaved ? ' Saved to Wordbook.' : ''}`
-              : '';
+            : review && !isLoading
+              ? `You saved ${review.word}. What does it mean?`
+              : currentEntry
+                ? `Definition loaded for ${currentEntry.word}.${isSaved ? ' Saved to Wordbook.' : ''}`
+                : '';
 
   const dialogLabel = activeWord ? `Gloss definition for ${activeWord}` : 'Gloss definition';
 
@@ -634,31 +678,55 @@ const TooltipUI = ({
           </span>
         </div>
 
-        <WordDefinitionCard
-          tokens={tokens}
-          isLoading={isLoading}
-          wordData={wordData}
-          queriedWord={queriedWord}
-          errorMessage={errorMessage}
-          audioError={audioError}
-          saveError={saveError}
-          onUnlock={onUnlock}
-          isSaved={isSaved}
-          canGoBack={canGoBack}
-          onGoBack={onGoBack}
-          onLookupWord={onLookupWord}
-          onToggleSave={onToggleSave}
-          onChoose={onChoose}
-          playAudio={playAudio}
-          onSpeakTts={ttsFallback ? (word) => speakWithTts(word) : undefined}
-          playingAudio={isPlayingAnyAudio}
-          maxBodyHeight={maxBodyHeight}
-          preferredAccent={preferredAccent}
-          fontSize={fontSize}
-          synonyms={showSynonymsCount}
-          contextSentence={contextSentence}
-          suggestions={suggestions}
-        />
+        {caption && (
+          <CaptionStrip
+            key={caption.text + caption.at}
+            tokens={tokens}
+            caption={caption}
+            word={queriedWord ?? ''}
+            replaying={replaying}
+            onReplay={onReplay}
+            onLookup={onLookupPhrase}
+          />
+        )}
+        {review && !isLoading ? (
+          <RecallCard
+            key={review.word + review.savedAt}
+            tokens={tokens}
+            review={review}
+            rate={onRate}
+            skip={onSkipReview}
+          />
+        ) : (
+          <WordDefinitionCard
+            tokens={tokens}
+            isLoading={isLoading}
+            wordData={wordData}
+            queriedWord={queriedWord}
+            errorMessage={errorMessage}
+            audioError={audioError}
+            lookupUnconfirmed={lookupUnconfirmed}
+            saveError={saveError}
+            saveLabel={saveLabel}
+            saving={saving}
+            isSaved={isSaved}
+            reviewed={reviewed}
+            canGoBack={canGoBack}
+            onGoBack={onGoBack}
+            onLookupWord={onLookupWord}
+            onToggleSave={onToggleSave}
+            onChoose={onChoose}
+            playAudio={playAudio}
+            onSpeakTts={ttsFallback ? (word) => speakWithTts(word) : undefined}
+            playingAudio={isPlayingAnyAudio}
+            maxBodyHeight={maxBodyHeight}
+            preferredAccent={preferredAccent}
+            fontSize={fontSize}
+            synonyms={showSynonymsCount}
+            contextSentence={caption ? undefined : contextSentence}
+            suggestions={suggestions}
+          />
+        )}
       </div>
     </div>
   );

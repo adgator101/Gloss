@@ -1,3 +1,4 @@
+import { GOAL_XP } from '@gloss/core';
 import { Pencil } from 'lucide-react';
 import type { LearningStats, learningProgress } from '@gloss/core';
 
@@ -27,6 +28,9 @@ export function Goal({
             <b>Daily goal reached</b>
           )}
         </span>
+        {!short && remaining > 0 && !progress.goalBonusEarned && (
+          <small className="goal-prize">+{GOAL_XP} XP</small>
+        )}
         {edit && (
           <button
             aria-label="Edit daily goal"

@@ -4,12 +4,11 @@ import {
   fetchWordDetailed,
   getCacheStats,
   getLearningStats,
-  incrementLookupStat,
   isSafeHttpUrl,
   sanitizeWord,
   wordService,
 } from './wordService.ts';
-import { withVaultLock } from '@gloss/core';
+import { DEFAULT_SETTINGS, type ExtensionSettings, withVaultLock } from '@gloss/core';
 import {
   AUTH_STATE_STORAGE_KEY,
   AUTH_TOKEN_STORAGE_KEY,
@@ -131,6 +130,14 @@ function scheduleAutoSync(): void {
 
 // All capture surfaces (including subtitles and the app) write to the same storage.
 chrome.storage.onChanged?.addListener((changes, area) => {
+  if (accounts && area === 'session' && changes.glossDisplay) {
+    const settings =
+      (changes.glossDisplay.newValue as ExtensionSettings | undefined) ?? DEFAULT_SETTINGS;
+    void chrome.tabs.query({}).then((tabs) => {
+      for (const tab of tabs)
+        if (tab.id !== undefined) safeSendToTab(tab.id, { action: 'settings_updated', settings });
+    });
+  }
   if (area !== 'local') return;
   for (const key of ['savedWords', 'glossLearningStats', 'glossHistoryClearedAt']) {
     const change = changes[key];
@@ -191,27 +198,20 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
           return;
         }
         const entry = result.data[0];
-        const saved = await wordService.getSavedWords();
-        const key = entry.word.trim().toLowerCase();
-        const alreadySaved = saved.some((w) => w.word.trim().toLowerCase() === key);
-        if (!alreadySaved) {
-          await wordService.toggleSavedWord(entry, {
+        await wordService.recordLookup(
+          entry.word || raw,
+          {
             sourceUrl: info.pageUrl || tab.url,
             sourceTitle: tab.title,
             contextSentence: context?.contextSentence,
             mediaTime: context?.mediaTime,
-            keep: true,
-          });
-          scheduleAutoSync();
-        }
+            partOfSpeech: entry.meanings?.[0]?.partOfSpeech,
+            phonetic: entry.phonetic ?? entry.phonetics?.find((p) => p.text)?.text ?? null,
+          },
+          entry,
+        );
+        scheduleAutoSync();
         notify({ word: entry.word, ok: true });
-        await wordService.saveSearchToHistory(entry.word || raw, {
-          sourceUrl: info.pageUrl || tab.url,
-          sourceTitle: tab.title,
-          partOfSpeech: entry.meanings?.[0]?.partOfSpeech,
-          phonetic: entry.phonetic ?? entry.phonetics?.find((p) => p.text)?.text ?? null,
-        });
-        if (!accounts) await incrementLookupStat();
       } catch (err) {
         notify({ word: raw, ok: false, locked: err instanceof SignedOut });
       }
@@ -313,22 +313,60 @@ if (accounts)
             (item) => item.word.toLowerCase() === word.toLowerCase(),
           ),
         };
+      if (request.remove === true) {
+        await wordService.removeSavedWord(word);
+        return { saved: false };
+      }
       const { saved } = await wordService.toggleSavedWord(request.entry, {
         sourceUrl,
         sourceTitle: sender.tab?.title,
         contextSentence: request.contextSentence,
         mediaTime: typeof request.mediaTime === 'number' ? request.mediaTime : undefined,
-        keep: request.keep === true,
+        keep: true,
       });
       return { saved };
     })().then(respond, (err) =>
       respond({
         locked: err instanceof SignedOut,
+        needsLink: err instanceof SignedOut && err.needsLink,
         error: err instanceof Error && err.message ? err.message : 'Could not save this word.',
       }),
     );
     return true;
   });
+
+// A page may only rate the word it just looked up, never read the wordbook.
+chrome.runtime.onMessage.addListener((request, sender, respond) => {
+  if (
+    request?.action !== 'review_word' ||
+    sender.id !== chrome.runtime.id ||
+    !sender.tab ||
+    !sender.url ||
+    !isSafeHttpUrl(sender.url)
+  )
+    return false;
+  const { word, savedAt, rating, id, ms } = request;
+  if (
+    typeof word !== 'string' ||
+    !word ||
+    word.length > 200 ||
+    !Number.isSafeInteger(savedAt) ||
+    !['again', 'good'].includes(rating) ||
+    typeof id !== 'string' ||
+    !/^[\da-f-]{36}$/.test(id) ||
+    !Number.isFinite(ms)
+  ) {
+    respond({ error: 'Invalid review.' });
+    return false;
+  }
+  void wordService.reviewSavedWord(word, savedAt, rating, id, ms).then(respond, (err) =>
+    respond({
+      locked: err instanceof SignedOut,
+      error: err instanceof Error && err.message ? err.message : 'Could not save this review.',
+    }),
+  );
+  return true;
+});
 
 chrome.runtime.onMessage.addListener(
   (request: ExtensionMessage, sender, sendResponse: (response: BackgroundResponse) => void) => {
@@ -380,15 +418,7 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (request.action === 'fetch_word') {
-      const {
-        text,
-        contextSentence,
-        sourceUrl,
-        sourceTitle,
-        requestId,
-        bypassCache,
-        preferredAccent,
-      } = request;
+      const { text, sourceUrl, sourceTitle, requestId, bypassCache, preferredAccent } = request;
       const originKey = `${sender.tab?.id ?? 'popup'}:${sender.frameId ?? 0}`;
       // Popup and frame request counters restart when a document is reopened.
       const token = Symbol();
@@ -398,6 +428,7 @@ chrome.runtime.onMessage.addListener(
       fetchWordDetailed(text, undefined, { bypassCache, preferredAccent })
         .then(async (result) => {
           const explanation = result.data;
+          let recorded: Pick<FetchWordResponse, 'review' | 'saved' | 'lookupUnconfirmed'> = {};
           if (isLatestRequest()) {
             if (!accounts)
               await chrome.storage.local.set({ currentSelectionExplanation: explanation });
@@ -406,7 +437,7 @@ chrome.runtime.onMessage.addListener(
                 const primary = explanation[0];
                 const displayWord =
                   sanitizeWord(primary.word || text) || sanitizeWord(text) || text;
-                await wordService.saveSearchToHistory(displayWord, {
+                const { saved, review } = await wordService.recordLookup(displayWord, {
                   sourceUrl,
                   sourceTitle,
                   partOfSpeech: primary.meanings?.[0]?.partOfSpeech,
@@ -415,18 +446,18 @@ chrome.runtime.onMessage.addListener(
                     primary.phonetics?.find((p) => p.text?.trim())?.text?.trim() ??
                     null,
                 });
-                if (!accounts) await incrementLookupStat();
-              } else if (contextSentence) {
-                await incrementLookupStat();
+                if (sender.tab) recorded = { saved, review };
               }
             } catch (error) {
-              // A public lookup still works when signed out. Never store it locally.
               if (!accounts) throw error;
+              // Public definitions remain available when the account is locked.
+              if (!(error instanceof SignedOut)) recorded = { lookupUnconfirmed: true };
             }
           }
           sendResponse({
             ok: true,
             data: explanation,
+            ...recorded,
             requestId,
             source: result.source,
             cached: result.cached,

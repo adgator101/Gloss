@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  type Profile,
   ACCOUNT_CHANGE,
   inspectAccount,
   linkExtension,
@@ -21,9 +22,7 @@ async function inspect() {
   } catch (cause) {
     // On this computer there is nobody else to link to.
     if (!localBuild || !(cause instanceof SignedOut)) throw cause;
-    await linkExtension().catch(() => {
-      throw cause;
-    });
+    await linkExtension();
     return inspectAccount();
   }
 }
@@ -31,7 +30,7 @@ async function inspect() {
 // Linking and unlocking happen right here, without a detour through a tab.
 export function Door({ children }: { children: ReactNode }) {
   const [stage, setStage] = useState<Stage>('loading');
-  const [owner, setOwner] = useState('');
+  const [owner, setOwner] = useState<Profile>();
   const [recovery, setRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -49,7 +48,7 @@ export function Door({ children }: { children: ReactNode }) {
       .then(
         (state) => {
           if (!live) return;
-          setOwner(state.profile.id);
+          setOwner(state.profile);
           setStage(state.stage);
         },
         (cause) => {
@@ -69,17 +68,20 @@ export function Door({ children }: { children: ReactNode }) {
   if (stage === 'ready') return children;
 
   async function submit(data: FormData) {
-    const value = String(data.get('secret') ?? '').trim();
+    const value = String(data.get('secret') ?? '');
     setBusy(true);
     setError('');
     try {
       if (stage === 'signin') {
         await linkExtension(value);
         const state = await inspectAccount();
-        setOwner(state.profile.id);
+        setOwner(state.profile);
         setStage(state.stage);
-      } else {
-        await unlockAccount(owner, recovery ? { recoveryKey: value } : { passphrase: value });
+      } else if (owner) {
+        await unlockAccount(
+          owner.id,
+          recovery ? { recoveryKey: value.trim() } : { passphrase: value },
+        );
         setStage('ready');
       }
     } catch (cause) {
@@ -89,7 +91,7 @@ export function Door({ children }: { children: ReactNode }) {
     }
   }
   const web = (label: string) => (
-    <a className="primary" href={studioOrigin + '/#link'} target="_blank" rel="noreferrer">
+    <a className="primary" href={studioOrigin + '/link'} target="_blank" rel="noreferrer">
       {label}
     </a>
   );
@@ -107,6 +109,7 @@ export function Door({ children }: { children: ReactNode }) {
           }[stage]
         }
       </h1>
+      {owner && <p>{owner.email}</p>}
       {stage === 'create' && (
         <>
           <p>Choose a passphrase on the website first. It keeps your words private.</p>
@@ -115,7 +118,9 @@ export function Door({ children }: { children: ReactNode }) {
       )}
       {stage === 'signin' && (
         <>
-          <p>Get a code from the website, then paste it here.</p>
+          <p>
+            Choose Account → Link extension on the website. Paste the code here within two minutes.
+          </p>
           {web('Get a code')}
         </>
       )}

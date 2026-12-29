@@ -1,6 +1,7 @@
+import { StreakPicker } from './Medals.tsx';
 import { dailyRecall } from './dailyRecall.ts';
-import { accounts } from '../../../packages/account/src/account.ts';
-import { AccountControl } from './Account.tsx';
+import { accounts, readAccount } from '../../../packages/account/src/account.ts';
+import { AccountControl, AccountPage } from './Account.tsx';
 import { decryptPractice, encryptPractice } from '../../../packages/account/src/journal.ts';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Download, Import, LockKeyhole, Maximize2, Plus } from 'lucide-react';
@@ -8,11 +9,14 @@ import { MorePractice, StarterWords } from './MorePractice.tsx';
 import { ProgressPage } from './Progress.tsx';
 import { Topbar } from './Topbar.tsx';
 import { pages } from './books.ts';
+import { Link } from './Link.tsx';
+import { go, onNavigate, route } from './route.ts';
 import { Wordbook } from './Wordbook.tsx';
 import { WordHistory } from './WordHistory.tsx';
 import { Today } from './Today.tsx';
 import {
   changeDailyGoal,
+  changeStreakTarget,
   learningProgress,
   computeWordStats,
   mergePractice,
@@ -38,6 +42,7 @@ import { downloadFile, readImportFile } from '@gloss/backup-ui/files';
 import { DriveControl } from './DriveControl.tsx';
 import {
   accessLibrary,
+  accountLibrary,
   embedded,
   recordPractice,
   starterCollection,
@@ -71,6 +76,7 @@ type Panel =
   | { wordHistory: string; savedAt: number }
   | { backup: BackupAction }
   | 'goal'
+  | 'streak'
   | { sentence: SavedWord[]; draft?: string; finishedWord?: PracticeSession }
   | 'export'
   | null;
@@ -80,7 +86,12 @@ function planFocus(words: SavedWord[], first: SavedWord, now: number): FocusSlot
   return focusSet(words, first, now).map(({ word, savedAt }) => ({ word, savedAt }));
 }
 
-const currentPage = () => pages.find((page) => location.hash === '#' + page.id) ?? pages[0];
+const currentPage = () => {
+  const id = route();
+  if (accounts && (id === 'account' || id === 'link'))
+    return { id: 'account', title: 'Account' } as const;
+  return pages.find((page) => page.id === id) ?? pages[0];
+};
 
 export default function App() {
   const [page, setPage] = useState(currentPage);
@@ -99,14 +110,13 @@ export default function App() {
   useEffect(() => {
     const navigate = () => {
       setPage(currentPage());
-      if (location.hash !== '#practice') {
+      if (route() !== 'practice') {
         setSelectedWord(undefined);
         setFocusSlots([]);
       }
       window.scrollTo(0, 0);
     };
-    window.addEventListener('hashchange', navigate);
-    return () => window.removeEventListener('hashchange', navigate);
+    return onNavigate(navigate);
   }, []);
 
   useEffect(() => {
@@ -115,18 +125,18 @@ export default function App() {
       .then((result) => {
         if (!alive) return;
         setLibrary(result);
-        const mode = location.hash.slice(1);
         // A reload opens the queue, never a different word behind a stale exercise URL.
-        if (mode === 'practice') history.replaceState(null, '', '#today');
-        if (mode === 'focus') {
-          history.replaceState(null, '', location.pathname);
+        if (route() === 'practice') go('today', { replace: true });
+        if (route() === 'focus') {
+          go('today', { replace: true });
           const now = Date.now();
           const first = focusWord(result.savedWords, now);
           if (first) setFocusSlots(planFocus(result.savedWords, first, now));
           return;
         }
+        const mode = location.hash.slice(1);
         if (embedded && (mode === 'typing' || mode === 'daily')) {
-          history.replaceState(null, '', location.pathname);
+          go('today', { replace: true });
           if (!result.savedWords.some((item) => !item.deletedAt)) return;
           void decryptPractice(result.practiceVault)
             .then((history) => {
@@ -188,18 +198,20 @@ export default function App() {
     setPanel(next);
   }
   useEffect(() => {
-    if (!accounts || !library || busy || panel || selectedWord || focusSlots.length) return;
+    const snapshot = library?.account;
+    if (!accounts || !snapshot || busy || panel || selectedWord || focusSlots.length) return;
     let live = true;
-    const refresh = () => {
-      if (document.visibilityState !== 'visible') return;
-      void accessLibrary()
-        .then((latest) => {
-          if (live && latest.revision > library.revision) setLibrary(latest);
-        })
-        .catch(() => {
-          if (live) setError('Unable to refresh your wordbook. Reconnect and reload.');
-        });
-    };
+    async function refresh() {
+      if (!live || document.visibilityState !== 'visible' || !snapshot) return;
+      try {
+        const latest = await readAccount();
+        if (!live || latest.version <= snapshot.version) return;
+        const next = await accountLibrary(latest);
+        if (live) setLibrary(next);
+      } catch {
+        if (live) setError('Unable to refresh your wordbook. Reconnect and reload.');
+      }
+    }
     const changed = (changes: Record<string, unknown>, area: string) => {
       if (area === 'session' && 'glossAccountRevision' in changes) refresh();
     };
@@ -244,7 +256,7 @@ export default function App() {
 
   function exitFocus() {
     setSelectedWord(active ? wordKey(active) : undefined);
-    if (!active && location.hash === '#practice') history.replaceState(null, '', '#today');
+    if (!active && route() === 'practice') go('today', { replace: true });
     setFocusSlots([]);
     window.scrollTo(0, 0);
   }
@@ -263,8 +275,8 @@ export default function App() {
   }
 
   function studyWord(item: SavedWord) {
+    go('practice');
     setSelectedWord(wordKey(item));
-    if (location.hash !== '#practice') location.hash = 'practice';
     setNotice('');
     window.scrollTo(0, 0);
   }
@@ -434,6 +446,7 @@ export default function App() {
     busy,
     start,
     editGoal: () => open('goal'),
+    editStreak: () => open('streak'),
   };
 
   const today = page.id === 'today' && !studying && !focused;
@@ -441,9 +454,18 @@ export default function App() {
   return (
     <PipLevel value={progress.level}>
       <Feel value={{ muted: !!stats.muted, toggle: toggleSound }}>
-        <Topbar page={page.id} hidden={focused} {...{ stats, progress, busy, goHome, showHistory }}>
+        <Topbar
+          editStreak={dashboard.editStreak}
+          page={page.id}
+          hidden={focused}
+          {...{ stats, progress, busy, goHome, showHistory }}
+        >
           {accounts ? (
-            <AccountControl library={library} onChange={setLibrary} busy={busy || !!panel} />
+            <AccountControl
+              active={page.id === 'account'}
+              name={library.account?.data.displayName}
+              busy={busy || !!panel}
+            />
           ) : (
             <DriveControl paused={!!panel || busy} saved={saved} onChange={setLibrary} />
           )}
@@ -470,9 +492,9 @@ export default function App() {
             />
           ) : studying ? (
             <div className="lesson-bar">
-              <a className="link-btn" href="#today" onClick={goHome}>
+              <Link className="link-btn" to="today" onClick={goHome}>
                 <ArrowLeft /> Today
-              </a>
+              </Link>
               <h1 className="sr-only">Practice</h1>
               <Goal {...{ stats, progress, busy }} short />
               <button
@@ -608,6 +630,18 @@ export default function App() {
                 />
               </div>
             </>
+          ) : page.id === 'account' ? (
+            <AccountPage
+              library={library}
+              onChange={setLibrary}
+              pending={busy}
+              setPending={setBusy}
+              progress={progress}
+              count={words.length}
+              backup={() => open({ backup: 'export' })}
+              restore={importWords}
+              editGoal={dashboard.editGoal}
+            />
           ) : page.id === 'progress' ? (
             <ProgressPage
               {...dashboard}
@@ -656,7 +690,21 @@ export default function App() {
           )}
         </main>
 
-        {panel === 'goal' ? (
+        {panel === 'streak' ? (
+          <StreakPicker
+            {...modal}
+            progress={progress}
+            save={(days) =>
+              void run(async () => {
+                await save(
+                  { savedWords, stats: changeStreakTarget(stats, days) },
+                  days + '-day challenge saved.',
+                );
+                open(null);
+              })
+            }
+          />
+        ) : panel === 'goal' ? (
           <GoalPicker
             {...modal}
             reviews={progress.todayReviewed}
