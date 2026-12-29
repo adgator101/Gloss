@@ -79,6 +79,22 @@ export interface FetchWordResponse {
   requestId?: number;
   source?: DictionarySource;
   cached?: boolean;
+  review?: SavedReview;
+  saved?: boolean;
+  lookupUnconfirmed?: boolean;
+}
+
+// The one saved word that was just looked up, when it is due for review.
+export type SavedReview = Pick<
+  SavedWord,
+  'word' | 'savedAt' | 'definition' | 'partOfSpeech' | 'contextSentence'
+>;
+
+export interface ReviewWordResponse {
+  days?: number;
+  xp?: number;
+  locked?: boolean;
+  error?: string;
 }
 
 export interface PlayAudioResponse {
@@ -164,6 +180,10 @@ export interface LearningStats {
   lastLookupDate?: string;
   dailyGoal: number;
   goalUpdatedAt?: number;
+  streakTarget?: {
+    days: (typeof import('./progress.ts').streakTargets)[number];
+    updatedAt: number;
+  };
   /** Local calendar days with a review or lookup. No words or answers. */
   activity?: {
     day: string;
@@ -276,6 +296,7 @@ export interface SyncMetadata {
 }
 
 export interface SyncPayload {
+  displayName?: string;
   meta: SyncMetadata;
   savedWords: SavedWord[];
   history?: LookupHistoryEntry[];
@@ -341,6 +362,8 @@ export interface ExtensionSettings {
   ttsFallback?: boolean;
   fontSize?: FontSizeOption;
   saveContextSentence?: boolean;
+  // Ask for the meaning first when a word that is due turns up on a page.
+  reviewOnLookup?: boolean;
   showSynonymsCount?: number;
   compactMode?: boolean;
   dailyReviewGoal?: number;
@@ -359,6 +382,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   ttsFallback: true,
   fontSize: 'md',
   saveContextSentence: true,
+  reviewOnLookup: true,
   showSynonymsCount: 5,
   compactMode: false,
   dailyReviewGoal: 10,
@@ -381,6 +405,14 @@ export type ExtensionMessage =
       contextSentence?: string;
       sourceUrl?: string;
       sourceTitle?: string;
+    }
+  | {
+      action: 'review_word';
+      word: string;
+      savedAt: number;
+      rating: SRSRating;
+      id: string;
+      ms: number;
     }
   | { action: 'play_audio'; url: string }
   | { action: 'play_audio_offscreen'; url: string }

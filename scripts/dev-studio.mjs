@@ -169,7 +169,7 @@ try {
       await owner.query('CREATE ROLE gloss_runtime LOGIN NOSUPERUSER NOINHERIT NOBYPASSRLS');
     }
     await owner.query(
-      'GRANT USAGE ON SCHEMA public TO gloss_runtime; GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO gloss_runtime;',
+      'GRANT USAGE ON SCHEMA public TO gloss_runtime; GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO gloss_runtime; GRANT DELETE ON library_entries TO gloss_runtime;',
     );
   } finally {
     await owner.end();

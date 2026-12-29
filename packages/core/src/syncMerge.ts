@@ -421,6 +421,10 @@ export function mergeStats(local: LearningStats, remote: LearningStats): Learnin
   const dailyGoal =
     (remoteGoal ? safeRemote : safeLocal).dailyGoal || DEFAULT_LEARNING_STATS.dailyGoal;
 
+  const streakTarget =
+    (safeRemote.streakTarget?.updatedAt ?? -1) > (safeLocal.streakTarget?.updatedAt ?? -1)
+      ? safeRemote.streakTarget
+      : safeLocal.streakTarget;
   const updatedAt = Math.max(localUpdated, remoteUpdated);
 
   return {
@@ -433,6 +437,7 @@ export function mergeStats(local: LearningStats, remote: LearningStats): Learnin
     ...(lastLookupDate ? { lastLookupDate } : {}),
     dailyGoal,
     ...(goalUpdatedAt ? { goalUpdatedAt } : {}),
+    ...(streakTarget ? { streakTarget } : {}),
     ...(activity.length ? { activity } : {}),
     todayReviews,
     todayLookups,
@@ -489,6 +494,7 @@ export function mergeSyncPayloads(
       revision,
       strategy: 'lww',
     },
+    displayName: local.displayName ?? remote.displayName,
     savedWords: wordsResult.merged,
     history,
     ...(local.practice || remote.practice

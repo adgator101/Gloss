@@ -180,6 +180,13 @@ export function isDueForReview(word: SavedWord, now: number = Date.now()): boole
   return getWordSRS(word, now).dueAt <= now;
 }
 
+// Meeting a saved word again is a chance to recall it. One saved today is still
+// fresh, so leave it for the first practice round.
+export function isWorthRecalling(word: SavedWord, now: number = Date.now()): boolean {
+  if (!isDueForReview(word, now)) return false;
+  return getWordSRS(word, now).status !== 'new' || studyDay(word.savedAt) !== studyDay(now);
+}
+
 export function getDueWords(words: SavedWord[], now: number = Date.now()): SavedWord[] {
   return words
     .filter((word) => isDueForReview(word, now))

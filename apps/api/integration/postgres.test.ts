@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Pool } from 'pg';
 import { AccountLimitError, PostgresApiStore } from '../src/store.ts';
+import { LibraryConflict } from '../src/libraryStore.ts';
 import { testApi } from '../tests/suite.ts';
 
 // Start a private cluster with no TCP listener. Never read DATABASE_URL or touch
@@ -57,7 +58,7 @@ describe('PostgreSQL security integration', () => {
       await setup.query(`
         CREATE ROLE gloss_runtime LOGIN NOSUPERUSER NOINHERIT NOBYPASSRLS;
         GRANT USAGE ON SCHEMA public TO gloss_runtime;
-        GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO gloss_runtime;
+        GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO gloss_runtime; GRANT DELETE ON library_entries TO gloss_runtime;
       `);
       await assert.rejects(new PostgresApiStore(setup).checkRowSecurity(), /row security/);
     } finally {
@@ -85,6 +86,45 @@ describe('PostgreSQL security integration', () => {
 
   // The API suite ends by exhausting the auth rate limit in the future.
   testApi('HTTP with a restricted database role', () => store);
+
+  it('rolls back a failed conversion, isolates records and applies only the winning revision', async () => {
+    const a = await store.upsertGoogleUser('large-library', 'large@example.org');
+    const b = await store.upsertGoogleUser('other-library', 'other@example.org');
+    const original = 'a'.repeat(120);
+    const index = 'b'.repeat(128);
+    const words = Array.from({ length: 10_000 }, (_, i) => ({
+      kind: 'word' as const,
+      iv: String(i).padStart(16, '0'),
+      ciphertext: 'c'.repeat(120),
+    }));
+    const first = words[0];
+    const id = { kind: first.kind, iv: first.iv };
+    await store.putLibrary(a.id, 0, original);
+    await assert.rejects(
+      store.putLibrary(a.id, 1, index, { insert: [first, first], remove: [] }),
+      LibraryConflict,
+    );
+    assert.deepEqual(await store.getLibrary(a.id), { version: 1, envelope: original });
+    assert.equal(await store.putLibrary(a.id, 1, index, { insert: words, remove: [] }), 2);
+    assert.equal(await store.putLibrary(a.id, 2, original), null);
+    const extra = { ...first, iv: 'a'.repeat(16) };
+    await assert.rejects(
+      store.putLibrary(a.id, 2, index, { insert: [extra], remove: [] }),
+      AccountLimitError,
+    );
+    assert.equal(await store.getLibraryVersion(a.id), 2);
+    await store.putLibrary(b.id, 0, index, { insert: [first], remove: [] });
+    const replace = () => store.putLibrary(a.id, 2, index, { insert: [extra], remove: [id] });
+    assert.deepEqual((await Promise.all([replace(), replace()])).sort(), [3, null]);
+    assert.deepEqual((await store.getLibrary(a.id, 2))?.records, [extra]);
+    assert.equal((await store.getLibrary(a.id))?.records?.length, 10_000);
+    assert.deepEqual((await store.getLibrary(b.id))?.records, [first]);
+    await assert.rejects(
+      store.putLibrary(a.id, 3, index, { insert: [], remove: [id] }),
+      LibraryConflict,
+    );
+    assert.equal(await store.getLibraryVersion(a.id), 3);
+  });
 
   it('rejects oversized snapshots and serializes competing writes at the record limit', async () => {
     const user = await store.upsertGoogleUser('quota-test', 'quota@example.org');
@@ -189,6 +229,11 @@ describe('PostgreSQL security integration', () => {
         'vault_records',
         'usage_quotas',
         'account_libraries',
+        'library_entries',
+        'library_words',
+        'library_practice_sessions',
+        'library_activity_days',
+        'library_stats',
       ]) {
         assert.equal((await client.query(`SELECT * FROM ${table}`)).rowCount, 0, table);
       }

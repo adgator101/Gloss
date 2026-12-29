@@ -269,6 +269,7 @@ export function testApi(name: string, createStore: () => ApiStore) {
       const headers = { Cookie: alice, Origin: origin, 'Content-Type': 'application/json' };
       const extension = 'chrome-extension://abcdefghijklmnop';
       const url = fx.base + '/v1/library';
+      const versionUrl = url + '?view=version';
       const auth = fx.base + '/v1/auth/';
       assert.equal((await fetch(url)).status, 401);
       assert.equal(
@@ -324,11 +325,46 @@ export function testApi(name: string, createStore: () => ApiStore) {
         library: { version: number };
       };
       assert.equal(read.library.version, 2);
+      assert.deepEqual(await (await fetch(versionUrl, { headers: extHeaders })).json(), {
+        ownerId,
+        library: { version: 2 },
+      });
+      const other = (await (await fetch(versionUrl, { headers: { Cookie: bob } })).json()) as {
+        ownerId: string;
+        library: unknown;
+      };
+      assert.equal(other.library, null);
+      assert.notEqual(other.ownerId, ownerId);
+      const indexed = { ...envelope, format: 'gloss-library' };
+      const row = { kind: 'stats', ...wrap };
+      const convert = (insert: unknown[]) =>
+        fetch(url, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({
+            expectedVersion: 2,
+            envelope: indexed,
+            patch: { insert, remove: [] },
+          }),
+        });
+      assert.equal((await write(alice, 2, indexed)).status, 400);
+      assert.equal((await convert([{ ...row, totalReviews: 35 }])).status, 400);
+      assert.equal((await convert([row, row])).status, 400);
+      assert.equal((await convert([row, { ...row, iv: 'd'.repeat(16) }])).status, 413);
+      assert.equal((await convert([row])).status, 200);
+      assert.equal((await write(alice, 3)).status, 409);
+      const changes = (since: number) => fetch(url + '?since=' + since, { headers: extHeaders });
+      assert.equal((await changes(-1)).status, 400);
+      for (const since of [2, 3]) {
+        const result = (await (await changes(since)).json()) as { library: { records: unknown[] } };
+        assert.deepEqual(result.library.records, since === 2 ? [row] : []);
+      }
       assert.equal(
         (await fetch(auth + 'logout', { method: 'POST', headers: extHeaders })).status,
         200,
       );
       assert.equal((await fetch(url, { headers: extHeaders })).status, 401);
+      assert.equal((await fetch(versionUrl, { headers: extHeaders })).status, 401);
     });
 
     it('paginates by committed revision even when a device clock goes backwards', async () => {

@@ -3,6 +3,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRemoteJWKSet, EncryptJWT, jwtDecrypt, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import * as z from 'zod/mini';
 import { isLookupCandidate, sanitizeWord } from '@gloss/core/dictionary';
+import { libraryPatch } from '@gloss/core/libraryRecords';
+import { LibraryConflict } from './libraryStore.ts';
 import type { ApiConfig } from './config.ts';
 import { AccountLimitError, RECORD_PAGE_SIZE } from './store.ts';
 import type { ApiStore, RecordType, UserRow } from './store.ts';
@@ -59,8 +61,9 @@ const recordPutSchema = z.strictObject({
 });
 const libraryPutSchema = z.strictObject({
   expectedVersion: z.int().check(z.nonnegative()),
+  patch: z.optional(libraryPatch),
   envelope: z.strictObject({
-    format: z.literal('gloss-sync-vault'),
+    format: z.enum(['gloss-sync-vault', 'gloss-library']),
     ownerId: z.uuid(),
     schemaVersion: z.literal(1),
     cipher: z.literal('AES-256-GCM'),
@@ -402,13 +405,27 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         const { user } = await requireAuth(req);
         await enforceRateLimit('library:' + user.id, 180, 60_000);
         if (method === 'GET') {
-          return send(200, { ownerId: user.id, library: await store.getLibrary(user.id) });
+          if (url.searchParams.get('view') === 'version') {
+            const version = await store.getLibraryVersion(user.id);
+            return send(200, { ownerId: user.id, library: version === null ? null : { version } });
+          }
+          const since = Number(url.searchParams.get('since') ?? 0);
+          if (!Number.isSafeInteger(since) || since < 0)
+            throw new HttpError(400, 'Invalid library revision.');
+          return send(200, { ownerId: user.id, library: await store.getLibrary(user.id, since) });
         }
         const parsed = libraryPutSchema.safeParse(await readJsonBody(req, 16 * 1024 * 1024));
         if (!parsed.success) throw new HttpError(400, 'Invalid encrypted library.');
-        const { expectedVersion, envelope } = parsed.data;
+        const { expectedVersion, envelope, patch } = parsed.data;
+        if ((envelope.format === 'gloss-library') !== !!patch)
+          throw new HttpError(400, 'Invalid library format.');
         if (envelope.ownerId !== user.id) throw new HttpError(403, 'Account changed.');
-        const version = await store.putLibrary(user.id, expectedVersion, JSON.stringify(envelope));
+        const version = await store.putLibrary(
+          user.id,
+          expectedVersion,
+          JSON.stringify(envelope),
+          patch,
+        );
         if (!version) throw new HttpError(409, 'Reload the current library.');
         return send(200, { version });
       }
@@ -582,6 +599,8 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
 
       return send(404, { error: 'Not found.' });
     } catch (error) {
+      if (error instanceof LibraryConflict)
+        return send(409, { error: 'Reload the current library.' });
       if (error instanceof AccountLimitError)
         return send(413, { error: 'Account record storage limit reached.' });
       if (error instanceof HttpError) return send(error.status, { error: error.message });

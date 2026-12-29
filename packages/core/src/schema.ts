@@ -1,5 +1,6 @@
+import { recordLimits } from './libraryRecords.ts';
 import * as z from 'zod/mini';
-import { ACTIVITY_WINDOW } from './progress.ts';
+import { ACTIVITY_WINDOW, streakTargets } from './progress.ts';
 import { isSafeHttpUrl } from './dictionary.ts';
 import { practiceSchema } from './practiceLog.ts';
 import { SYNC_SCHEMA_VERSION } from './syncMerge.ts';
@@ -56,6 +57,12 @@ export const statsSchema = z
     todayReviews: count,
     todayLookups: count,
     goalUpdatedAt: z.optional(timestamp),
+    streakTarget: z.optional(
+      z.strictObject({
+        days: z.literal(streakTargets),
+        updatedAt: timestamp,
+      }),
+    ),
     activity: z.optional(
       z
         .array(
@@ -80,6 +87,7 @@ export const statsSchema = z
   .check(z.refine((stats) => stats.correctReviews <= stats.totalReviews));
 
 const syncSchema = z.strictObject({
+  displayName: optionalText(40),
   meta: z.strictObject({
     schemaVersion: z.literal(SYNC_SCHEMA_VERSION),
     deviceId: requiredText(200),
@@ -90,7 +98,7 @@ const syncSchema = z.strictObject({
     revision: z.optional(count),
     strategy: z.enum(['lww', 'merge']),
   }),
-  savedWords: z.array(savedWordSchema).check(z.maxLength(10_000)),
+  savedWords: z.array(savedWordSchema).check(z.maxLength(recordLimits.word)),
   stats: z.optional(statsSchema),
   practice: z.optional(practiceSchema),
   history: z.optional(
@@ -120,6 +128,7 @@ const syncSchema = z.strictObject({
       ttsFallback: z.optional(z.boolean()),
       fontSize: z.optional(z.enum(['sm', 'md', 'lg'])),
       saveContextSentence: z.optional(z.boolean()),
+      reviewOnLookup: z.optional(z.boolean()),
       showSynonymsCount: z.optional(count),
       compactMode: z.optional(z.boolean()),
       dailyReviewGoal: z.optional(count),

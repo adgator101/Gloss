@@ -151,8 +151,8 @@ CREATE POLICY sessions_resolve ON sessions FOR SELECT
   USING (NULLIF(current_setting('app.current_user_id', true), '') IS NULL
     AND token_hash = decode(NULLIF(current_setting('app.session_hash', true), ''), 'hex'));
 
--- The application commits a sealed library (including its journal and schedule)
--- as one compare-and-swap. No partial progress is visible across devices.
+-- The versioned envelope contains an encrypted index or an older full snapshot.
+-- Updates commit together with their dependent records.
 CREATE TABLE IF NOT EXISTS account_libraries (
   user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   version BIGINT NOT NULL CHECK(version > 0),
@@ -170,3 +170,48 @@ CREATE POLICY account_libraries_self ON account_libraries
 -- row before allocating a new value so a later cursor cannot commit first.
 ALTER TABLE vault_records ADD COLUMN IF NOT EXISTS revision BIGINT GENERATED ALWAYS AS IDENTITY;
 CREATE INDEX IF NOT EXISTS vault_records_revision_idx ON vault_records(user_id, revision);
+
+-- Older accounts retain their original envelope until an unlocked client
+-- commits the first index and all of its rows in the same transaction.
+-- Usage is updated from the rows actually removed and added, under the same
+-- version lock. A small change never needs to scan all of an account's rows.
+ALTER TABLE account_libraries
+  ADD COLUMN IF NOT EXISTS partitioned BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS word_count INTEGER NOT NULL DEFAULT 0 CHECK (word_count BETWEEN 0 AND 10000),
+  ADD COLUMN IF NOT EXISTS session_count INTEGER NOT NULL DEFAULT 0 CHECK (session_count BETWEEN 0 AND 250),
+  ADD COLUMN IF NOT EXISTS day_count INTEGER NOT NULL DEFAULT 0 CHECK (day_count BETWEEN 0 AND 371),
+  ADD COLUMN IF NOT EXISTS stats_count INTEGER NOT NULL DEFAULT 0 CHECK (stats_count BETWEEN 0 AND 1),
+  ADD COLUMN IF NOT EXISTS entry_bytes INTEGER NOT NULL DEFAULT 0 CHECK (entry_bytes BETWEEN 0 AND 16777216);
+
+CREATE TABLE IF NOT EXISTS library_entries (
+  user_id UUID NOT NULL REFERENCES account_libraries(user_id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  created_version BIGINT NOT NULL CHECK (created_version > 0),
+  iv TEXT NOT NULL CHECK (char_length(iv) = 16),
+  ciphertext TEXT NOT NULL CHECK (octet_length(ciphertext) BETWEEN 24 AND 16777216),
+  PRIMARY KEY (user_id, kind, iv)
+) PARTITION BY LIST (kind);
+
+CREATE TABLE IF NOT EXISTS library_words PARTITION OF library_entries FOR VALUES IN ('word');
+CREATE TABLE IF NOT EXISTS library_practice_sessions PARTITION OF library_entries FOR VALUES IN ('session');
+CREATE TABLE IF NOT EXISTS library_activity_days PARTITION OF library_entries FOR VALUES IN ('day');
+CREATE TABLE IF NOT EXISTS library_stats PARTITION OF library_entries FOR VALUES IN ('stats');
+
+CREATE INDEX IF NOT EXISTS library_entries_changes_idx ON library_entries(user_id, created_version);
+
+ALTER TABLE library_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE library_entries FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS library_entries_self ON library_entries;
+CREATE POLICY library_entries_self ON library_entries
+  USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid)
+  WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+
+-- Only access rows via the parent. Direct access to any partition denies all.
+ALTER TABLE library_words ENABLE ROW LEVEL SECURITY;
+ALTER TABLE library_words FORCE ROW LEVEL SECURITY;
+ALTER TABLE library_practice_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE library_practice_sessions FORCE ROW LEVEL SECURITY;
+ALTER TABLE library_activity_days ENABLE ROW LEVEL SECURITY;
+ALTER TABLE library_activity_days FORCE ROW LEVEL SECURITY;
+ALTER TABLE library_stats ENABLE ROW LEVEL SECURITY;
+ALTER TABLE library_stats FORCE ROW LEVEL SECURITY;
