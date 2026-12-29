@@ -220,15 +220,6 @@ button.flat-book:is(:hover, :focus-visible):not(:disabled) {
 .flat-book.growing-flat {
   transition: width 1s 0.4s cubic-bezier(0.3, 1.4, 0.5, 1);
 }
-/* A pile seen from the pages: the word is on the other side. */
-.flat-pages {
-  display: block;
-  height: 46px;
-  border: solid #4a4d6e;
-  border-width: 5px 5px 5px 0;
-  border-radius: 3px;
-  background: repeating-linear-gradient(#fffdf6 0 2px, #d8d3c2 2px 3px);
-}
 .piles {
   columns: 3 300px;
   column-gap: 32px;

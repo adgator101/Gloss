@@ -3,7 +3,7 @@ import { dailyRecall } from './dailyRecall.ts';
 import { accounts, readAccount } from '../../../packages/account/src/account.ts';
 import { AccountControl, AccountPage } from './Account.tsx';
 import { decryptPractice, encryptPractice } from '../../../packages/account/src/journal.ts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Download, Import, LockKeyhole, Maximize2, Plus } from 'lucide-react';
 import { MorePractice, StarterWords } from './MorePractice.tsx';
 import { ProgressPage } from './Progress.tsx';
@@ -225,15 +225,22 @@ export default function App() {
       if (embedded) chrome.storage.onChanged.removeListener(changed);
     };
   }, [library, busy, panel, selectedWord, focusSlots]);
-  if (!library)
+  const summary = useMemo(() => {
+    if (!library) return;
+    const words = library.savedWords.filter((item) => !item.deletedAt);
+    return {
+      words,
+      overview: computeWordStats(words, library.stats, now),
+      progress: learningProgress(library.stats, now),
+    };
+  }, [library, now]);
+  if (!library || !summary)
     return (
       <main className="studio">{error ? <p role="alert">{error}</p> : 'Loading wordbook…'}</main>
     );
 
   const { savedWords, stats, revision, extensionSnapshot, practiceVault } = library;
-  const words = savedWords.filter((item) => !item.deletedAt);
-  const overview = computeWordStats(words, stats, now);
-  const progress = learningProgress(stats, now);
+  const { words, overview, progress } = summary;
   const empty = !words.length;
   // Store only identities and completed outcomes for this view. Always read
   // the actual word and its schedule from the current library.
@@ -586,6 +593,10 @@ export default function App() {
                 now={now}
                 activity={activity}
                 onPick={studyWord}
+                onFocus={(item) => {
+                  go('practice');
+                  enterFocus(item);
+                }}
                 addWord={addWord}
                 importWords={importWords}
                 play={(round, challenge, guess) =>

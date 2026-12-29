@@ -139,6 +139,9 @@
   font-size: 15px;
 }
 @media (max-width: 720px) {
+  html {
+    scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  }
   .studio,
   .topbar-inner {
     width: calc(100% - 32px);

@@ -20,6 +20,7 @@ export function RecallField({
   label,
   entry,
   compact = false,
+  describedBy,
   feedback,
   onHint,
 }: {
@@ -31,6 +32,7 @@ export function RecallField({
   entry?: RefObject<HTMLInputElement | null>;
   feedback?: boolean;
   compact?: boolean;
+  describedBy?: string;
   onHint?: () => void;
 }) {
   const [hint, setHint] = useState(false);
@@ -46,7 +48,7 @@ export function RecallField({
     <input
       ref={field}
       aria-label={label}
-      aria-describedby={compact ? undefined : description}
+      aria-describedby={compact ? describedBy : description}
       className="recall-field"
       value={value}
       onChange={(event) => update(event.target.value)}

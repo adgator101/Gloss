@@ -542,9 +542,8 @@ export function startPractice(
 ): PracticeRound {
   const active = words.filter((w) => !w.deletedAt && w.word.trim() && w.definition.trim());
   if (!active.length) throw new Error('Save a word before starting a session.');
-  const weak = new Map(
-    wordActivity(active, history, now).revisit.map((w, i) => [practiceKey(w.word), i]),
-  );
+  const { skills, revisit } = wordActivity(active, history, now);
+  const weak = new Map(revisit.map((w, i) => [practiceKey(w.word), i]));
   const priority = (w: SavedWord) => weak.get(practiceKey(w.word)) ?? Number.MAX_SAFE_INTEGER;
   const due = getDueWords(active, now).sort((a, b) => priority(a) - priority(b));
   const pool = [
@@ -559,7 +558,6 @@ export function startPractice(
   const questions: Drill[] = [];
   if (mode === 'typing' || mode === 'builder') {
     // A suitable sentence might occur after the first eight due words.
-    const { skills } = wordActivity(active, history, now);
     for (const word of pool) {
       const drill = makeDrill(mode, word, active, rng);
       // Once a word has been used correctly, spare tiles keep the sentence

@@ -43,3 +43,13 @@ test('a removed word and a previous version of a saved word cannot earn stars', 
   });
   assert.deepEqual(dailyRecall([], [], now), { goal: 0, earned: 0, remaining: [] });
 });
+
+test('an answer after local midnight belongs to the new day, even in an open session', () => {
+  const session = {
+    ...saved,
+    startedAt: now - day,
+    attempts: [{ ...attempts[0], at: now }, attempts[1]],
+  };
+  assert.equal(dailyRecall(words, [session], now).earned, 1);
+  assert.equal(dailyRecall(words, [session], now - day).earned, 1);
+});

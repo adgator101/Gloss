@@ -8,7 +8,6 @@ import './level.css';
 
 type Progress = ReturnType<typeof learningProgress>;
 
-// Everything about standing in one place: level, what it takes, what it brings.
 export function LevelCard({
   progress,
   stats,
@@ -31,7 +30,7 @@ export function LevelCard({
   return (
     <section className="card level-card" aria-label="Your level" data-rank={rankIndex(level)}>
       <div className="level-top">
-        <LevelBadge progress={progress} size={76} />
+        <LevelBadge progress={progress} size={60} />
         <div>
           <h2>Level {level}</h2>
           <p className="rank-name">{title}</p>
@@ -51,7 +50,7 @@ export function LevelCard({
         <div className="next-gift">
           <Pip level={next.level} />
           <p>
-            Level {next.level}: Pip gets {gear[rankIndex(next.level)]}
+            At level {next.level}, Pip gets {gear[rankIndex(next.level)]}
           </p>
         </div>
       )}

@@ -54,8 +54,9 @@ export function wordActivity(words: SavedWord[], sessions: PracticeSession[], no
   const pending = new Map<string, Partial<Record<WordSkill, DrillKind>>>();
   const recent = ordered.slice(-10);
   for (const [index, session] of ordered.entries()) {
-    const day = studyDay(session.startedAt);
     for (const attempt of session.attempts) {
+      const at = attempt.at ?? session.startedAt;
+      const day = studyDay(at);
       const key = practiceKey(attempt.word);
       const savedAt = saved.get(key);
       // A removed and re-saved word starts fresh.
@@ -67,7 +68,7 @@ export function wordActivity(words: SavedWord[], sessions: PracticeSession[], no
       if (!entry || firstToday) {
         entry = {
           day,
-          lastSessionAt: session.startedAt,
+          lastSessionAt: at,
           skills: {},
           attempts: 0,
           correct: 0,
@@ -76,7 +77,7 @@ export function wordActivity(words: SavedWord[], sessions: PracticeSession[], no
         days.push(entry);
         history.set(key, days);
       }
-      entry.lastSessionAt = session.startedAt;
+      entry.lastSessionAt = at;
       entry.attempts++;
       entry.xp += attemptXp(attempt);
       const skill = drillSkill(attempt.kind);
@@ -148,12 +149,14 @@ export function focusWord(
   return next;
 }
 
+export const MAX_FOCUS_WORDS = 3;
+
 // Keep the current exercise, even if grading its first question already
 // moved the review date. Never fill a short set with future reviews.
 export function focusSet(words: SavedWord[], current: SavedWord, now: number) {
   const set = [current];
   const seen = new Set([practiceKey(current.word)]);
-  while (set.length < 3) {
+  while (set.length < MAX_FOCUS_WORDS) {
     const next = focusWord(words, now, seen);
     if (!next) break;
     set.push(next);

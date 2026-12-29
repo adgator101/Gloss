@@ -7,6 +7,7 @@ import {
 import { decryptPractice, encryptPractice } from '../../../packages/account/src/journal.ts';
 import {
   DEFAULT_LEARNING_STATS,
+  firstWords,
   mergePractice,
   mergeHistory,
   type ExtensionSettings,
@@ -39,9 +40,11 @@ export interface Library {
 // distinct words. Use the same selection on the dashboard and the results page.
 export function goalReviewWords(words: SavedWord[], remaining: number) {
   if (remaining < 1 || remaining > 5 || remaining > words.length) return [];
-  return words
-    .toSorted((a, b) => (a.srs?.dueAt ?? a.savedAt) - (b.srs?.dueAt ?? b.savedAt))
-    .slice(0, remaining);
+  return firstWords(
+    words,
+    remaining,
+    (a, b) => (a.srs?.dueAt ?? a.savedAt) - (b.srs?.dueAt ?? b.savedAt),
+  );
 }
 
 export const embedded =

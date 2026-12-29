@@ -1,5 +1,5 @@
 import {
-  getWordSRS,
+  firstWords,
   practiceKey,
   studyDay,
   type PracticeSession,
@@ -15,18 +15,23 @@ export function dailyRecall(words: SavedWord[], history: PracticeSession[], now:
   );
   const done = new Set<string>();
   for (const session of history) {
-    if (studyDay(session.startedAt) !== day) continue;
     for (const a of session.attempts) {
       if (!a.correct || !['typing', 'context'].includes(a.kind)) continue;
+      if (studyDay(a.at ?? session.startedAt) !== day) continue;
       const id = practiceKey(a.word);
       if ((active.get(id)?.savedAt ?? Infinity) <= session.startedAt) done.add(id);
     }
   }
   const goal = Math.min(3, active.size);
   const earned = Math.min(done.size, goal);
-  const remaining = [...active.values()]
-    .filter((item) => !done.has(practiceKey(item.word)))
-    .sort((a, b) => getWordSRS(a, now).dueAt - getWordSRS(b, now).dueAt || a.savedAt - b.savedAt)
-    .slice(0, goal - earned);
+  const remaining =
+    earned === goal
+      ? []
+      : firstWords(
+          active.values(),
+          goal - earned,
+          (a, b) => (a.srs?.dueAt ?? now) - (b.srs?.dueAt ?? now) || a.savedAt - b.savedAt,
+          (item) => !done.has(practiceKey(item.word)),
+        );
   return { earned, goal, remaining };
 }

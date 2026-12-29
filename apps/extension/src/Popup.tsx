@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Flame, Search, Settings, X } from 'lucide-react';
-import {
-  focusWord,
-  getWordSRS,
-  isDueForReview,
-  learningProgress,
-  type LearningStats,
-  type SavedWord,
-} from '@gloss/core';
+import { studyPlan, learningProgress, type LearningStats, type SavedWord } from '@gloss/core';
 import { accounts } from '../../../packages/account/src/account.ts';
 import { LevelBadge } from '../../../packages/mascot/src/LevelBadge.tsx';
 import { Pip } from '../../../packages/mascot/src/Pip.tsx';
@@ -176,19 +169,7 @@ export function Popup() {
   const entry = Array.isArray(lookup?.data) ? lookup.data[0] : undefined;
   const bookmark =
     entry && words.find((w) => w.word.toLowerCase() === entry.word.trim().toLowerCase());
-  const { due, fresh, shown } = useMemo(() => {
-    const isNew = (w: SavedWord) => getWordSRS(w, now).status === 'new';
-    const waiting = words.filter((w) => !isNew(w) && isDueForReview(w, now));
-    return {
-      due: waiting.length,
-      fresh: words.filter(isNew).length,
-      // Printing a due word here would give away its review.
-      shown: words
-        .filter((w) => !waiting.includes(w))
-        .sort((a, b) => b.savedAt - a.savedAt)
-        .slice(0, 4),
-    };
-  }, [words, now]);
+  const { due, fresh, recent: shown, next } = useMemo(() => studyPlan(words, now), [words, now]);
   const count = due || fresh;
 
   return (
@@ -317,7 +298,7 @@ export function Popup() {
                             : 'Daily goal reached'
                           : 'Select it, then choose Pip.'}
                       </p>
-                      {words.length > 0 && focusWord(words, now) && (
+                      {next && (
                         <button className="primary" onClick={() => openGloss('focus')}>
                           {count ? 'Start practice' : 'Practice early'}
                         </button>
