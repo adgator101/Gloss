@@ -36,6 +36,14 @@ type State<T = StoredLibrary> = { ownerId: string; library: T | null };
 type Access = { key: SyncKey; grant?: Grant; snapshot?: Snapshot };
 
 let current: Access | undefined;
+let webLocked = false;
+
+export function lockWebSession() {
+  if (!extensionPage) {
+    webLocked = true;
+    current = undefined;
+  }
+}
 const SESSION = 'glossAccount';
 export const ACCOUNT_CHANGE = 'gloss-account-change';
 
@@ -98,10 +106,12 @@ export async function api<T>(
   grant?: Grant,
   method = body === undefined ? 'GET' : 'POST',
 ): Promise<T> {
+  if (webLocked && path !== 'auth/logout') throw new SignedOut();
   if (extensionPage && !studioOrigin)
     throw new Error('Set GLOSS_STUDIO_ORIGIN when building this extension.');
   const response = await fetch((extensionPage ? studioOrigin : '') + '/v1/' + path, {
     method,
+    keepalive: path === 'auth/logout',
     credentials: extensionPage ? 'omit' : 'same-origin',
     cache: 'no-store',
     redirect: 'error',
@@ -118,6 +128,7 @@ export async function api<T>(
         : 'Cannot reach Gloss. Reconnect and try again.',
     );
   });
+  if (webLocked && path !== 'auth/logout') throw new SignedOut();
   if (path === 'local/link' && response.status === 403)
     throw new Error(
       'This local extension is not recognized. Load apps/extension/dist from the project running Gloss.',
@@ -205,23 +216,46 @@ export async function linkExtension(code = '') {
       ? await api<{ token: string }>('local/link', {})
       : await api<{ token: string }>('auth/redeem', { code: code.trim() });
   await deviceKey(null);
-  await chrome.storage.session.remove(['glossDisplay', 'glossAccountRevision']);
+  await chrome.storage.session.remove([
+    'glossDisplay',
+    'glossAccountRevision',
+    'glossSignOutWarning',
+  ]);
   await chrome.storage.session.set({ [SESSION]: { token, id: crypto.randomUUID() } });
 }
+const signOutWarning =
+  'This extension is disconnected. Gloss could not confirm that the server session ended.';
+
+export async function extensionSignOutWarning() {
+  if (!extensionPage) return '';
+  const { glossSignOutWarning } = await chrome.storage.session.get('glossSignOutWarning');
+  return glossSignOutWarning ? signOutWarning : '';
+}
+
 export async function logoutAccount() {
+  if (!extensionPage) {
+    lockWebSession();
+    await api('auth/logout', {});
+    return;
+  }
   const grant = await getGrant();
   try {
     await api('auth/logout', {}, grant);
+  } catch {
+    await chrome.storage.session.set({ glossSignOutWarning: true });
   } finally {
     current = undefined;
-    if (extensionPage) {
-      await chrome.storage.session.remove([SESSION, 'glossDisplay', 'glossAccountRevision']);
-      await deviceKey(null);
+    if ((await getGrant())?.id === grant?.id) {
+      await Promise.all([
+        chrome.storage.session.remove([SESSION, 'glossDisplay', 'glossAccountRevision']),
+        deviceKey(null),
+      ]);
     }
     expire();
   }
 }
 async function activate(key: SyncKey, snapshot: Snapshot, grant?: Grant) {
+  if (webLocked) throw new SignedOut();
   if (grant) {
     await verifyLink(grant.id);
     await deviceKey({ id: grant.id, key });

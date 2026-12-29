@@ -228,7 +228,9 @@ export async function browserAccount(store: ApiStore) {
       chromiumSandbox: !process.env.CI,
     });
     cleanup.push(() => browser.close());
-    const other = await browser.newPage();
+    const otherContext = await browser.newContext();
+    otherContext.setDefaultTimeout(7500);
+    const other = await otherContext.newPage();
     await login(other);
     await other.getByLabel('Passphrase', { exact: true }).fill('wrong passphrase');
     await click(other, 'Unlock');
@@ -256,9 +258,22 @@ export async function browserAccount(store: ApiStore) {
       'max',
       '15',
     );
+    const sibling = await otherContext.newPage();
+    await sibling.goto(base);
+    await unlock(sibling);
+    await sibling.getByRole('button', { name: /^Flashcards/ }).click();
+    await expect(sibling.getByRole('dialog')).toContainText('crescent');
+    await other.route('**/v1/auth/logout', (route) => route.abort(), { times: 1 });
     await click(other, 'Account');
     await click(other, 'Sign out');
-    await expect(other.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+    for (const page of [other, sibling]) {
+      await expect(page.getByRole('alert')).toContainText('couldn’t confirm sign-out');
+      await expect(page.getByText(/crescent|Juniper/)).toHaveCount(0);
+    }
+    await click(other, 'Retry sign-out');
+    for (const page of [other, sibling])
+      await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+    await sibling.close();
     await login(other, 'unrelated-subject');
     await expect(other.getByRole('heading', { name: 'Protect your wordbook' })).toBeVisible();
     await expect(other.getByText(/crescent/)).toHaveCount(0);
@@ -400,6 +415,11 @@ export async function browserAccount(store: ApiStore) {
     await choose('Explain selected text with Gloss');
     await choose('Save word', false);
     await expect.poll(choose.text).not.toContain('Remove');
+    await bundled.route('**/v1/auth/logout', (route) => route.abort(), { times: 1 });
+    await click(bundled, 'Account');
+    await click(bundled, 'Sign out');
+    await expect(bundled.getByRole('alert')).toContainText('could not confirm');
+    expect(await worker.evaluate(() => chrome.storage.session.get('glossAccount'))).toEqual({});
     expect(errors).toEqual([]);
   } finally {
     for (const close of cleanup.reverse()) await close();

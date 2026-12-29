@@ -7,6 +7,7 @@ import {
   localBuild,
   logoutAccount,
   SignedOut,
+  extensionSignOutWarning,
   studioOrigin,
   unlockAccount,
 } from '../../../packages/account/src/account.ts';
@@ -56,6 +57,10 @@ export function Door({ children }: { children: ReactNode }) {
           const signedOut = cause instanceof SignedOut;
           setStage(signedOut ? 'signin' : 'offline');
           if (!signedOut) setError(message(cause));
+          else
+            void extensionSignOutWarning().then((warning) => {
+              if (live && warning) setError(warning);
+            });
         },
       )
       .finally(() => (settled = true));

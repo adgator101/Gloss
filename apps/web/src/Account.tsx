@@ -27,7 +27,7 @@ import {
   inspectAccount,
   prepareAccount,
   unlockAccount,
-  logoutAccount,
+  extensionSignOutWarning,
   linkExtension,
   localBuild,
   studioOrigin,
@@ -40,6 +40,7 @@ import { accessLibrary, legacyLibrary, embedded, type Library } from './library.
 import { Pip } from '../../../packages/mascot/src/Pip.tsx';
 import './account.css';
 import { go, route } from './route.ts';
+import { notifySignIn, signOut, useWebSession } from './webSession.ts';
 
 const User = createContext<Profile | null>(null);
 type Stage = 'loading' | 'signin' | 'create' | 'confirm' | 'unlock' | 'ready' | 'offline';
@@ -47,6 +48,34 @@ const message = (cause: unknown) =>
   cause instanceof Error ? cause.message : 'Unable to reach Gloss.';
 
 export function AccountGate({ children }: { children: ReactNode }) {
+  const closing = useWebSession();
+  if (!closing) return <AccountAccess>{children}</AccountAccess>;
+  return (
+    <main className="account-gate">
+      <div className="gate-banner">
+        <Pip mood={closing === 'retry' ? 'retry' : 'ready'} />
+      </div>
+      <div className="gate-content">
+        <h1>Wordbook locked</h1>
+        {closing === 'closing' ? (
+          <p role="status">Signing out…</p>
+        ) : (
+          <>
+            <p role="alert">
+              Gloss couldn’t confirm sign-out. Your browser may still be signed in. Reconnect and
+              try again.
+            </p>
+            <button className="btn primary" onClick={() => void signOut()}>
+              Retry sign-out
+            </button>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function AccountAccess({ children }: { children: ReactNode }) {
   const [stage, setStage] = useState<Stage>('loading');
   const [profile, setProfile] = useState<Profile | null>(null);
   const [setup, setSetup] = useState<Awaited<ReturnType<typeof prepareAccount>>>();
@@ -59,7 +88,8 @@ export function AccountGate({ children }: { children: ReactNode }) {
     if (!embedded && location.hash === '#sync') {
       const page = sessionStorage.getItem('glossReturn');
       sessionStorage.removeItem('glossReturn');
-      if (page === 'link' || page === 'account') go(page, { replace: true });
+      go(page === 'link' || page === 'account' ? page : 'today', { replace: true });
+      notifySignIn();
     }
     setProfile(state.profile);
     setStage(state.stage);
@@ -89,6 +119,10 @@ export function AccountGate({ children }: { children: ReactNode }) {
       .catch((err) => {
         if (!live) return;
         if (err instanceof SignedOut) {
+          if (embedded)
+            void extensionSignOutWarning().then((warning) => {
+              if (live && warning) setError(warning);
+            });
           setDevelopment(err.development);
           setStage('signin');
           if (location.hash === '#sync-error')
@@ -147,6 +181,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
         } else {
           if (development) {
             await api('local/session', {});
+            notifySignIn();
             apply(await inspectAccount());
             return;
           }
@@ -339,7 +374,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
               type="button"
               className="link-btn"
               disabled={busy}
-              onClick={() => void logoutAccount().catch((err) => setError(message(err)))}
+              onClick={() => void signOut().catch((err) => setError(message(err)))}
             >
               Sign out
             </button>
@@ -722,7 +757,7 @@ export function AccountPage({
                 Lock this tab
               </button>
             )}
-            <button className="link-btn" disabled={pending} onClick={() => void run(logoutAccount)}>
+            <button className="link-btn" disabled={pending} onClick={() => void run(signOut)}>
               <LogOut /> Sign out
             </button>
           </div>
