@@ -97,6 +97,9 @@ export function PosterView({ stats, log, now, friends, busy, perform }: Props) {
           {period === 'trophies'
             ? 'Every medal tier you’ve earned counts. Your collection stays with you even if a streak ends.'
             : 'Each word recalled correctly counts once across your last 250 saved sessions. Flashcard ratings add reviews and XP.'}
+          {card.period !== 'trophies' &&
+            card.partialRecall &&
+            ' The + marks a minimum because some review details are no longer in your history.'}
         </p>
         <div className="export-actions">
           <button className="btn" onClick={() => void share(false)}>

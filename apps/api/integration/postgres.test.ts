@@ -235,6 +235,12 @@ describe('PostgreSQL security integration', () => {
       assert.equal((await c.post({ action: 'share', id, card })).ok, false);
       const received = (await b.get()).circle;
       assert.deepEqual(received.cards.items[0].card, card);
+      const limited = { ...card, partialRecall: true };
+      assert.ok((await a.post({ action: 'share', id, card: limited })).ok);
+      assert.deepEqual(
+        (await b.get()).circle.cards.items.map((row) => row.card),
+        [limited],
+      );
       assert.doesNotMatch(JSON.stringify(received), /example.test|@|social-reader/);
       assert.deepEqual((await c.get()).circle.cards.items, []);
       await b.post({ action: 'withdraw', id: received.cards.items[0].id });

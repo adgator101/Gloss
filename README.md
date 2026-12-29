@@ -83,7 +83,7 @@ Today offers a card when you reach your goal. At the start of a week or month it
 
 Open **Friends** to preview a day, week (starting Monday), month or all-time trophy collection. Switch to the previous period for a completed recap. Save the illustrated 1080 × 1350 PNG or use the device share sheet where file sharing is supported. You can export without creating a handle.
 
-**Words recalled** counts distinct correct answers from up to 250 retained sessions. Self-rated flashcards count toward reviews and XP only. Heavy use can make the recall count a lower bound. Cards use the device’s calendar.
+**Words recalled** counts distinct correct answers from up to 250 retained sessions. Self-rated flashcards count toward reviews and XP only. A session with only ratings highlights completed reviews. A plus sign marks a minimum when more reviews are recorded than the saved attempts cover. Cards use the device’s calendar.
 
 To share inside Gloss, choose a permanent handle and send an invitation link or enter an exact handle. Both people must agree before exchanging cards or nudges. Today shows new requests and recent activity. Each friend can receive one nudge from you per 24 hours. In **Privacy & nudges**, pause requests or nudges independently. To prevent future requests from someone, block them when declining a request or removing a friend. Unblocking lets either person send a fresh request.
 

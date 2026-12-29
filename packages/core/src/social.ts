@@ -9,6 +9,7 @@ export const poster = z.union([
     period: z.enum(['today', 'week', 'month']),
     through: z.iso.date(),
     recalled: count,
+    partialRecall: z.optional(z.literal(true)),
     reviews: count,
     xp: count,
   }),

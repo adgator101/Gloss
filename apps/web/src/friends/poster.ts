@@ -1,5 +1,5 @@
 import type { Poster } from '@gloss/core/social';
-import { dateRange, describeCard } from './recap.ts';
+import { dateRange, describeCard, recapHeadline } from './recap.ts';
 import { metals } from '../trophies.ts';
 
 const palettes = {
@@ -87,16 +87,9 @@ export function paint(canvas: HTMLCanvasElement, card: Poster) {
     15,
   );
   const trophy = card.period === 'trophies';
-  const amount = trophy ? card.tiers.reduce((n, t) => n + t, 0) : card.recalled;
-  text(String(amount), 216, 196, 120, ink, 900, 'center', 275);
-  text(
-    trophy ? 'trophies earned' : amount === 1 ? 'word recalled' : 'words recalled',
-    216,
-    232,
-    32,
-    card.period === 'today' ? dark : ink,
-    800,
-  );
+  const headline = recapHeadline(card);
+  text(headline.value, 216, 196, 120, ink, 900, 'center', 275);
+  text(headline.label, 216, 232, 32, card.period === 'today' ? dark : ink, 800);
   path('M-8 391Q62 291 204 377T442 316V540H-8Z', accent);
   path('M-8 348Q55 331 163 394T445 370V540H-8Z', shade);
   spark(80, 306, 15, ink);
@@ -168,11 +161,18 @@ export function paint(canvas: HTMLCanvasElement, card: Poster) {
       text(metals[tier - 1] ?? 'Locked', 77 + i * 139, 512, 16, gold);
     });
   } else {
-    text(card.reviews.toLocaleString('en-US'), 108, 496, 30, 'white');
-    text('REVIEWS', 108, 520, 13, gold);
-    text(card.xp.toLocaleString('en-US'), 324, 496, 30, 'white');
-    text('XP EARNED', 324, 520, 13, gold);
-    spark(216, 497, 10, gold);
+    const reviewsFirst = headline.kind === 'reviews';
+    if (reviewsFirst) {
+      spark(92, 497, 10, gold);
+      spark(340, 497, 10, gold);
+    } else {
+      text(card.reviews.toLocaleString('en-US'), 108, 496, 30, 'white', 750, 'center', 172);
+      text(card.reviews === 1 ? 'REVIEW' : 'REVIEWS', 108, 520, 13, gold);
+      spark(216, 497, 10, gold);
+    }
+    const x = reviewsFirst ? 216 : 324;
+    text(card.xp.toLocaleString('en-US'), x, 496, 30, 'white', 750, 'center', 172);
+    text(card.xp ? 'XP EARNED' : 'XP RECORDED', x, 520, 13, gold);
   }
   canvas.setAttribute('aria-label', dateRange(card) + ' · ' + describeCard(card));
 }
