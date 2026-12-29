@@ -1,3 +1,4 @@
+import { userMessage } from '@gloss/core/errors';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowUpRight, Flame, Search, Settings, X } from 'lucide-react';
 import { studyPlan, learningProgress, type LearningStats, type SavedWord } from '@gloss/core';
@@ -27,9 +28,6 @@ interface Lookup {
   data: DictionaryResponse | null;
   error?: string;
 }
-
-const reason = (cause: unknown, fallback: string) =>
-  cause instanceof Error && cause.message ? cause.message : fallback;
 
 // One screen: look something up, or go and practice. Collecting, reviewing and
 // statistics live in the app, which this opens.
@@ -65,7 +63,7 @@ export function Popup() {
       setRecent(history);
       setNow(Date.now());
     } catch (cause) {
-      setError(reason(cause, 'Could not open your wordbook.'));
+      setError(userMessage(cause, 'Could not open your wordbook.'));
     }
   }, []);
   useEffect(() => {
@@ -131,7 +129,8 @@ export function Popup() {
           ).list;
       setWords(list.filter((w) => !w.deletedAt));
     } catch (cause) {
-      if (id === request.current) setSaveError(reason(cause, 'Could not update your wordbook.'));
+      if (id === request.current)
+        setSaveError(userMessage(cause, 'Could not update your wordbook.'));
     } finally {
       setSaving(false);
     }
@@ -161,7 +160,7 @@ export function Popup() {
       await send({ action: 'settings_updated', settings: saved });
     } catch (cause) {
       setSettings(settings);
-      setError(reason(cause, 'Could not save this setting.'));
+      setError(userMessage(cause, 'Could not save this setting.'));
     }
   }
 

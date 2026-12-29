@@ -1,3 +1,4 @@
+import { userMessage } from '@gloss/core/errors';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   type Profile,
@@ -14,8 +15,7 @@ import {
 import { Pip } from '../../../packages/mascot/src/Pip.tsx';
 
 type Stage = 'loading' | 'signin' | 'create' | 'unlock' | 'ready' | 'offline';
-const message = (cause: unknown) =>
-  cause instanceof Error ? cause.message : 'Unable to reach Gloss.';
+const message = (cause: unknown) => userMessage(cause, 'Unable to reach Gloss.');
 
 async function inspect() {
   try {

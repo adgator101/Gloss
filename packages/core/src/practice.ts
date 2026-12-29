@@ -1,3 +1,4 @@
+import { UserError } from './errors.ts';
 import {
   buildContextCloze,
   getDueWords,
@@ -483,10 +484,10 @@ export function startRevisit(
     const word = pool.find((w) => w.word === item.word && w.savedAt === item.savedAt);
     const drill = word && makeDrill(kind, word, pool, rng);
     if (!drill)
-      throw new Error('This word changed. Open your latest practice results to try again.');
+      throw new UserError('This word changed. Open your latest practice results to try again.');
     return drill;
   });
-  if (!questions.length) throw new Error('No missed skills are ready to practice.');
+  if (!questions.length) throw new UserError('No missed skills are ready to practice.');
   // Use the same encrypted attempts as short word rounds on Today.
   return {
     session: { id: crypto.randomUUID(), mode: 'daily', startedAt: now, attempts: [] },
@@ -504,7 +505,7 @@ export function startWordPractice(
   rng: Random = Math.random,
 ): PracticeRound {
   if (target.deletedAt || !target.word.trim() || !target.definition.trim())
-    throw new Error('Save a word with a meaning before starting practice.');
+    throw new UserError('Save a word with a meaning before starting practice.');
   const pool = words.filter((w) => !w.deletedAt);
   const make = (kind: DrillKind) => makeDrill(kind, target, pool, rng, 3);
   const meaning = make('meaning')!;
@@ -541,7 +542,7 @@ export function startPractice(
   rng: Random = Math.random,
 ): PracticeRound {
   const active = words.filter((w) => !w.deletedAt && w.word.trim() && w.definition.trim());
-  if (!active.length) throw new Error('Save a word before starting a session.');
+  if (!active.length) throw new UserError('Save a word before starting a session.');
   const { skills, revisit } = wordActivity(active, history, now);
   const weak = new Map(revisit.map((w, i) => [practiceKey(w.word), i]));
   const priority = (w: SavedWord) => weak.get(practiceKey(w.word)) ?? Number.MAX_SAFE_INTEGER;
@@ -571,7 +572,7 @@ export function startPractice(
       if (questions.length === 8) break;
     }
     if (!questions.length) {
-      throw new Error('Add a 3–18 word sentence containing the saved word to start building.');
+      throw new UserError('Add a 3–18 word sentence containing the saved word to start building.');
     }
   } else {
     // Assign the constrained slots first. A word with the only reading
@@ -677,7 +678,7 @@ export function rateCard(
   { ms, log = [] }: { ms?: number; log?: PracticeSession[] } = {},
 ) {
   const word = words.find((w) => w.word === target.word && !w.deletedAt);
-  if (!word) throw new Error('This word is no longer available. Start a new deck.');
+  if (!word) throw new UserError('This word is no longer available. Start a new deck.');
   const xp = scoreAnswer({
     kind: 'card',
     correct: rating !== 'again',
@@ -731,7 +732,7 @@ export function startMatch(
     seen.add(meaning);
     return true;
   });
-  if (pool.length < MATCH_MIN) throw new Error('Save ' + MATCH_MIN + ' words to play Match.');
+  if (pool.length < MATCH_MIN) throw new UserError('Save ' + MATCH_MIN + ' words to play Match.');
   // Start with the words due soonest, then mix in others so rounds vary.
   const due = getDueWords(pool, now).slice(0, 4);
   const rest = shuffle(
@@ -808,9 +809,10 @@ export function gradePractice(
   const { session } = round;
   const questions = [...round.questions];
   const question = questions[session.attempts.length];
-  if (!question || session.completedAt !== undefined) throw new Error('This session has ended.');
+  if (!question || session.completedAt !== undefined)
+    throw new UserError('This session has ended.');
   const word = words.find((w) => w.word === question.word && !w.deletedAt);
-  if (!word) throw new Error('This word is no longer available. Start a new session.');
+  if (!word) throw new UserError('This word is no longer available. Start a new session.');
   const correct = checkAnswer(question, input);
   const previous = session.attempts.filter((a) => a.word === word.word);
   const rating: SRSRating = !correct ? 'again' : previous.some((a) => !a.correct) ? 'hard' : 'good';

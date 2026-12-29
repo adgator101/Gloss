@@ -1,3 +1,4 @@
+import { userMessage } from '@gloss/core/errors';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { SavedReview } from '@gloss/core';
@@ -37,7 +38,7 @@ export function RecallCard({
     try {
       await rate(rating, took.current);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this review.');
+      setError(userMessage(cause, 'Could not save this review.'));
       setBusy(false);
     }
   }

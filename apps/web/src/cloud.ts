@@ -1,3 +1,4 @@
+import { UserError } from '@gloss/core/errors';
 import * as z from 'zod/mini';
 import {
   decryptPractice,
@@ -51,7 +52,7 @@ export interface CloudStatus {
 async function api(op: string, data: unknown = {}): Promise<unknown> {
   const body = JSON.stringify(data);
   if (new Blob([body]).size > 4_000_000)
-    throw new Error('This wordbook is too large for hosted sync.');
+    throw new UserError('This wordbook is too large for hosted sync.');
   const res = await fetch('/api/drive?op=' + op, {
     method: 'POST',
     cache: 'no-store',
@@ -68,14 +69,12 @@ async function api(op: string, data: unknown = {}): Promise<unknown> {
   )
     return { configured: false };
   const value = await res.json();
-  if (!res.ok)
-    throw new Error(typeof value?.error === 'string' ? value.error : 'Cannot reach Drive sync.');
+  if (!res.ok) throw new UserError('Cannot reach Drive sync.');
   return value;
 }
 async function message<T>(request: ExtensionMessage): Promise<T> {
   const result = await chrome.runtime.sendMessage(request);
-  if (!result || result.ok === false)
-    throw new Error(result?.error || 'Could not reach the extension.');
+  if (!result || result.ok === false) throw new UserError('Could not reach the extension.');
   return result;
 }
 
@@ -114,7 +113,7 @@ export async function login() {
   } else {
     const { url } = z.strictObject({ url: z.string() }).parse(await api('login'));
     if (new URL(url).origin !== 'https://accounts.google.com')
-      throw new Error('Invalid sign-in address.');
+      throw new UserError('Invalid sign-in address.');
     window.location.assign(url);
   }
 }
@@ -136,9 +135,9 @@ export async function inspect(ownerId: string): Promise<DriveSnapshot> {
   const result = remoteSchema.parse(
     embedded ? await message({ action: 'sync_inspect' }) : await api('read'),
   );
-  if (result.ownerId !== ownerId) throw new Error('Your account changed. Sign in again.');
+  if (result.ownerId !== ownerId) throw new UserError('Your account changed. Sign in again.');
   if (result.snapshot.format === 'legacy' && !embedded)
-    throw new Error(
+    throw new UserError(
       'Enable Drive encryption in Gloss from the extension first. Your existing file has been left unchanged.',
     );
   return result.snapshot;
@@ -155,13 +154,13 @@ export function lock() {
 export async function syncLibrary(ownerId: string) {
   if (embedded) {
     const result = await message<SyncResponse>({ action: 'sync_now' });
-    if (!result.ok) throw new Error('Drive sync failed.');
+    if (!result.ok) throw new UserError('Drive sync failed.');
     return accessLibrary();
   }
   return withVaultLock(async () => {
     const binding = await getVaultBinding();
     if (!binding?.key || binding.ownerId !== ownerId)
-      throw new Error('Unlock encrypted sync to continue.');
+      throw new UserError('Unlock encrypted sync to continue.');
     const snapshot = await inspect(ownerId);
     const local = await accessLibrary();
     const payload: SyncPayload = {
@@ -179,7 +178,8 @@ export async function syncLibrary(ownerId: string) {
       stats: local.stats,
     };
     const result = await prepareSync(payload, snapshot, ownerId, binding);
-    if (result.mode !== 'encrypted') throw new Error('Only encrypted Drive uploads are supported.');
+    if (result.mode !== 'encrypted')
+      throw new UserError('Only encrypted Drive uploads are supported.');
     if (result.content)
       z.strictObject({ version: z.string() }).parse(
         await api('write', { version: snapshot.version, content: result.content }),

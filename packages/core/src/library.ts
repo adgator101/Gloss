@@ -1,3 +1,4 @@
+import { UserError } from './errors.ts';
 import * as z from 'zod/mini';
 import { parseSyncPayload } from './schema.ts';
 import {
@@ -44,7 +45,7 @@ export async function prepareLibraryWrite(
   previous: LibraryBaseline = [],
 ) {
   const data = parseSyncPayload(payload);
-  if (!data) throw new Error('Invalid library data. No changes uploaded.');
+  if (!data) throw new UserError('Invalid library data. No changes uploaded.');
   const { savedWords, practice, stats, ...profile } = data;
   const { activity, ...totals } = stats ?? {};
   const patch: LibraryPatch = { insert: [], remove: [] };
@@ -98,10 +99,10 @@ export async function openLibrary(
   const opened = await openLibraryIndex(content, ownerId, access);
   const index = indexSchema.parse(opened.index);
   const invalid = 'The library is incomplete or has changed. Reload before saving.';
-  if (index.version !== version || (index.day && !index.stats)) throw new Error(invalid);
+  if (index.version !== version || (index.day && !index.stats)) throw new UserError(invalid);
   const known = new Map(previous.map((row) => [row.iv, row]));
   const remaining = new Map(records.map((row) => [row.iv, row]));
-  if (remaining.size !== records.length) throw new Error(invalid);
+  if (remaining.size !== records.length) throw new UserError(invalid);
   const baseline: LibraryBaseline = [];
   async function load(kind: LibraryKind, iv: string) {
     const row = remaining.get(iv);
@@ -112,7 +113,7 @@ export async function openLibrary(
     let json: string;
     if (row && row.kind === kind) json = await openLibraryValue(opened.key, kind, row);
     else if (!row && prior?.kind === kind) json = prior.json;
-    else throw new Error(invalid);
+    else throw new UserError(invalid);
     baseline.push({ kind, iv, json });
     return JSON.parse(json) as unknown;
   }
@@ -127,6 +128,6 @@ export async function openLibrary(
       : {}),
     ...(totals ? { stats: { ...totals, ...(activity ? { activity } : {}) } } : {}),
   });
-  if (!data || remaining.size) throw new Error(invalid);
+  if (!data || remaining.size) throw new UserError(invalid);
   return { key: opened.key, data, baseline };
 }

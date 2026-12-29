@@ -1,3 +1,4 @@
+import { userMessage } from '@gloss/core/errors';
 import { RecallField } from './Recall.tsx';
 import { Pip } from '../../../packages/mascot/src/Pip.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -529,7 +530,7 @@ function FocusRound({
             : undefined,
       });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save your answer.');
+      setError(userMessage(cause, 'Could not save your answer.'));
     } finally {
       saving.current = false;
     }
@@ -580,7 +581,7 @@ function FocusRound({
             typed={stage.typed}
             xp={stage.xp}
           >
-            <NewMedals before={stage.before} after={progress}/>
+            <NewMedals before={stage.before} after={progress} />
             <div className="focus-actions">
               {next ? (
                 <button className="btn primary" onClick={() => setStage('exercise')}>

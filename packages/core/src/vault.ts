@@ -1,3 +1,4 @@
+import { UserError } from './errors.ts';
 import * as z from 'zod/mini';
 import { practiceSchema } from './practiceLog.ts';
 import type { LibraryKind } from './libraryRecords.ts';
@@ -40,7 +41,7 @@ const INVALID = 'Invalid or unsupported Gloss backup.';
 const LOCKED = 'Could not unlock this backup. Check your passphrase or recovery key and file.';
 
 function subtle() {
-  if (!globalThis.crypto?.subtle) throw new Error('Web Crypto requires HTTPS or localhost.');
+  if (!globalThis.crypto?.subtle) throw new UserError('Web Crypto requires HTTPS or localhost.');
   return globalThis.crypto.subtle;
 }
 
@@ -60,7 +61,7 @@ function encode(bytes: Uint8Array): string {
 function decode(value: string, expectedLength?: number): Uint8Array<ArrayBuffer> {
   const raw = atob(value);
   if ((expectedLength !== undefined && raw.length !== expectedLength) || btoa(raw) !== value) {
-    throw new Error(INVALID);
+    throw new UserError(INVALID);
   }
   const bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
@@ -89,7 +90,7 @@ function params(
 }
 
 async function deriveKey(passphrase: string, salt: string) {
-  if (!passphrase.trim()) throw new Error('Enter a passphrase.');
+  if (!passphrase.trim()) throw new UserError('Enter a passphrase.');
   const material = await subtle().importKey('raw', encoder.encode(passphrase), 'PBKDF2', false, [
     'deriveKey',
   ]);
@@ -136,7 +137,7 @@ async function encryptData(
   recovery: Envelope['recoveryWrap'],
 ) {
   const validated = dataSchema.safeParse(data);
-  if (!validated.success) throw new Error('Wordbook contains invalid records.');
+  if (!validated.success) throw new UserError('Wordbook contains invalid records.');
   const iv = encode(randomBytes(12));
   const bytes = encoder.encode(JSON.stringify(validated.data));
   const ciphertext = await subtle().encrypt(params(ownerId, 'wordbook', iv, recovery), dek, bytes);
@@ -145,7 +146,8 @@ async function encryptData(
 
 function serialize(envelope: Envelope) {
   const content = JSON.stringify(envelope);
-  if (encoder.encode(content).length > MAX_IMPORT_BYTES) throw new Error('Backup exceeds 16 MiB.');
+  if (encoder.encode(content).length > MAX_IMPORT_BYTES)
+    throw new UserError('Backup exceeds 16 MiB.');
   return content;
 }
 
@@ -168,7 +170,7 @@ export async function exportEncryptedVault(data: VaultData, passphrase: string, 
   const api = subtle();
   ownerId ??= crypto.randomUUID();
   if (!envelopeSchema.shape.ownerId.safeParse(ownerId).success)
-    throw new Error('Invalid owner ID.');
+    throw new UserError('Invalid owner ID.');
   const { dek, header, recoveryKey } = await makeKeys(api, ownerId, passphrase);
   const content = serialize({
     ...header,
@@ -180,10 +182,10 @@ export async function exportEncryptedVault(data: VaultData, passphrase: string, 
 
 function parseEnvelope(content: string, format: Envelope['format'] = 'gloss-vault') {
   if (content.length > MAX_IMPORT_BYTES || encoder.encode(content).length > MAX_IMPORT_BYTES)
-    throw new Error(INVALID);
+    throw new UserError(INVALID);
   try {
     const envelope = envelopeSchema.parse(JSON.parse(content));
-    if (envelope.format !== format) throw new Error(INVALID);
+    if (envelope.format !== format) throw new UserError(INVALID);
     decode(envelope.kdf.salt, 16);
     for (const slot of [envelope.passphraseWrap, envelope.recoveryWrap]) {
       decode(slot.iv, 12);
@@ -191,7 +193,7 @@ function parseEnvelope(content: string, format: Envelope['format'] = 'gloss-vaul
     }
     return envelope;
   } catch {
-    throw new Error(INVALID);
+    throw new UserError(INVALID);
   }
 }
 
@@ -227,7 +229,7 @@ async function unlock(
   const api = subtle();
   const envelope = parseEnvelope(content);
   const { ownerId, payload, recoveryWrap } = envelope;
-  if (expectedOwnerId !== undefined && expectedOwnerId !== ownerId) throw new Error(LOCKED);
+  if (expectedOwnerId !== undefined && expectedOwnerId !== ownerId) throw new UserError(LOCKED);
   try {
     const dek = await unwrap(envelope, credential, rewrap);
     const plaintext = await api.decrypt(
@@ -240,7 +242,7 @@ async function unlock(
     );
     return { data, dek, envelope };
   } catch {
-    throw new Error(LOCKED);
+    throw new UserError(LOCKED);
   }
 }
 
@@ -284,9 +286,9 @@ export interface SyncKey {
 
 export async function createSyncKey(ownerId: string, passphrase: string) {
   if (!envelopeSchema.shape.ownerId.safeParse(ownerId).success)
-    throw new Error('Invalid owner ID.');
+    throw new UserError('Invalid owner ID.');
   if (passphrase.trim().length < 12)
-    throw new Error('Use at least 12 characters for your sync passphrase.');
+    throw new UserError('Use at least 12 characters for your sync passphrase.');
   const { header, recoveryKey } = await makeKeys(subtle(), ownerId, passphrase);
   const key: SyncKey = {
     header: { ...header, format: 'gloss-sync-vault' },
@@ -298,15 +300,15 @@ export async function createSyncKey(ownerId: string, passphrase: string) {
 export function readSyncEnvelope(content: string, ownerId: string) {
   const envelope = parseEnvelope(content, 'gloss-sync-vault');
   if (envelope.ownerId !== ownerId)
-    throw new Error('This vault belongs to another Google account.');
+    throw new UserError('This vault belongs to another Google account.');
   decode(envelope.payload.iv, 12);
-  if (decode(envelope.payload.ciphertext).length < 16) throw new Error(INVALID);
+  if (decode(envelope.payload.ciphertext).length < 16) throw new UserError(INVALID);
   return envelope;
 }
 
 export async function sealSyncPayload(payload: SyncPayload, key: SyncKey) {
   const data = parseSyncPayload(payload);
-  if (!data) throw new Error('Invalid sync data. No changes uploaded.');
+  if (!data) throw new UserError('Invalid sync data. No changes uploaded.');
   const iv = encode(randomBytes(12));
   const { header, dek } = key;
   const ciphertext = await subtle().encrypt(
@@ -333,10 +335,12 @@ export async function openSyncPayload(
     const data = parseSyncPayload(
       JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
     );
-    if (!data) throw new Error(INVALID);
+    if (!data) throw new UserError(INVALID);
     return { data, key: { header, dek } };
   } catch {
-    throw new Error('Could not unlock Drive. Check the passphrase or recovery key and try again.');
+    throw new UserError(
+      'Could not unlock Drive. Check the passphrase or recovery key and try again.',
+    );
   }
 }
 
@@ -378,7 +382,7 @@ export async function openLibraryIndex(
 ) {
   const { payload, ...header } = parseEnvelope(content, 'gloss-library');
   if (header.ownerId !== ownerId || ('dek' in access && access.header.ownerId !== ownerId))
-    throw new Error(LOCKED);
+    throw new UserError(LOCKED);
   const key = { header, dek: 'dek' in access ? access.dek : await unwrap(header, access) };
   const index: unknown = JSON.parse(await openLibraryValue(key, 'library-index', payload));
   return { key, index };
@@ -407,7 +411,7 @@ async function practiceKeyForDevice(): Promise<PracticeKey> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('gloss-practice-keys', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('device');
-    request.onerror = () => reject(new Error('Cannot access the practice key.'));
+    request.onerror = () => reject(new UserError('Cannot access the practice key.'));
     request.onsuccess = () => {
       const db = request.result;
       // Only one tab may install the first key, even on concurrent first use.
@@ -423,7 +427,7 @@ async function practiceKeyForDevice(): Promise<PracticeKey> {
       };
       tx.onabort = () => {
         db.close();
-        reject(new Error('Could not store the practice key.'));
+        reject(new UserError('Could not store the practice key.'));
       };
     };
   });
@@ -465,7 +469,7 @@ export async function decryptPractice(
       JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)),
     );
   } catch {
-    throw new Error(
+    throw new UserError(
       'Could not unlock the local practice history. Existing records have been left intact.',
     );
   }

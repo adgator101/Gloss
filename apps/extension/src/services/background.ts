@@ -1,3 +1,4 @@
+import { UserError, userMessage } from '@gloss/core/errors';
 import { ShortcutClaims } from './shortcut.ts';
 import { registerPageActions } from './pageActions.ts';
 import {
@@ -95,7 +96,7 @@ const safeSendToTab = (tabId: number, message: ExtensionMessage, frameId?: numbe
     if (msg.includes('Receiving end does not exist')) {
       return;
     }
-    console.error('Gloss message error:', err);
+    console.warn('Gloss could not contact this tab.');
   });
 };
 
@@ -293,7 +294,7 @@ chrome.runtime.onMessage.addListener(
         } catch (error) {
           sendResponse({
             ok: false,
-            error: error instanceof Error ? error.message : 'Unable to open popup.',
+            error: userMessage(error, 'Unable to open popup.'),
           });
         }
       })();
@@ -365,8 +366,7 @@ chrome.runtime.onMessage.addListener(
           });
         })
         .catch((error: unknown) => {
-          const message =
-            error instanceof Error ? error.message : 'Unable to look up this word right now.';
+          const message = userMessage(error, 'Unable to look up this word right now.');
           sendResponse({ ok: false, error: message, requestId });
         })
         .finally(() => {
@@ -397,7 +397,7 @@ chrome.runtime.onMessage.addListener(
               if (chrome.runtime.lastError) {
                 sendResponse({
                   success: false,
-                  error: chrome.runtime.lastError.message,
+                  error: 'Could not play audio.',
                 });
                 return;
               }
@@ -406,8 +406,7 @@ chrome.runtime.onMessage.addListener(
           );
         })
         .catch((error: unknown) => {
-          const message =
-            error instanceof Error ? error.message : 'Failed to initialize audio player.';
+          const message = userMessage(error, 'Failed to initialize audio player.');
           sendResponse({ success: false, error: message });
         });
       return true;
@@ -423,7 +422,7 @@ chrome.runtime.onMessage.addListener(
         } catch (error) {
           sendResponse({
             success: false,
-            error: error instanceof Error ? error.message : 'Failed to stop audio.',
+            error: userMessage(error, 'Failed to stop audio.'),
           });
         }
       })();
@@ -436,8 +435,12 @@ chrome.runtime.onMessage.addListener(
         .catch((error: unknown) =>
           sendResponse({
             ok: false,
-            state: { status: 'error', user: null, error: String(error) },
-            error: error instanceof Error ? error.message : 'Failed to read auth state.',
+            state: {
+              status: 'error',
+              user: null,
+              error: userMessage(error, 'Failed to read auth state.'),
+            },
+            error: userMessage(error, 'Failed to read auth state.'),
           }),
         );
       return true;
@@ -454,9 +457,9 @@ chrome.runtime.onMessage.addListener(
             state: {
               status: 'error',
               user: null,
-              error: error instanceof Error ? error.message : 'Sign-in failed.',
+              error: userMessage(error, 'Sign-in failed.'),
             },
-            error: error instanceof Error ? error.message : 'Sign-in failed.',
+            error: userMessage(error, 'Sign-in failed.'),
           }),
         );
       return true;
@@ -468,7 +471,7 @@ chrome.runtime.onMessage.addListener(
           await lockExtensionSync();
         } catch {
           await signOutGoogle();
-          throw new Error(
+          throw new UserError(
             'Signed out, but could not remove the local sync key. Lock sync in Gloss or clear local data after backing up.',
           );
         }
@@ -481,9 +484,9 @@ chrome.runtime.onMessage.addListener(
             state: {
               status: 'error',
               user: null,
-              error: error instanceof Error ? error.message : 'Sign-out failed.',
+              error: userMessage(error, 'Sign-out failed.'),
             },
-            error: error instanceof Error ? error.message : 'Sign-out failed.',
+            error: userMessage(error, 'Sign-out failed.'),
           }),
         );
       return true;
@@ -507,8 +510,12 @@ chrome.runtime.onMessage.addListener(
         .catch((error: unknown) =>
           sendResponse({
             ok: false,
-            state: { status: 'error', pendingChanges: 0, lastError: String(error) },
-            error: error instanceof Error ? error.message : 'Failed to read sync state.',
+            state: {
+              status: 'error',
+              pendingChanges: 0,
+              lastError: userMessage(error, 'Sync failed.'),
+            },
+            error: userMessage(error, 'Failed to read sync state.'),
           }),
         );
       return true;
@@ -520,8 +527,12 @@ chrome.runtime.onMessage.addListener(
         .catch((error: unknown) =>
           sendResponse({
             ok: false,
-            state: { status: 'error', pendingChanges: 0, lastError: String(error) },
-            error: error instanceof Error ? error.message : 'Sync failed.',
+            state: {
+              status: 'error',
+              pendingChanges: 0,
+              lastError: userMessage(error, 'Sync failed.'),
+            },
+            error: userMessage(error, 'Sync failed.'),
           }),
         );
       return true;
@@ -533,8 +544,12 @@ chrome.runtime.onMessage.addListener(
         .catch((error: unknown) =>
           sendResponse({
             ok: false,
-            state: { status: 'error', pendingChanges: 0, lastError: String(error) },
-            error: error instanceof Error ? error.message : 'Push sync failed.',
+            state: {
+              status: 'error',
+              pendingChanges: 0,
+              lastError: userMessage(error, 'Sync failed.'),
+            },
+            error: userMessage(error, 'Push sync failed.'),
           }),
         );
       return true;
@@ -546,8 +561,12 @@ chrome.runtime.onMessage.addListener(
         .catch((error: unknown) =>
           sendResponse({
             ok: false,
-            state: { status: 'error', pendingChanges: 0, lastError: String(error) },
-            error: error instanceof Error ? error.message : 'Pull sync failed.',
+            state: {
+              status: 'error',
+              pendingChanges: 0,
+              lastError: userMessage(error, 'Sync failed.'),
+            },
+            error: userMessage(error, 'Pull sync failed.'),
           }),
         );
       return true;
@@ -559,7 +578,7 @@ chrome.runtime.onMessage.addListener(
         .catch((error: unknown) =>
           sendResponse({
             ok: false,
-            error: error instanceof Error ? error.message : 'Failed to read cache stats.',
+            error: userMessage(error, 'Failed to read cache stats.'),
           }),
         );
       return true;
@@ -571,7 +590,7 @@ chrome.runtime.onMessage.addListener(
         .catch((error: unknown) =>
           sendResponse({
             ok: false,
-            error: error instanceof Error ? error.message : 'Failed to clear cache.',
+            error: userMessage(error, 'Failed to clear cache.'),
           }),
         );
       return true;
@@ -583,7 +602,7 @@ chrome.runtime.onMessage.addListener(
         .catch((error: unknown) =>
           sendResponse({
             ok: false,
-            error: error instanceof Error ? error.message : 'Failed to read learning stats.',
+            error: userMessage(error, 'Failed to read learning stats.'),
           }),
         );
       return true;

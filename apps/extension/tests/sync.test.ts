@@ -124,17 +124,17 @@ describe('authService helpers', () => {
     if (!res2.ok) assert.match(res2.error, /missing.*state/i);
   });
 
-  it('surfaces OAuth errors from fragment or query string', () => {
+  it('keeps OAuth details from fragments and query strings out of sign-in messages', () => {
     const fragErr =
       'https://abcdef.chromiumapp.org/#error=access_denied&error_description=User%20denied%20access';
     const res1 = parseOAuthRedirectFragment(fragErr, 's1');
     assert.equal(res1.ok, false);
-    if (!res1.ok) assert.equal(res1.error, 'access_denied: User denied access');
+    if (!res1.ok) assert.equal(res1.error, 'Google sign-in was cancelled.');
 
     const queryErr = 'https://abcdef.chromiumapp.org/?error=invalid_request';
     const res2 = parseOAuthRedirectFragment(queryErr, 's1');
     assert.equal(res2.ok, false);
-    if (!res2.ok) assert.equal(res2.error, 'invalid_request');
+    if (!res2.ok) assert.equal(res2.error, 'Google sign-in failed. Try again.');
   });
 
   it('rejects malformed redirect URLs and missing access_token', () => {

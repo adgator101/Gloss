@@ -1,3 +1,4 @@
+import { UserError, userMessage } from '@gloss/core/errors';
 import { accounts, localBuild } from '../../../packages/account/src/account.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -681,10 +682,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
           setSavedWords(filterActiveSavedWords(list));
         })
         .catch((err: unknown) => {
-          const msg =
-            err instanceof Error && err.message
-              ? err.message
-              : 'Could not save word. Please try again.';
+          const msg = userMessage(err, 'Could not save word. Please try again.');
           setSaveError(msg);
         });
     },
@@ -704,7 +702,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       ms,
     } satisfies ExtensionMessage);
     if (!result || result.error || result.days === undefined)
-      throw new Error(result?.error || 'Could not save this review. Reload this page.');
+      throw new UserError(result?.error || 'Could not save this review. Reload this page.');
     // The reader may have looked up something else meanwhile.
     if (reviewRef.current?.id !== id) return;
     setReview(undefined);

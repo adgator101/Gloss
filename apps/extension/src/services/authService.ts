@@ -271,9 +271,10 @@ export function parseOAuthRedirectFragment(
 
   const oauthError = fragmentParams.get('error') ?? queryParams.get('error');
   if (oauthError) {
-    const description =
-      fragmentParams.get('error_description') ?? queryParams.get('error_description');
-    const message = description?.trim() ? `${oauthError}: ${description.trim()}` : oauthError;
+    const message =
+      oauthError === 'access_denied'
+        ? 'Google sign-in was cancelled.'
+        : 'Google sign-in failed. Try again.';
     return { ok: false, error: message };
   }
 
@@ -534,10 +535,13 @@ export async function signInWithGoogle(options?: {
         status: 'error',
         user: existing?.user ?? null,
         configuredClientId,
-        error: parsed.error,
+        error:
+          parsed.error === 'Google sign-in was cancelled.'
+            ? parsed.error
+            : 'Google sign-in failed. Try again.',
         lastSignedInAt: existing?.lastSignedInAt,
       };
-      return { ok: false, state, error: parsed.error };
+      return { ok: false, state, error: state.error };
     }
 
     const user = await fetchGoogleUserInfo(parsed.accessToken);
@@ -569,7 +573,7 @@ export async function signInWithGoogle(options?: {
       lowered.includes('did not approve') ||
       lowered.includes('closed')
         ? 'Google sign-in was cancelled.'
-        : rawMsg;
+        : 'Google sign-in failed. Try again.';
 
     const state: AuthState = {
       status: 'error',
