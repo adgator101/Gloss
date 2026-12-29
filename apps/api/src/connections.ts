@@ -1,8 +1,9 @@
-import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient } from 'pg';
-import type { Circle, Device, FriendUpdate, SocialAction, SocialResult } from '@gloss/core/social';
-import { cards, connections, profiles, sessions, users } from './schema.ts';
+import type { Device, SocialAction, SocialResult } from '@gloss/core/social';
+import { friendLists } from './friendLists.ts';
+import { blocks, cards, connections, profiles, sessions, users } from './schema.ts';
 import type { SqlClient } from './store.ts';
 
 // Created only within the existing tenant transaction. No pool-level queries
@@ -57,84 +58,47 @@ export function scopedAccount(client: SqlClient, owner: string) {
   async function erase() {
     await db.delete(users).where(eq(users.id, owner));
   }
-  async function updates(): Promise<FriendUpdate | undefined> {
-    const [request] = await db
-      .select({ id: connections.id })
-      .from(connections)
-      .where(and(eq(connections.recipient, owner), isNull(connections.accepted)))
-      .orderBy(desc(connections.created))
-      .limit(1);
-    if (request) return { type: 'request', id: request.id };
-    const [recent] = await db
-      .select({ id: cards.id, slot: cards.slot, created: cards.created })
-      .from(connections)
-      .innerJoin(cards, eq(cards.friendship, connections.id))
-      .where(
-        and(
-          involved,
-          isNotNull(connections.accepted),
-          ne(cards.author, owner),
-          gt(cards.created, sql`now()-interval '24 hours'`),
-        ),
-      )
-      .orderBy(desc(cards.created))
-      .limit(1);
-    if (recent)
-      return {
-        id: recent.id + recent.created.getTime(),
-        type: recent.slot === 'nudge' ? 'nudge' : 'card',
-      };
+  const { circle, updates, more, full } = friendLists(db, owner);
+
+  async function lockPair(peer: string) {
+    for (const id of [owner, peer].sort())
+      await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${id}, 0))`);
   }
 
-  async function circle(): Promise<Circle> {
-    const [profile] = await db
-      .select({ handle: profiles.handle, accepts: profiles.accepts })
+  async function invite(handle: string): Promise<SocialResult> {
+    const unavailable = { ok: false, reason: 'unavailable' } as const;
+    await db.execute(sql`select set_config('app.friend_handle',${handle},true)`);
+    const [peer] = await db
+      .select({ id: profiles.owner })
       .from(profiles)
-      .where(eq(profiles.owner, owner));
-    if (!profile) return { profile: null, friends: [], cards: [] };
-    const rows = await db
-      .select({
-        id: connections.id,
-        handle: profiles.handle,
-        sender: connections.sender,
-        accepted: connections.accepted,
-      })
-      .from(connections)
-      .innerJoin(
-        profiles,
-        eq(
-          profiles.owner,
-          sql`case when ${connections.sender}=${owner} then ${connections.recipient} else ${connections.sender} end`,
+      .where(eq(profiles.handle, handle));
+    if (!peer || peer.id === owner) return unavailable;
+    await lockPair(peer.id);
+    await db.execute(sql`select set_config('app.friend_target',${peer.id},true)`);
+    const members = await db
+      .select({ id: profiles.owner })
+      .from(profiles)
+      .where(
+        or(eq(profiles.owner, owner), and(eq(profiles.owner, peer.id), eq(profiles.accepts, true))),
+      );
+    if (members.length !== 2) return unavailable;
+    const [block] = await db
+      .select({ id: blocks.id })
+      .from(blocks)
+      .where(
+        or(
+          and(eq(blocks.owner, owner), eq(blocks.blocked, peer.id)),
+          and(eq(blocks.owner, peer.id), eq(blocks.blocked, owner)),
         ),
-      )
-      .where(involved)
-      .orderBy(isNull(connections.accepted), desc(connections.created))
-      .limit(100);
-    const friends: Circle['friends'] = rows.map((r) => ({
-      id: r.id,
-      handle: r.handle,
-      status: r.accepted ? 'friends' : r.sender === owner ? 'outgoing' : 'incoming',
-    }));
-    const ids = rows.filter((r) => r.accepted).map((r) => r.id);
-    const entries = ids.length
-      ? await db
-          .select()
-          .from(cards)
-          .where(inArray(cards.friendship, ids))
-          .orderBy(desc(cards.created))
-          .limit(1000)
-      : [];
-    return {
-      profile,
-      friends,
-      cards: entries.map((r) => ({
-        id: r.id,
-        friendship: r.friendship,
-        mine: r.author === owner,
-        card: r.payload,
-        sent: r.created.toISOString(),
-      })),
-    };
+      );
+    if (block) return unavailable;
+    if (await full()) return { ok: false, reason: 'full' };
+    const inserted = await db
+      .insert(connections)
+      .values({ sender: owner, recipient: peer.id })
+      .onConflictDoNothing()
+      .returning({ id: connections.id });
+    return inserted.length ? { ok: true } : unavailable;
   }
 
   async function change(input: SocialAction): Promise<SocialResult> {
@@ -148,31 +112,20 @@ export function scopedAccount(client: SqlClient, owner: string) {
         .returning({ id: profiles.owner });
       return created.length ? ok : { ok: false, reason: 'taken' };
     }
-    if (input.action === 'requests') {
-      await db.update(profiles).set({ accepts: input.enabled }).where(eq(profiles.owner, owner));
-      return ok;
+    if (input.action === 'requests' || input.action === 'nudges') {
+      const settings =
+        input.action === 'requests' ? { accepts: input.enabled } : { nudges: input.enabled };
+      const updated = await db
+        .update(profiles)
+        .set(settings)
+        .where(eq(profiles.owner, owner))
+        .returning({ id: profiles.owner });
+      return updated.length ? ok : unavailable;
     }
-    if (input.action === 'invite') {
-      await db.execute(sql`select set_config('app.friend_handle',${input.handle},true)`);
-      const [peer] = await db.select().from(profiles).where(eq(profiles.handle, input.handle));
-      if (!peer?.accepts || peer.owner === owner) return unavailable;
-      const ids = [owner, peer.owner].sort();
-      for (const id of ids)
-        await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${id}, 0))`);
-      const [own] = await db.select().from(profiles).where(eq(profiles.owner, owner));
-      if (!own) return unavailable;
-      const links = await db
-        .select({ id: connections.id })
-        .from(connections)
-        .where(involved)
-        .limit(100);
-      if (links.length >= 100) return { ok: false, reason: 'full' };
-      const inserted = await db
-        .insert(connections)
-        .values({ sender: owner, recipient: peer.owner })
-        .onConflictDoNothing()
-        .returning({ id: connections.id });
-      return inserted.length ? ok : unavailable;
+    if (input.action === 'invite') return invite(input.handle);
+    if (input.action === 'unblock') {
+      await db.delete(blocks).where(and(eq(blocks.owner, owner), eq(blocks.id, input.id)));
+      return ok;
     }
     if (input.action === 'withdraw') {
       await db
@@ -181,18 +134,24 @@ export function scopedAccount(client: SqlClient, owner: string) {
       return ok;
     }
     const match = and(eq(connections.id, input.id), involved);
+    if (input.action === 'block') {
+      const [contact] = await db.select().from(connections).where(match);
+      if (!contact) return unavailable;
+      const peer = contact.sender === owner ? contact.recipient : contact.sender;
+      await lockPair(peer);
+      const [current] = await db.select({ id: connections.id }).from(connections).where(match);
+      if (!current) return unavailable;
+      await db.insert(blocks).values({ owner, blocked: peer });
+      await db.delete(connections).where(match);
+      return ok;
+    }
     if (input.action === 'remove') {
       await db.delete(connections).where(match);
       return ok;
     }
     if (input.action === 'accept') {
       await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${owner}, 0))`);
-      const existing = await db
-        .select({ id: connections.id })
-        .from(connections)
-        .where(and(involved, or(isNotNull(connections.accepted), eq(connections.sender, owner))))
-        .limit(100);
-      if (existing.length >= 100) return { ok: false, reason: 'full' };
+      if (await full()) return { ok: false, reason: 'full' };
       const accepted = await db
         .update(connections)
         .set({ accepted: sql`now()` })
@@ -205,6 +164,14 @@ export function scopedAccount(client: SqlClient, owner: string) {
       .from(connections)
       .where(and(match, isNotNull(connections.accepted)));
     if (!friend) return unavailable;
+    if (input.action === 'nudge') {
+      const peer = friend.sender === owner ? friend.recipient : friend.sender;
+      const [recipient] = await db
+        .select({ nudges: profiles.nudges })
+        .from(profiles)
+        .where(eq(profiles.owner, peer));
+      if (!recipient?.nudges) return unavailable;
+    }
     const payload = input.action === 'share' ? input.card : { period: 'nudge' as const };
     const sent = await db
       .insert(cards)
@@ -220,6 +187,6 @@ export function scopedAccount(client: SqlClient, owner: string) {
       .returning({ id: cards.id });
     return sent.length ? ok : { ok: false, reason: 'daily' };
   }
-  return { devices, revoke, erase, circle, change, updates };
+  return { devices, revoke, erase, circle, change, updates, more };
 }
 export type AccountQueries = ReturnType<typeof scopedAccount>;

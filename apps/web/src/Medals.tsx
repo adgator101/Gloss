@@ -1,3 +1,4 @@
+import { Link } from './Link.tsx';
 import { goals, metals } from './trophies.ts';
 import { useState } from 'react';
 import { BookOpenCheck, Check, Flame, Sparkles } from 'lucide-react';
@@ -52,7 +53,7 @@ function earnedMedals(before: Progress, after: Progress) {
   });
 }
 
-export function MedalShelf({ progress }: { progress: Progress }) {
+export function MedalShelf({ progress, share = false }: { progress: Progress; share?: boolean }) {
   return (
     <section className="card medals" aria-label="Medals">
       <h2>Medals</h2>
@@ -93,6 +94,11 @@ export function MedalShelf({ progress }: { progress: Progress }) {
           );
         })}
       </ul>
+      {share && (
+        <Link to="friends" recap="trophies" className="link-btn">
+          Share trophy collection
+        </Link>
+      )}
     </section>
   );
 }

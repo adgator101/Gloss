@@ -282,3 +282,101 @@
   font-size: 15px;
   overflow-wrap: anywhere;
 }
+
+.friend-list h3,
+.friend-controls summary {
+  font-weight: 750;
+}
+.friend-controls {
+  background: var(--soft);
+  padding: 12px 14px;
+  border-radius: 10px;
+}
+.friend-controls summary {
+  cursor: pointer;
+}
+.friend-controls label,
+.friend-controls h3 {
+  margin-top: 12px;
+}
+.friend-controls li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.friend-filter {
+  width: 100%;
+  border-radius: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  margin-top: 12px;
+}
+.friend-requests {
+  padding: 14px;
+  background: var(--sun);
+  border-radius: 12px;
+}
+.friend-requests li {
+  border-color: var(--ink);
+}
+.friend-requests .link-btn,
+.friend-requests .link-btn:last-child {
+  color: var(--ink);
+}
+@media (max-width: 760px) {
+  .friends-layout[data-invited='true'] .friend-list {
+    grid-row: 1;
+  }
+}
+.recap-prompt {
+  background: white;
+  border: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  margin-top: 18px;
+  padding: 13px 22px;
+  border-radius: 16px;
+}
+.recap-prompt:hover {
+  border-color: var(--brand);
+}
+.recap-prompt canvas {
+  display: block;
+  width: 56px;
+  height: auto;
+  transform: rotate(-5deg);
+  border-radius: 5px;
+  box-shadow: 1px 3px 6px #1b1d3f25;
+}
+.recap-prompt strong {
+  font-size: 20px;
+  font-weight: 760;
+}
+.recap-prompt small {
+  display: block;
+  color: var(--muted);
+  font-size: 15px;
+}
+.recap-prompt b {
+  color: var(--brand);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.recap-prompt svg {
+  width: 18px;
+}
+@media (max-width: 600px) {
+  .recap-prompt {
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 4px 14px;
+    padding: 14px;
+  }
+  .recap-prompt span:first-child {
+    grid-row: span 2;
+  }
+}

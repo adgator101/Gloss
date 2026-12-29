@@ -488,9 +488,31 @@ async function sharingJourney(a: Page, b: Page) {
   await click(a, 'Send request');
   await expect(a.getByText('Pending', { exact: true })).toBeVisible();
   await click(b, 'Refresh');
+  await expect(b.getByRole('heading', { name: 'Friend requests' })).toBeVisible();
+  expect(await accessibilityIssues(b)).toEqual([]);
   await click(b, 'Accept');
   await expect(b.getByRole('button', { name: 'Nudge' })).toBeVisible();
+  await b.getByText('Privacy & nudges').click();
+  const nudges = b.getByRole('checkbox', { name: 'Allow practice nudges' });
+  await b.route(
+    '**/v1/friends',
+    (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()),
+    { times: 1 },
+  );
+  await nudges.uncheck();
+  await expect(b.getByRole('alert')).toContainText('Cannot reach Gloss');
+  await expect(nudges).toBeChecked();
+  await click(b, 'Dismiss');
+  await nudges.uncheck();
+  await expect(nudges).toBeEnabled();
+  await expect(nudges).not.toBeChecked();
   await click(a, 'Refresh');
+  await expect(a.getByRole('button', { name: 'Nudges off' })).toBeDisabled();
+  await nudges.check();
+  await expect(nudges).toBeEnabled();
+  await expect(nudges).toBeChecked();
+  await click(a, 'Refresh');
+  await expect(a.getByRole('button', { name: 'Nudge' })).toBeEnabled();
   await click(a, 'Week');
   await a.getByRole('combobox').selectOption({ label: '@marigold' });
   await click(a, 'Send card');
@@ -525,6 +547,41 @@ async function sharingJourney(a: Page, b: Page) {
   await click(b, 'Remove');
   await click(b, 'Remove friend');
   await expect(b.getByText('Connection removed.')).toBeVisible();
+  await click(a, 'Refresh');
+  await a.getByPlaceholder('friend_handle').fill('marigold');
+  await click(a, 'Send request');
+  await expect(a.getByText('Pending', { exact: true })).toBeVisible();
+  await click(b, 'Refresh');
+  await click(b, 'Block');
+  await click(b, 'Confirm block');
+  await expect(b.getByText(/Blocked. You won’t/)).toBeVisible();
+  await click(a, 'Refresh');
+  await a.getByPlaceholder('friend_handle').fill('marigold');
+  await click(a, 'Send request');
+  await expect(a.getByRole('alert')).toContainText('unavailable');
+  await click(a, 'Dismiss');
+  await b.getByText('Privacy & nudges').click();
+  await click(b, 'Unblock');
+  await expect(b.getByText(/Unblocked. You can/)).toBeVisible();
+  const nav = a.getByRole('navigation');
+  await nav.getByRole('link', { name: 'Progress' }).click();
+  await a.getByRole('link', { name: 'Share weekly recap' }).click();
+  await expect(a.getByRole('button', { name: 'Week', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await nav.getByRole('link', { name: 'Progress' }).click();
+  await a.getByRole('link', { name: 'Share trophy collection' }).click();
+  await expect(a.getByRole('button', { name: 'Trophies' })).toHaveAttribute('aria-pressed', 'true');
+  await nav.getByRole('link', { name: 'Today' }).click();
+  await click(a, 'Edit daily goal');
+  await a.getByLabel('Reviews per day').fill('1');
+  await click(a, 'Save goal');
+  await a.getByRole('link', { name: /Preview card/ }).click();
+  await expect(a.getByRole('button', { name: 'Today', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 }
 
 async function rotateCredentials(page: Page) {

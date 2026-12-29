@@ -71,3 +71,31 @@ export function describeCard(card: Poster) {
     ' XP'
   );
 }
+
+const choices = {
+  today: { period: 'today', previous: false },
+  week: { period: 'week', previous: false },
+  'last-week': { period: 'week', previous: true },
+  'last-month': { period: 'month', previous: true },
+  trophies: { period: 'trophies', previous: false },
+} as const;
+export type RecapChoice = keyof typeof choices;
+
+export function initialCard(fragment: string) {
+  const key = new URLSearchParams(fragment.replace(/^#(friends\?)?/, '')).get('recap');
+  return key && Object.hasOwn(choices, key) ? choices[key as RecapChoice] : choices.today;
+}
+
+export function recapSuggestion(stats: LearningStats, log: PracticeSession[], now: number) {
+  const date = new Date(now);
+  const candidates: RecapChoice[] = [];
+  if (date.getDate() <= 3) candidates.push('last-month');
+  if ([1, 2].includes(date.getDay())) candidates.push('last-week');
+  if (stats.lastStudyDate === studyDay(now) && stats.todayReviews >= stats.dailyGoal)
+    candidates.push('today');
+  for (const choice of candidates) {
+    const { period, previous } = choices[choice];
+    const card = makeRecap(stats, log, now, period, previous);
+    if (card.period !== 'trophies' && card.reviews > 0) return { choice, card };
+  }
+}

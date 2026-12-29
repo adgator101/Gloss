@@ -1,9 +1,9 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Download, Send, Share2 } from 'lucide-react';
 import type { Circle, Period, Poster, SocialAction } from '@gloss/core/social';
 import { periods } from '@gloss/core/social';
 import type { LearningStats, PracticeSession } from '@gloss/core';
-import { makeRecap, periodNames } from './recap.ts';
+import { makeRecap, periodNames, initialCard } from './recap.ts';
 import { paint, toFile } from './poster.ts';
 
 export function Artwork({ card, mini = false }: { card: Poster; mini?: boolean }) {
@@ -31,12 +31,15 @@ type Props = {
   perform: (action: SocialAction) => Promise<boolean>;
 };
 export function PosterView({ stats, log, now, friends, busy, perform }: Props) {
-  const [period, setPeriod] = useState<Period>('today');
-  const [previous, setPrevious] = useState(false);
+  const [period, setPeriod] = useState<Period>(() => initialCard(location.hash).period);
+  const [previous, setPrevious] = useState<boolean>(() => initialCard(location.hash).previous);
   const [friend, setFriend] = useState('');
   const [error, setError] = useState('');
   const frame = useRef<HTMLDivElement>(null);
-  const card = makeRecap(stats, log, now, period, previous);
+  const card = useMemo(
+    () => makeRecap(stats, log, now, period, previous),
+    [stats, log, now, period, previous],
+  );
   const recipient = friends.find((f) => f.id === friend);
   const native =
     typeof navigator.share === 'function' &&
@@ -93,7 +96,7 @@ export function PosterView({ stats, log, now, friends, busy, perform }: Props) {
         <p>
           {period === 'trophies'
             ? 'Every medal tier you’ve earned counts. Your collection stays with you even if a streak ends.'
-            : 'Each word you recalled correctly counts once in your saved history. Flashcard ratings count only toward reviews.'}
+            : 'Each word recalled correctly counts once across your last 250 saved sessions. Flashcard ratings add reviews and XP.'}
         </p>
         <div className="export-actions">
           <button className="btn" onClick={() => void share(false)}>

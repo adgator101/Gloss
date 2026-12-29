@@ -2,13 +2,32 @@
   "version": "7",
   "dialect": "postgresql",
   "entries": [
-    { "idx": 0, "version": "7", "when": 1798502400000, "tag": "001_init", "breakpoints": true },
-    { "idx": 1, "version": "7", "when": 1798502401000, "tag": "002_runtime", "breakpoints": true },
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798502400000,
+      "tag": "001_init",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798502401000,
+      "tag": "002_runtime",
+      "breakpoints": true
+    },
     {
       "idx": 2,
       "version": "7",
       "when": 1798502402000,
       "tag": "003_connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798502403000,
+      "tag": "004_friend_controls",
       "breakpoints": true
     }
   ]

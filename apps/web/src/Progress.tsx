@@ -124,8 +124,8 @@ function Week({ words, stats, activity, now, progress }: PageProps) {
           </button>
         )}
         {accounts && (
-          <Link className="btn" to="friends">
-            Share stats with friends
+          <Link className="btn" to="friends" recap={past ? 'last-week' : 'week'}>
+            Share weekly recap
           </Link>
         )}
         {failed && <p role="alert">Could not draw the picture. Try again.</p>}
@@ -363,7 +363,7 @@ export function ProgressPage(props: PageProps) {
       <Collection words={words} now={now} onOpen={onHistory} />
       <Records records={activity.records} stats={stats} onOpen={onHistory} />
       <Skills {...props} />
-      <MedalShelf progress={props.progress} />
+      <MedalShelf progress={props.progress} share={accounts} />
       <RankCard progress={props.progress} />
     </div>
   );

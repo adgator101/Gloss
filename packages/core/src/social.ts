@@ -21,6 +21,9 @@ const handle = z.string().check(z.regex(handlePattern));
 export const socialAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('join'), handle }),
   z.strictObject({ action: z.literal('requests'), enabled: z.boolean() }),
+  z.strictObject({ action: z.literal('nudges'), enabled: z.boolean() }),
+  z.strictObject({ action: z.literal('block'), id: z.uuid() }),
+  z.strictObject({ action: z.literal('unblock'), id: z.uuid() }),
   z.strictObject({ action: z.literal('invite'), handle }),
   z.strictObject({ action: z.literal('accept'), id: z.uuid() }),
   z.strictObject({ action: z.literal('remove'), id: z.uuid() }),
@@ -29,10 +32,31 @@ export const socialAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('withdraw'), id: z.uuid() }),
 ]);
 export type SocialAction = z.infer<typeof socialAction>;
+export interface Contact {
+  id: string;
+  handle: string;
+}
+export interface Friend extends Contact {
+  status: 'outgoing' | 'friends';
+  nudges: boolean;
+  lastNudge: string | null;
+}
+export interface Moment {
+  id: string;
+  friendship: string;
+  mine: boolean;
+  card: SharedCard;
+  sent: string;
+}
+export type Page<T> = { items: T[]; next: string | null };
+export const socialList = z.enum(['cards', 'requests', 'blocked']);
+export type SocialList = z.infer<typeof socialList>;
 export interface Circle {
-  profile: { handle: string; accepts: boolean } | null;
-  friends: { id: string; handle: string; status: 'incoming' | 'outgoing' | 'friends' }[];
-  cards: { id: string; friendship: string; mine: boolean; card: SharedCard; sent: string }[];
+  profile: { handle: string; accepts: boolean; nudges: boolean } | null;
+  friends: Friend[];
+  requests: Page<Contact>;
+  blocked: Page<Contact>;
+  cards: Page<Moment>;
 }
 export type SocialResult =
   | { ok: true }

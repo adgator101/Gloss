@@ -8,7 +8,7 @@ import {
   sha256,
   supportsInstallation,
 } from './extensionAccess.ts';
-import { socialAction } from '@gloss/core/social';
+import { socialAction, socialList } from '@gloss/core/social';
 import { referenceHeader } from '@gloss/core/errors';
 import { requestTrace, type FailureTrace } from './trace.ts';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
@@ -467,16 +467,26 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         if (!store.account) throw new HttpError(503, 'Account storage unavailable.');
         await enforceRateLimit('account:' + user.id, 100, 60_000);
         if (path === '/v1/friends') {
-          if (method === 'GET' && url.searchParams.get('view') === 'updates')
+          if (method === 'GET') {
+            const view = url.searchParams.get('view');
+            if (view === 'updates')
+              return send(200, {
+                owner: user.id,
+                update: await store.account(user.id, (q) => q.updates()),
+              });
+            if (view === null)
+              return send(200, {
+                owner: user.id,
+                circle: await store.account(user.id, (q) => q.circle()),
+              });
+            const list = socialList.safeParse(view);
+            const before = z.uuid().safeParse(url.searchParams.get('before'));
+            if (!list.success || !before.success) throw new HttpError(400, 'Invalid page.');
             return send(200, {
               owner: user.id,
-              update: await store.account(user.id, (q) => q.updates()),
+              page: await store.account(user.id, (q) => q.more(list.data, before.data)),
             });
-          if (method === 'GET')
-            return send(200, {
-              owner: user.id,
-              circle: await store.account(user.id, (q) => q.circle()),
-            });
+          }
           const parsed = socialWrite.safeParse(await readJsonBody(req, 4096));
           if (!parsed.success) throw new HttpError(400, 'Invalid friend action.');
           const { owner, change } = parsed.data;
