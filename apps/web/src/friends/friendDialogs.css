@@ -1,0 +1,167 @@
+.friends-dialog > header {
+  margin-bottom: 16px;
+}
+.friends-dialog .circle-form,
+.circle-form form,
+.invite-options,
+.circle-form label:not(.friend-settings label) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.friends-dialog .circle-form {
+  gap: 20px;
+}
+.friends-dialog h3 {
+  font-size: 19px;
+  line-height: 1.24;
+  font-weight: 740;
+}
+.friends-dialog p,
+.friends-dialog small {
+  line-height: 1.42;
+}
+.circle-form small {
+  font-size: 14px;
+}
+.circle-form form,
+.circle-form section + section {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.circle-form label {
+  font-weight: 700;
+}
+.circle-form form .btn {
+  justify-self: start;
+}
+.circle-form input:not([role='switch']),
+.send-card select {
+  background: var(--paper);
+  border: 1px solid #888fa8;
+  border-radius: 8px;
+  min-width: 0;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  font-size: 16px;
+  font-weight: 500;
+}
+.identity-preview {
+  padding: 15px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+.identity-preview > div {
+  min-width: 0;
+}
+.identity-preview .link-btn {
+  margin-top: 6px;
+  text-align: left;
+}
+.invite-options > p {
+  margin-bottom: 4px;
+}
+.invitation-review {
+  text-align: center;
+  justify-items: center;
+}
+.invitation-review .friend-avatar {
+  width: 72px;
+  height: 72px;
+  font-size: 28px;
+}
+.invitation-review h3 {
+  font-size: 24px;
+}
+.invitation-review p {
+  max-width: 36ch;
+}
+.friend-settings label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  cursor: pointer;
+}
+.friend-settings label + label {
+  margin-top: 18px;
+}
+.friend-settings small {
+  display: block;
+  font-weight: 500;
+  margin-top: 4px;
+}
+.friend-settings input {
+  appearance: none;
+  cursor: pointer;
+  width: 44px;
+  height: 26px;
+  flex: none;
+  padding: 3px;
+  border-radius: 20px;
+  background: #717895;
+}
+.friend-settings input:checked {
+  background: var(--brand);
+}
+.friend-settings input:disabled {
+  opacity: 0.65;
+}
+.friend-settings input:before {
+  display: block;
+  content: '';
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: white;
+  transition: transform 0.18s;
+}
+.friend-settings input:checked:before {
+  transform: translateX(18px);
+}
+.friend-safe {
+  display: flex;
+  gap: 9px;
+  align-items: start;
+}
+.friend-safe svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+  color: var(--good);
+}
+.friends-dialog .setting-saved {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  color: var(--good);
+  background: var(--good-soft);
+  font-weight: 650;
+}
+.friends-dialog .friend-notice {
+  margin-top: 14px;
+}
+.friends-dialog.dialog-view {
+  width: min(444px, 92%);
+}
+.shared-card {
+  display: grid;
+  gap: 16px;
+  justify-items: center;
+  text-align: center;
+}
+.shared-card canvas {
+  max-height: 59dvh;
+  width: auto;
+  max-width: 100%;
+  border-radius: 12px;
+}
+@media (forced-colors: active) {
+  .friend-settings input {
+    appearance: auto;
+  }
+  .friend-settings input:before {
+    display: none;
+  }
+}

@@ -1,0 +1,137 @@
+.games {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 22px 22px;
+  container-type: inline-size;
+}
+.games-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+  align-items: baseline;
+}
+.games-title p {
+  color: var(--muted);
+  font-size: 15px;
+}
+.game-grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.game-grid button {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 9px;
+  min-height: 102px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  text-align: left;
+  background: var(--tint);
+}
+.game-grid button:is(:hover, :focus-visible):not(:disabled) {
+  border-color: var(--tone);
+}
+.game-grid button:active:not(:disabled) {
+  translate: 0 1px;
+}
+.game-grid button:disabled {
+  background: var(--soft);
+  color: var(--muted);
+}
+.game-grid button > svg:first-child {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  color: var(--tone);
+}
+.game-grid button:disabled > svg:first-child {
+  color: var(--muted);
+}
+.game-grid button > svg:last-child {
+  position: absolute;
+  top: 11px;
+  right: 11px;
+  width: 17px;
+  height: 17px;
+  color: var(--tone);
+}
+.game-grid button:disabled > svg:last-child {
+  display: none;
+}
+.game-grid strong,
+.game-grid small {
+  display: block;
+  line-height: 1.22;
+}
+.game-grid strong {
+  font-size: 16px;
+  font-weight: 750;
+}
+.game-grid small {
+  color: #434b67;
+  font-size: 14px;
+  margin-top: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .game-grid button > svg:last-child {
+    transition: translate 0.18s ease;
+  }
+  .game-grid button:hover > svg:last-child {
+    translate: 2px -2px;
+  }
+}
+.first-visit .games {
+  grid-column: 1/-1;
+}
+@container (min-width:605px) {
+  .game-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container (max-width:340px) {
+  .game-grid {
+    gap: 8px;
+  }
+  .game-grid button {
+    padding: 10px;
+    min-height: 96px;
+  }
+  .game-grid strong {
+    font-size: 15px;
+  }
+  .game-grid button > svg:first-child {
+    width: 26px;
+    height: 26px;
+  }
+}
+@media (max-width: 620px) {
+  .games {
+    padding: 16px;
+    gap: 12px;
+  }
+}
+
+[data-game='builder'] {
+  --tone: var(--noun);
+  --tint: #e2e9ff;
+}
+[data-game='match'] {
+  --tone: var(--adjective);
+  --tint: #d9f1e6;
+}
+[data-game='cards'] {
+  --tone: var(--verb);
+  --tint: #ffe5de;
+}
+[data-game='typing'] {
+  --tone: #87317b;
+  --tint: #f6e2f3;
+}

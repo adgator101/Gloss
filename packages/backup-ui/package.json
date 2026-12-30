@@ -1,0 +1,15 @@
+{
+  "name": "@gloss/backup-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/BackupDialog.tsx",
+    "./files": "./src/files.ts"
+  },
+  "dependencies": {
+    "@gloss/core": "0.1.0",
+    "lucide-react": "^1.23.0",
+    "react": "^19.2.6"
+  }
+}

@@ -4,6 +4,7 @@ node_modules
 # Build & release output
 dist
 dist-firefox
+dist-regression
 dist-ssr
 build
 release
@@ -18,8 +19,12 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-# Local environment
+# Local environment & deployment metadata
 *.local
+.env
+.env.*
+!.env.example
+.vercel
 
 # Editor & OS files
 .vscode
@@ -30,3 +35,14 @@ lerna-debug.log*
 *.njsproj
 *.sln
 *.sw?
+
+# Local Gloss exports and recovery credentials
+*.gloss.enc.json
+gloss-recovery-key*.txt
+gloss-wordbook*.json
+gloss-wordbook*.csv
+gloss-wordbook*.tsv
+
+# Local browser test reports
+/test-results/
+/playwright-report/

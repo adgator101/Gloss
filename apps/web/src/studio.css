@@ -1,0 +1,231 @@
+/* Page frame */
+.studio,
+.topbar-inner {
+  width: min(1160px, 100% - 64px);
+  margin-inline: auto;
+}
+.studio {
+  padding: 28px 0 72px;
+  min-width: 0;
+}
+.topbar {
+  background: var(--paper);
+  border-bottom: 1px solid var(--edge);
+}
+.topbar-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px 30px;
+  min-height: 68px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 750 24px/1 var(--display);
+}
+.topbar nav {
+  display: flex;
+  gap: 4px;
+  align-self: stretch;
+}
+.topbar nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 13px;
+  font-weight: 700;
+  font-size: 17px;
+}
+/* The current page is marked with a ribbon, like a place in a book. */
+.topbar nav a[aria-current]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  width: 16px;
+  height: 22px;
+  background: var(--verb);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%);
+}
+.topbar nav a:hover {
+  text-decoration: underline 2px;
+  text-underline-offset: 6px;
+}
+.standing {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+}
+.stand-streak {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 24px;
+  font-weight: 750;
+  font-size: 18px;
+}
+.stand-streak:hover {
+  background: var(--soft);
+}
+.stand-streak svg {
+  width: 24px;
+  height: 24px;
+  fill: #ff8a3d;
+  stroke: #d6540f;
+}
+/* Dialogs open from here too, so icon styles stop at the bar’s own buttons. */
+.topbar-tools {
+  display: flex;
+  align-items: center;
+}
+.topbar-tools > button {
+  border: 0;
+  padding: 0;
+  background: none;
+
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+}
+.topbar-tools > button:hover {
+  background: #1b1d3f14;
+}
+.topbar-tools > button span {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+.page-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.page-heading h1 {
+  font: 750 clamp(30px, 3.4vw, 40px) / 1.1 var(--display);
+}
+.page-heading span {
+  color: var(--muted);
+}
+.actions {
+  display: flex;
+  gap: 8px;
+}
+.section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.studio h2 {
+  font: 700 22px/1.25 var(--display);
+  letter-spacing: -0.015em;
+}
+.footnote {
+  color: var(--muted);
+  margin-top: 40px;
+  font-size: 15px;
+}
+@media (max-width: 720px) {
+  html {
+    scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+  .studio,
+  .topbar-inner {
+    width: calc(100% - 32px);
+  }
+  .studio {
+    padding: 18px 0 calc(96px + env(safe-area-inset-bottom));
+  }
+  .topbar-inner {
+    min-height: 62px;
+    gap: 8px;
+  }
+  .topbar nav {
+    position: fixed;
+    z-index: 5;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding: 0 8px env(safe-area-inset-bottom);
+    border-top: 1px solid var(--edge);
+    background: white;
+  }
+  .topbar nav a {
+    justify-content: center;
+    min-height: 58px;
+  }
+  .topbar nav a:focus-visible {
+    outline-offset: -6px;
+  }
+  .standing {
+    gap: 4px;
+  }
+  .toast {
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+  .page-heading .actions {
+    width: 100%;
+  }
+  .page-heading .actions .btn {
+    flex: 1 1 auto;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+  .page-heading .actions .btn:not(.primary) svg {
+    display: none;
+  }
+}
+@media (max-width: 400px) {
+  .brand span {
+    display: none;
+  }
+}
+@media (max-width: 345px) {
+  .topbar-inner {
+    gap: 2px;
+  }
+  .level-link {
+    padding-inline: 2px;
+    gap: 6px;
+  }
+  .topbar-tools > button {
+    width: 36px;
+  }
+}
+
+@media (min-width: 721px) and (max-width: 1000px) {
+  .topbar-inner:has(a[href$='friends']) {
+    gap: 10px;
+  }
+  .topbar nav:has(a[href$='friends']) a {
+    padding-inline: 6px;
+    font-size: 15px;
+  }
+  .topbar-inner:has(a[href$='friends']) .level-link span,
+  .topbar-inner:has(a[href$='friends']) .account-button span {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .topbar nav:has(a[href$='friends']) {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+  }
+  .topbar nav:has(a[href$='friends']) a {
+    font-size: clamp(13px, 3.8vw, 16px);
+    padding: 6px 2px 0;
+  }
+}
