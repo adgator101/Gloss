@@ -1,3 +1,5 @@
+import { lookupBatch } from './lookupBatch.ts';
+import { matchingContext } from './selectionContext.ts';
 import { UserError } from '@gloss/core/errors';
 import { accounts } from '../../../../packages/account/src/account.ts';
 import { accountArea, readPractice, saveWithPractice, type Area } from './accountStorage.ts';
@@ -605,12 +607,19 @@ async function readArea(): Promise<Area> {
     reading = undefined;
   }));
 }
+type LookupResult = { saved: boolean; savedAt?: number; linkId?: string; review?: SavedReview };
+const lookups = lookupBatch<LookupResult>((link, apply) =>
+  withStorageLock('account', async () => apply(await accountArea(link))),
+);
 function mutate<T>(
   key: string,
   fn: (db: Area) => Promise<T>,
   { withStats, linkId }: { withStats?: boolean; linkId?: string } = {},
 ): Promise<T> {
-  if (accounts) return withStorageLock('account', async () => fn(await accountArea(linkId)));
+  if (accounts) {
+    lookups.separate();
+    return withStorageLock('account', async () => fn(await accountArea(linkId)));
+  }
   return withStorageLock(key, () =>
     withStats
       ? withStorageLock(LEARNING_STATS_KEY, () => fn(chrome.storage.local))
@@ -722,8 +731,7 @@ async function recordLookup(
       ...existingLegacy.filter((w) => w.toLowerCase() !== lowerKey),
     ].slice(0, MAX_LEGACY_HISTORY_ITEMS);
 
-    const raw = await getAllSavedWordsRaw(db);
-    const item = raw.find((w) => !w.deletedAt && w.word.trim().toLowerCase() === lowerKey);
+    const item = await activeWord(db, lowerKey);
     const save = bookmark && !item;
     const stats = await getLearningStats(db);
     let review: SavedReview | undefined;
@@ -734,16 +742,25 @@ async function recordLookup(
       (await getSettings(db)).reviewOnLookup
     ) {
       const { word, savedAt, definition, partOfSpeech, contextSentence } = item;
-      review = { word, savedAt, definition, partOfSpeech, contextSentence };
+      review = {
+        word,
+        savedAt,
+        definition,
+        partOfSpeech,
+        contextSentence: matchingContext(word, contextSentence),
+      };
     }
     await db.set({
       [HISTORY_ENTRIES_KEY]: nextEntries,
       [LEGACY_HISTORY_KEY]: nextLegacy,
       [LEARNING_STATS_KEY]: updateStatsAfterLookup(stats, now),
-      ...(save ? { [SAVED_WORDS_KEY]: addBookmark(raw, bookmark, meta, context) } : {}),
+      ...(save
+        ? { [SAVED_WORDS_KEY]: addBookmark(await getAllSavedWordsRaw(db), bookmark, meta, context) }
+        : {}),
     });
     return { saved: !!item || !!bookmark, savedAt: item?.savedAt, linkId: db.linkId, review };
   };
+  if (accounts && !bookmark && linkId) return lookups.add(linkId, write);
   const record = () => mutate(HISTORY_ENTRIES_KEY, write, { withStats: true, linkId });
   return bookmark && !accounts ? withStorageLock(SAVED_WORDS_KEY, record) : record();
 }
@@ -928,19 +945,24 @@ function addBookmark(
     ...meta,
     sourceUrl: context?.sourceUrl,
     sourceTitle: context?.sourceTitle,
-    contextSentence: context?.contextSentence,
+    contextSentence: matchingContext(entry.word, context?.contextSentence),
   });
   // A new capture replaces any old tombstone.
   const key = entry.word.trim().toLowerCase();
   return capSavedWordList([item, ...raw.filter((w) => w.word.trim().toLowerCase() !== key)]);
 }
 
+async function activeWord(db: Area, key: string) {
+  if (db.findWord) return db.findWord(key);
+  return (await getAllSavedWordsRaw(db)).find(
+    (item) => !item.deletedAt && item.word.trim().toLowerCase() === key,
+  );
+}
+
 export async function bookmarkStatus(word: string) {
   const db = await readArea();
   const key = word.trim().toLowerCase();
-  const saved = (await getAllSavedWordsRaw(db)).find(
-    (item) => !item.deletedAt && item.word.trim().toLowerCase() === key,
-  );
+  const saved = await activeWord(db, key);
   return { saved: !!saved, savedAt: saved?.savedAt, linkId: db.linkId };
 }
 

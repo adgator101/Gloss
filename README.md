@@ -33,9 +33,9 @@ Gloss uses npm workspaces, React 19, TypeScript 6, Vite 8, Tailwind CSS 4 and Lu
 
 PostgreSQL is the source of truth for accounts and sessions. The clients encrypt words, sources, notes, practice history, review schedules, XP counters, streaks, goals, lookup history and preferences in a versioned account library. Each save needs confirmation from the API. If another device changed the library, reload before retrying. The browser never queues an offline copy. The app checks the account revision on focus and every 30 seconds outside active exercises and dialogs. An unchanged library needs no download of study records.
 
-[PostgreSQL storage](apps/api/README.md#how-the-account-library-scales) separates words, practice sessions, activity days and totals. A review commits the updated records and an encrypted index together. Progress includes lifetime counters, up to 371 days of activity and the latest 250 practice sessions. Lookup history keeps up to 50 recent entries during capture. Only successful dictionary matches while the library is available count as lookups. Gloss does not collect a separate stream of product usage events.
+[PostgreSQL storage](apps/api/README.md#how-the-account-library-scales) separates words, practice sessions, activity days, totals, lookup history and encrypted index pages. Routine saves send only the encrypted index, changed records and removal identifiers along with the owner and revision. New devices download the current library once. Progress includes lifetime counters, up to 371 days of activity and the latest 250 practice sessions. Lookup history keeps up to 50 recent entries during capture. Only successful dictionary matches while the library is available count as lookups. Gloss does not collect a separate stream of product usage events.
 
-**Upgrading a development checkout** requires restarting `npm run dev` to apply the new schema and reloading the rebuilt extension. The next successful save converts an older account. Older builds cannot open a converted library.
+**Upgrading a development checkout** requires restarting `npm run dev` to apply the new schema and reloading the rebuilt extension. Refresh open reading tabs to pick up the new selection logic. The next successful save converts an older account. Older builds cannot open a converted library.
 
 | Where | What is there |
 | --- | --- |

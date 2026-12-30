@@ -43,7 +43,7 @@ Keep the [Gecko add-on ID](https://extensionworkshop.com/documentation/develop/t
 
 ## Release checks
 
-- Verify `/v1/health` advertises `features.accountInvites`, `features.friends` and `features.libraryRecords`. Check that email discovery starts disabled and that resetting an invite link invalidates the old one. Use two staging accounts to send a fresh invite link, accept a request, exchange a recap, withdraw it and remove the connection. Confirm another account cannot access these cards.
+- Verify `/v1/health` advertises `features.accountInvites`, `features.friends`, `features.libraryRecords` and `features.libraryPages` on every API instance before deploying clients. Test a library upgrade and a second-device sync on staging. Check that email discovery starts disabled and that resetting an invite link invalidates the old one. Use two staging accounts to send a fresh invite link, accept a request, exchange a recap, withdraw it and remove the connection. Confirm another account cannot access these cards.
 - Verify the recovery key after a passphrase change, revocation of other devices and deletion on a disposable account. Confirm a recent web sign-in is required for deletion.
 - Run `npm run test:account` for the existing Chromium and PostgreSQL account path, plus the repository’s local release checks. Build fresh artifacts and test the installed packages against staging with live Google sign-in. [Release checklist](../SECURITY.md#before-release)
 - Exercise the full flow in clean profiles. Link an existing account, save from a webpage and a YouTube caption, see the word and captured context in the hosted app, and confirm that review progress is visible in both clients. Repeat after a browser restart and with a different account.
