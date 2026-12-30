@@ -34,9 +34,7 @@ dialog.practice {
   height: 100%;
   max-height: none;
   color: var(--ink);
-  background:
-    radial-gradient(ellipse at 94% 7%, #eee9ff 0%, transparent 44%),
-    radial-gradient(ellipse at 3% 92%, #ede6ff 0%, transparent 48%), var(--paper);
+  background: var(--paper);
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
@@ -82,18 +80,18 @@ dialog.practice {
   border: 0;
   border-radius: 10px;
   overflow: hidden;
-  background: #e6e2f5;
-  accent-color: var(--blue);
+  background: var(--line);
+  accent-color: var(--brand);
 }
 .practice-header progress::-webkit-progress-bar {
-  background: #e6e2f5;
+  background: var(--line);
 }
 .practice-header progress::-webkit-progress-value {
-  background: linear-gradient(90deg, #6948dc, #9b71ff);
+  background: var(--brand);
   border-radius: 9px;
 }
 .practice-header progress::-moz-progress-bar {
-  background: linear-gradient(90deg, #6948dc, #9b71ff);
+  background: var(--brand);
   border-radius: 9px;
 }
 .practice-header .icon {
@@ -164,7 +162,7 @@ dialog.practice {
   outline: none;
 }
 .drill-label {
-  color: var(--blue);
+  color: var(--brand);
   flex-wrap: wrap;
   gap: 8px;
   font-size: 15px;
@@ -189,9 +187,9 @@ dialog.practice {
 .drill-prompt {
   margin: 25px 0;
   border-radius: 16px;
-  background: #f6f3ff;
+  background: var(--soft);
   padding: 21px 25px;
-  color: #322455;
+  color: var(--ink);
 }
 .drill-prompt p {
   font: clamp(24px, 3vw, 32px)/1.42 var(--serif);
@@ -216,11 +214,11 @@ dialog.practice {
   color: var(--muted);
 }
 .drill-prompt small {
-  color: #65587e;
+  color: var(--muted);
   font-size: 16px;
 }
 .blank {
-  color: var(--blue);
+  color: var(--brand);
   letter-spacing: 0.02em;
 }
 .choices {
@@ -231,7 +229,7 @@ dialog.practice {
 .choices button,
 .builder button:not(.reset-tiles) {
   background: white;
-  border: 2px solid #e3e1ef;
+  border: 2px solid var(--line);
   border-bottom-width: 4px;
   border-radius: 14px;
   font-size: 17px;
@@ -266,19 +264,19 @@ dialog.practice {
 }
 .choices button:hover:enabled,
 .builder button:not(.reset-tiles):hover:enabled {
-  border-color: #af95ff;
-  background: #faf8ff;
+  border-color: #84a899;
+  background: var(--soft);
 }
 .choices button[aria-pressed='true'],
 .choices button[aria-pressed='true']:hover:enabled {
-  color: var(--plum);
-  border-color: var(--blue);
+  color: var(--brand-dark);
+  border-color: var(--brand);
   background: var(--soft);
 }
 .choices button[aria-pressed='true'] kbd {
-  background: var(--blue);
+  background: var(--brand);
   color: white;
-  border-color: var(--blue);
+  border-color: var(--brand);
 }
 .practice button:disabled {
   cursor: default;
@@ -310,16 +308,16 @@ dialog.practice {
   font-weight: 550;
   background: white;
   border-radius: 13px;
-  border: 2px solid #dcd8f1;
+  border: 2px solid #a7bcb1;
 }
 .recall-field::placeholder {
-  color: #686681;
+  color: var(--muted);
   font-size: 18px;
   font-weight: 450;
 }
 .recall-field:focus-visible {
-  border-color: var(--blue);
-  outline: 4px solid #ede8ff;
+  border-color: var(--brand);
+  outline: 4px solid #d3e9de;
 }
 .builder :is(.sentence-line, .tile-bank) {
   display: flex;
@@ -328,11 +326,12 @@ dialog.practice {
   align-items: center;
 }
 .sentence-line {
-  border-block: 1px solid #dbd4ef;
+  border-block: 1px solid #bdd4c6;
   min-height: 86px;
   padding: 14px 0;
 }
-.sentence-line p {
+.sentence-line p,
+.builder-definition {
   color: var(--muted);
 }
 .builder button:not(.reset-tiles) {
@@ -342,14 +341,14 @@ dialog.practice {
 }
 .builder .sentence-line button:not(.reset-tiles) {
   background: var(--soft);
-  border-color: #baa4ff;
-  color: var(--plum);
+  border-color: #8baa99;
+  color: var(--brand-dark);
 }
 .tile-bank {
   padding: 26px 0 19px;
 }
 .tile-bank .used:disabled {
-  background: #eef1f7 !important;
+  background: #edf1ea !important;
   color: transparent;
   border-color: transparent !important;
 }
@@ -374,9 +373,9 @@ dialog.practice {
   border-radius: 12px;
 }
 .practice .btn.primary:disabled {
-  background: #efedf8;
-  color: #736d8e;
-  border-color: #e6e3f5;
+  background: #e9efe6;
+  color: var(--muted);
+  border-color: var(--line);
   opacity: 1;
   box-shadow: none;
 }
@@ -625,7 +624,7 @@ dialog.practice {
 }
 .session-history li span small {
   text-align: right;
-  color: var(--blue);
+  color: var(--brand);
   font-weight: 700;
 }
 .session-history button {
@@ -930,11 +929,11 @@ dialog.practice {
   background: transparent;
 }
 .review progress::-webkit-progress-value {
-  background: var(--blue);
+  background: var(--brand);
   border-radius: 30px;
 }
 .review progress::-moz-progress-bar {
-  background: var(--blue);
+  background: var(--brand);
   border-radius: 30px;
 }
 .flash-face {
@@ -968,7 +967,7 @@ dialog.practice {
   min-height: 46px;
 }
 .ratings .btn {
-  color: var(--plum);
+  color: var(--brand-dark);
   border: 1px solid #ded6fa;
   border-bottom-width: 3px;
   background: #f6f2ff;

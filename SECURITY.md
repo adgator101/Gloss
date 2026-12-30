@@ -13,7 +13,9 @@ The **Encrypted backup** option creates a separate `.gloss.enc.json` file with a
 
 ## Practice history
 
-The last 100 daily, typing and sentence builder sessions include session IDs, timestamps, exercise types, target words, correctness and retry flags. The app computes weak-word counts from these records on demand. It discards typed responses and tile selections when you move on. The session engine runs locally and makes no dictionary, AI or speech requests.
+Studio retains up to 100 sessions, including focused word practice, mixed daily sessions, typing and sentence builder. Records include session IDs, timestamps, exercise types, target words, correctness and retry flags. Studio derives per-word skills and weak-word counts from these records in memory. It discards typed answers and tile selections when you move on. The practice engine runs locally. The optional pronunciation button in focused practice uses only English voices the browser identifies as local.
+
+**Write your own** keeps a draft in the current view. Comparing or revising the draft does not store it or send it for grading. When a word has no saved context, **Practice my sentence** opens a review dialog. Confirming **Save and practice** makes that sentence part of the readable local wordbook. It then follows the same export, backup and sync rules as any other saved context. The sentence stays out of the detailed practice log.
 
 Each saved answer updates the local wordbook, review counters and encrypted practice history together. The history uses AES-256-GCM with a fresh 96-bit IV, authenticated version, device ID and record type. A non-extractable device key lives in IndexedDB. This works offline without signing in. The browser profile can use that key, including after you lock Drive. Local word records, their SM-2 state and aggregate review counters remain readable. The counters include up to 14 active dates and daily review counts. XP is derived from correct reviews. Flashcard ratings and popup quizzes update aggregate counters and review dates without adding a detailed practice session.
 

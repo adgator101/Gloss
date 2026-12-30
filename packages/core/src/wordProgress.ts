@@ -1,0 +1,77 @@
+import { practiceKey, type DrillKind, type PracticeSession } from './practiceLog.ts';
+import { studyDay } from './progress.ts';
+import { getWordSRS } from './srsService.ts';
+import type { SavedWord } from './wordType.ts';
+
+export const wordSkills = ['meaning', 'recall', 'usage', 'later'] as const;
+export type WordSkill = (typeof wordSkills)[number];
+export type SkillResult = 'first' | 'retry' | 'miss';
+export type WordProgress = Partial<Record<WordSkill, SkillResult>> & { readyForLater?: true };
+
+export function drillSkill(kind: DrillKind): Exclude<WordSkill, 'later'> {
+  if (kind === 'meaning' || kind === 'word') return 'meaning';
+  if (kind === 'typing' || kind === 'context') return 'recall';
+  return 'usage';
+}
+
+// Use the events we can actually observe. Flashcard ratings, lookups and
+// aggregate XP cannot tell us what a learner typed or when they saw a prompt.
+export function wordProgress(words: SavedWord[], sessions: PracticeSession[], now: number) {
+  const saved = new Map(
+    words.filter((w) => !w.deletedAt).map((w) => [practiceKey(w.word), w.savedAt]),
+  );
+  const results = new Map<string, WordProgress>();
+  const seen = new Map<string, string>();
+  const learned = new Set<string>();
+  for (const session of sessions.toSorted(
+    (a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id),
+  )) {
+    const day = studyDay(session.startedAt);
+    for (const attempt of session.attempts) {
+      const key = practiceKey(attempt.word);
+      const savedAt = saved.get(key);
+      // A removed and re-saved word starts fresh.
+      if (savedAt === undefined || savedAt > session.startedAt) continue;
+      const state = results.get(key) ?? {};
+      const skill = drillSkill(attempt.kind);
+      const result = !attempt.correct ? 'miss' : attempt.retry ? 'retry' : 'first';
+      state[skill] = result;
+      // Only the first encounter of a later local day can show retention.
+      // If a meaning question revealed the word first, this is ordinary recall.
+      if (skill === 'recall' && !attempt.retry && learned.has(key) && seen.get(key) !== day)
+        state.later = result;
+      if (attempt.correct) learned.add(key);
+      seen.set(key, day);
+      results.set(key, state);
+    }
+  }
+  const today = studyDay(now);
+  for (const [key, state] of results) {
+    if (learned.has(key) && seen.get(key)! < today) state.readyForLater = true;
+  }
+  return results;
+}
+
+// Start with an overdue review, then a new capture. Extra practice can fill
+// gaps in words already scheduled for later, without changing their due dates.
+export function focusWord(
+  words: SavedWord[],
+  now = Date.now(),
+  previous?: string,
+): SavedWord | undefined {
+  let next: SavedWord | undefined;
+  let rank = Infinity;
+  let time = Infinity;
+  for (const item of words) {
+    if (item.deletedAt || practiceKey(item.word) === previous) continue;
+    const srs = getWordSRS(item, now);
+    const priority = srs.status === 'new' ? 1 : srs.dueAt <= now ? 0 : 2;
+    const ordered = priority === 1 ? -item.savedAt : srs.dueAt;
+    if (priority < rank || (priority === rank && ordered < time)) {
+      rank = priority;
+      time = ordered;
+      next = item;
+    }
+  }
+  return next;
+}

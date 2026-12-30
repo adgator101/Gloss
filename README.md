@@ -41,13 +41,19 @@ Standalone Studio keeps a separate wordbook in this browser's IndexedDB. Use **W
 
 ### Today, Wordbook and Progress
 
-**Today** shows the next session, your daily goal, streak, level, recent words and a rotating word of the day. With an empty wordbook, starting practice adds five starter words. You can add or import your own words first. **Wordbook** supports search, tags, review filters and editing. **Progress** shows the current week, milestones and words to revisit.
+**Today** opens with one word. Gloss picks an overdue review first, then a recent unstudied word, then the next scheduled review. The extension’s **Practice word** shortcut opens this view. An empty wordbook lets you preview *lucid* without saving anything. Choose **Save and practice lucid** for a single word, start a session with five starter words, or add or import your own.
+
+1. Match the meaning, recall the word with the answer hidden, and try a phrase, word form or sentence when one is available. A due review starts with recall. Common phrases include short explanations after you answer.
+2. Choose **Write your own** to compare a sentence with an example or definition. You decide whether the meaning fits. This self-check earns no XP. If there’s no saved context, **Practice my sentence** lets you review the draft. **Save and practice** stores it as wordbook context and starts Sentence builder.
+3. Return on a later day to try the word from memory. **Remember it later** requires a previous success and a correct typed answer on the first recorded attempt for that word on a different local day.
+
+**Wordbook** shows the latest result for each skill, distinguishes first tries from retries and lets you filter by **Need recall**. Use the arrow next to a word to practice it. **Progress** shows which words you recalled, used in context or remembered later, along with the week, milestones and words to revisit. Skill results use the last 100 recorded Studio sessions, including unfinished rounds. Flashcards and popup quizzes contribute to review totals and XP separately.
 
 | Activity | Daily reviews | XP | Counts toward streak |
 | --- | ---: | ---: | --- |
 | Look up a word | 0 | 0 | Yes |
 | Answer correctly, including a retry, or rate a card Hard, Good or Easy | 1 | 10 | Yes |
-| Miss, choose “I don’t know” or rate a card Again | 1 | 0 | Yes |
+| Miss, reveal the answer in a graded exercise or rate a card Again | 1 | 0 | Yes |
 
 Each 100 XP earns a level, starting at level 1. XP comes from the existing correct-review count. The default goal is 10 reviews. Change it to 1–200 with the pencil beside **Daily goal**. A local calendar day with no activity breaks the streak. Re-importing a backup does not award extra XP. When merging independent offline copies, Gloss keeps the higher counter for each total, so overlapping work on separate devices can be undercounted.
 

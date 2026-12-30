@@ -18,36 +18,6 @@
   gap: 20px;
 }
 
-/* The horizon stays anchored to the right while the copy has its own dark sky. */
-.quest {
-  background: #2a236b;
-  isolation: isolate;
-  position: relative;
-  border-radius: 24px;
-  color: white;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  min-height: clamp(258px, 22.5vw, 294px);
-  box-shadow: 0 5px 14px #47369815;
-}
-.quest-landscape {
-  width: 100%;
-  height: 100%;
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  object-fit: cover;
-  object-position: right center;
-}
-.quest-copy {
-  padding: 32px clamp(27px, 3vw, 40px);
-  position: relative;
-}
-.eyebrow,
-.quest-meta,
-.quest-meta span,
-.quest-start,
 .streak-line,
 .streak-line h2,
 .streak-line span,
@@ -62,119 +32,6 @@
   display: flex;
   align-items: center;
 }
-.eyebrow {
-  font-size: 13px;
-  font-weight: 820;
-  gap: 8px;
-  color: #ffe192;
-  letter-spacing: 0.125em;
-  text-transform: uppercase;
-}
-.eyebrow svg {
-  stroke-width: 2.3;
-}
-.quest h2 {
-  font-size: clamp(32px, 3.1vw, 42px);
-  line-height: 1.1;
-  margin: 13px 0 8px;
-  letter-spacing: -0.045em;
-  font-weight: 800;
-}
-.quest p {
-  font-size: 16px;
-  line-height: 1.45;
-  font-weight: 500;
-  color: #edeaff;
-}
-.quest-meta {
-  gap: 19px;
-  margin-top: 18px;
-  font-size: 14px;
-  font-weight: 650;
-  color: #f9f8ff;
-}
-.quest-meta span {
-  gap: 6px;
-}
-.quest-meta svg {
-  width: 16px;
-  height: 16px;
-  color: #d4caff;
-}
-.quest-meta .bolt-art {
-  width: 16px;
-  height: 20px;
-}
-.quest-start {
-  min-height: 49px;
-  font-weight: 800;
-  font-size: 16px;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  background: #ffda66;
-  color: #352550;
-  padding: 10px 23px;
-  border-radius: 14px;
-  margin: 25px 0 4px;
-  box-shadow:
-    0 4px 0 #e89d30,
-    0 6px 20px #170f5636;
-  gap: 10px;
-  transition:
-    background 0.15s,
-    transform 0.15s,
-    box-shadow 0.15s;
-}
-.quest-start:hover {
-  transform: translateY(-2px);
-  background: #ffe284;
-  box-shadow:
-    0 5px 0 #e79927,
-    0 7px 20px #170f5636;
-}
-.quest-start:active {
-  transform: translateY(3px);
-  box-shadow: 0 1px 0 #e69927;
-}
-.quest-start:focus-visible {
-  outline-color: white;
-}
-.glint {
-  position: absolute;
-  background: #ffefb6;
-  left: 50%;
-  top: 20%;
-  width: 13px;
-  height: 17px;
-  clip-path: polygon(50% 0, 62% 37%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 37%);
-  animation: twinkle 3.8s infinite ease-in-out;
-}
-.glint:nth-of-type(2) {
-  top: 72%;
-  left: 64%;
-  animation-delay: -1.25s;
-  width: 10px;
-  height: 12px;
-}
-.glint:nth-of-type(3) {
-  top: 29%;
-  left: 92%;
-  animation-delay: -2.1s;
-  width: 9px;
-  height: 12px;
-}
-@keyframes twinkle {
-  0%,
-  100% {
-    opacity: 0.25;
-    transform: scale(0.55);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.05);
-  }
-}
-
 .mode-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -199,9 +56,9 @@
     border-color 0.16s;
 }
 .violet {
-  --border: #ded6fc;
-  --tint: #f0ebff;
-  --accent: #8056e6;
+  --border: var(--line);
+  --tint: var(--soft);
+  --accent: var(--brand);
 }
 .mint {
   --border: #c7eae3;
@@ -286,7 +143,7 @@
 }
 .edit-goal:hover,
 .level-line a:hover {
-  color: var(--blue);
+  color: var(--brand);
   background: var(--soft);
 }
 .daily-stats .section-heading {
@@ -316,11 +173,11 @@
 }
 .ring-track circle {
   fill: none;
-  stroke: #eeebfb;
+  stroke: var(--soft);
   stroke-width: 8;
 }
 .ring-track circle + circle {
-  stroke: var(--blue);
+  stroke: var(--brand);
   transition: stroke-dasharray 0.5s ease-out;
 }
 .reached .ring-track circle + circle {
@@ -380,25 +237,25 @@
 }
 .week i {
   border-radius: 50%;
-  background: #f0f0f7;
+  background: var(--soft);
   width: 29px;
   height: 29px;
   display: grid;
   place-items: center;
 }
 .week [aria-current] span {
-  color: var(--blue);
+  color: var(--brand);
   font-weight: 850;
 }
 .week [aria-current] i {
-  box-shadow: 0 0 0 2px var(--blue);
+  box-shadow: 0 0 0 2px var(--brand);
   background: white;
 }
 .week b {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--blue);
+  background: var(--brand);
 }
 .week .active i {
   background: #fff1dc;
@@ -414,8 +271,8 @@
 }
 .level-box {
   position: relative;
-  background: linear-gradient(120deg, #f0eaff 0%, #faf9ff 91%);
-  border-color: #ded8fb;
+  background: var(--soft);
+  border-color: var(--line);
 }
 .level-line {
   gap: 12px;
@@ -434,11 +291,11 @@
   font-size: 15px;
   font-weight: 650;
   margin-top: 4px;
-  color: #5943a1;
+  color: var(--muted);
 }
 .level-line a {
   margin-left: auto;
-  color: #684dd0;
+  color: var(--brand);
 }
 .level-line a svg {
   width: 19px;
@@ -449,7 +306,7 @@
   border: none;
   overflow: hidden;
   height: 10px;
-  background: #e4def8;
+  background: #d3decf;
   width: 100%;
   border-radius: 20px;
   margin: 16px 0 9px;
@@ -458,12 +315,12 @@
   background: transparent;
 }
 .level-box progress::-webkit-progress-value {
-  background: linear-gradient(90deg, #7b54f1, #a27dff);
+  background: var(--brand);
   border-radius: 20px;
   transition: width 0.35s;
 }
 .level-box progress::-moz-progress-bar {
-  background: linear-gradient(90deg, #7b54f1, #a27dff);
+  background: var(--brand);
   border-radius: 20px;
 }
 .level-box > p {
@@ -472,7 +329,7 @@
   font-weight: 500;
 }
 .level-box > p strong {
-  color: var(--blue);
+  color: var(--brand);
   font-weight: 750;
 }
 .level-box .level-rule {
@@ -500,7 +357,7 @@
 .daily-word p {
   font-size: 15px;
   margin: 12px 0 10px;
-  color: #4a4967;
+  color: var(--muted);
 }
 .short-list {
   overflow: hidden;
@@ -521,7 +378,7 @@ button.short-row {
   border-top: 1px solid var(--line);
 }
 button.short-row:hover {
-  background: #fbfaff;
+  background: var(--soft);
 }
 .short-row .letter {
   width: 38px;
@@ -529,8 +386,8 @@ button.short-row:hover {
   display: grid;
   place-items: center;
   border-radius: 11px;
-  color: #7048d5;
-  background: #f0ebff;
+  color: var(--brand);
+  background: var(--soft);
   font-weight: 800;
   text-transform: uppercase;
   font-size: 19px;
@@ -561,7 +418,7 @@ button.short-row:hover {
 }
 .short-row p {
   font-size: 15px;
-  color: #53516c;
+  color: var(--muted);
 }
 .short-row svg {
   color: var(--muted);
@@ -594,11 +451,11 @@ button.short-row:hover {
 }
 .weekly-reviews svg {
   height: 72px;
-  color: #ac96f7;
+  color: var(--rust);
 }
 .weekly-reviews [aria-current],
 .weekly-reviews [aria-current] svg {
-  color: var(--blue);
+  color: var(--brand);
 }
 .word-mix > svg {
   width: 100%;
@@ -685,7 +542,7 @@ button.short-row:hover {
   font-size: 13px;
 }
 .milestone span {
-  background: #f1f1f7;
+  background: var(--soft);
   color: var(--muted);
   gap: 5px;
   border-radius: 20px;
@@ -730,30 +587,7 @@ button.short-row:hover {
   color: var(--muted);
   font-size: 13px;
 }
-.quest::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent 0%, #31257833 24%, #32297852 39%, transparent 60%);
-  z-index: -1;
-}
 @media (min-width: 951px) and (max-width: 1199px), (min-width: 601px) and (max-width: 760px) {
-  .quest::before {
-    background: linear-gradient(90deg, #302477b0 0%, #332778a6 44%, transparent 70%);
-  }
-  .quest-copy {
-    padding: 25px;
-  }
-  .quest h2 {
-    font-size: 32px;
-  }
-  .quest p {
-    font-size: 15px;
-  }
-  .quest-meta {
-    gap: 14px;
-    font-size: 13px;
-  }
   .mode-grid {
     gap: 12px;
   }
@@ -785,10 +619,6 @@ button.short-row:hover {
   .progress-layout aside,
   .progress-main {
     display: contents;
-  }
-  .quest {
-    grid-row: 1;
-    min-height: 274px;
   }
   .today-layout .daily-stats {
     grid-row: 3;
@@ -930,64 +760,6 @@ button.short-row:hover {
   }
 }
 @media (max-width: 600px) {
-  .quest {
-    min-height: 243px;
-    border-radius: 20px;
-    background: linear-gradient(135deg, #302472, #5341af);
-  }
-  .quest::before {
-    background: linear-gradient(90deg, #302471f5 0%, #342680cb 34%, #38277536 66%, transparent 77%);
-  }
-  .quest-landscape {
-    inset: auto 0 0 auto;
-    width: 100%;
-    height: 90%;
-    mask-image: linear-gradient(transparent, black 14%);
-  }
-  .glint {
-    display: none;
-  }
-  .quest-copy {
-    padding: 22px;
-    width: 100%;
-  }
-  .quest h2 {
-    font-size: 29px;
-    margin: 12px 0 6px;
-  }
-  .quest p {
-    text-wrap: balance;
-    font-size: 14px;
-    max-width: 24ch;
-    line-height: 1.35;
-  }
-  .quest-meta {
-    font-size: 12px;
-    gap: 11px;
-    margin-top: 13px;
-  }
-  .quest-meta svg {
-    width: 14px;
-    height: 14px;
-  }
-  .quest-meta span {
-    gap: 4px;
-  }
-  .quest-start {
-    font-size: 14.5px;
-    min-height: 44px;
-    padding-inline: 16px;
-    gap: 7px;
-    margin-top: 18px;
-    border-radius: 12px;
-  }
-  .eyebrow {
-    font-size: 11px;
-    gap: 6px;
-  }
-  .eyebrow svg {
-    width: 16px;
-  }
   .mode-grid {
     gap: 9px;
   }
@@ -1053,7 +825,7 @@ button.short-row:hover {
   .today-layout .goal-details strong,
   .today-layout .goal-details strong span {
     font-size: 18px;
-    color: var(--blue);
+    color: var(--brand);
     font-weight: 760;
   }
   .today-layout .streak-line {
@@ -1136,41 +908,6 @@ button.short-row:hover {
     font-size: 12px;
   }
 }
-@media (max-width: 480px) {
-  .quest-landscape {
-    height: 74%;
-    width: 100%;
-    object-position: 90% 50%;
-    mask-image: linear-gradient(transparent 0%, black 12%);
-  }
-  .quest-copy {
-    padding: 21px 18px;
-  }
-  .quest h2 {
-    font-size: 27px;
-  }
-  .quest p {
-    max-width: 25ch;
-    font-weight: 550;
-  }
-  .quest-meta {
-    gap: 12px;
-  }
-  .quest-meta span {
-    text-shadow: 0 1px 4px #201b56;
-  }
-  .quest-meta span:last-child {
-    display: none;
-  }
-  .quest::before {
-    background: linear-gradient(90deg, #2d246f 0%, #302574b8 45%, transparent 72%);
-  }
-  .quest .glint:first-of-type {
-    display: block;
-    left: 87%;
-    top: 11%;
-  }
-}
 @media (max-width: 375px) {
   .mode-grid {
     gap: 6px;
@@ -1181,20 +918,6 @@ button.short-row:hover {
   .mode-card .mode-art {
     width: 53px;
     height: 46px;
-  }
-  .quest h2 {
-    font-size: 24px;
-  }
-  .quest p {
-    max-width: 22ch;
-  }
-  .quest-start {
-    padding-inline: 13px;
-    font-size: 14px;
-  }
-  .quest-meta {
-    gap: 7px;
-    font-size: 11px;
   }
   .streak-hint {
     font-size: 12.5px;

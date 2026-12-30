@@ -12,3 +12,4 @@ export * from './syncEngine.ts';
 export * from './practiceLog.ts';
 export * from './practice.ts';
 export * from './progress.ts';
+export * from './wordProgress.ts';

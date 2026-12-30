@@ -1,10 +1,10 @@
-import type { learningProgress } from '@gloss/core';
+import { focusWord, type SavedWord, type learningProgress } from '@gloss/core';
 import { ArrowUpRight, Keyboard, Play } from 'lucide-react';
 
 interface StudioLauncherProps {
   progress: ReturnType<typeof learningProgress>;
   goal: number;
-  empty: boolean;
+  words: SavedWord[];
   compact?: boolean;
 }
 
@@ -13,39 +13,43 @@ function openStudio(mode?: 'daily' | 'typing') {
   void chrome.tabs.create({ url });
 }
 
-export function StudioLauncher({ progress, goal, empty, compact }: StudioLauncherProps) {
-  const { level, todayReviewed, remaining, streak } = progress;
-  const title = empty
-    ? 'Your first five words'
-    : !remaining
-      ? 'Daily goal reached!'
-      : streak
-        ? 'Keep your streak'
-        : 'Start your streak';
+export function StudioLauncher({ progress, goal, words, compact }: StudioLauncherProps) {
+  const { level, todayReviewed } = progress;
+  const item = focusWord(words);
+  const empty = !item;
+  // A returning learner may open straight into recall. Never put an answer
+  // above the quiz on the Study tab or in a launch URL.
+  const preview = item && (!item.srs || item.srs.status === 'new') ? item : undefined;
   return (
     <section
       aria-label="Practice in Studio"
       className={'gloss-lesson' + (compact && !empty ? ' compact' : '')}
     >
-      <img src="./studio/quest.svg" alt="" />
       <div>
-        {!compact || empty ? <h2>{title}</h2> : null}
+        {(!compact || empty) && (
+          <>
+            <span className="lesson-kicker">{preview ? 'From your wordbook' : 'Gloss Studio'}</span>
+            <h2>{preview?.word ?? (empty ? 'Your first word' : 'Recall a word')}</h2>
+          </>
+        )}
         {empty ? (
-          <p>Try a starter session in Studio.</p>
+          <p>Save a word and try it in a sentence.</p>
         ) : (
           <p>
             Level {level} <span>·</span> {todayReviewed} / {goal} reviews today
           </p>
         )}
         <div className="gloss-lesson-actions">
-          <button
-            type="button"
-            title="Open in Gloss Studio"
-            onClick={() => openStudio(empty ? undefined : 'daily')}
-          >
-            {empty ? <ArrowUpRight size={15} /> : <Play size={12} fill="currentColor" />}
-            {empty ? 'Explore Studio' : 'Daily session'}
-          </button>
+          {(!compact || empty) && (
+            <button type="button" title="Open in Gloss Studio" onClick={() => openStudio()}>
+              <ArrowUpRight size={15} /> {empty ? 'Explore Studio' : 'Practice word'}
+            </button>
+          )}
+          {!empty && (
+            <button type="button" title="Open in Gloss Studio" onClick={() => openStudio('daily')}>
+              <Play size={12} fill="currentColor" /> Daily session
+            </button>
+          )}
           {compact && !empty && (
             <button type="button" title="Open in Gloss Studio" onClick={() => openStudio('typing')}>
               <Keyboard size={15} /> Typing recall

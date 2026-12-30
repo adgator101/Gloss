@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Search, Tag } from 'lucide-react';
+import { ArrowRight, ChevronDown, Search, Tag } from 'lucide-react';
 import {
   getWordSRS,
   isDueForReview,
@@ -8,12 +8,21 @@ import {
   type SavedWord,
 } from '@gloss/core';
 
+import { SkillDots } from './WordSkills.tsx';
+import type { useWordProgress } from './useWordProgress.ts';
+
 export function Wordbook({
+  activity,
+  onPick,
+  busy,
   words,
   now,
   overview,
   edit,
 }: {
+  activity: ReturnType<typeof useWordProgress>;
+  onPick: (item: SavedWord) => void;
+  busy: boolean;
   words: SavedWord[];
   now: number;
   overview: ReturnType<typeof computeWordStats>;
@@ -31,7 +40,10 @@ export function Wordbook({
   const tags = [...new Set(words.flatMap((item) => item.tags ?? []))].sort();
   const activeTag = tags.includes(tag) ? tag : '';
   const term = search.trim().toLowerCase();
+  const needsRecall = (item: SavedWord) =>
+    activity.skills.get(practiceKey(item.word))?.recall !== 'first';
   const visible = words.filter((item) => {
+    if (filter === 'Need recall' && !needsRecall(item)) return false;
     if (filter === 'Due now' && !isDueForReview(item, now)) return false;
     if (filter === 'Mastered' && getWordSRS(item, now).status !== 'mastered') return false;
     if (activeTag && !item.tags?.includes(activeTag)) return false;
@@ -52,6 +64,7 @@ export function Wordbook({
           {Object.entries({
             'All words': overview.total,
             'Due now': overview.due,
+            ...(activity.sessions ? { 'Need recall': words.filter(needsRecall).length } : {}),
             Mastered: overview.mastered,
           }).map(([label, count]) => (
             <button key={label} aria-pressed={filter === label} onClick={() => setFilter(label)}>
@@ -86,30 +99,72 @@ export function Wordbook({
           </label>
         )}
       </div>
+      {activity.error && <p role="alert">{activity.error}</p>}
+      {activity.sessions && (
+        <div className="skill-key">
+          <span>
+            <i data-result="first">✓</i> First try
+          </span>
+          <span>
+            <i data-result="retry">↺</i> After a retry
+          </span>
+          <span>
+            <i data-result="miss">×</i> Try again
+          </span>
+          <span>
+            <i /> Not practiced
+          </span>
+        </div>
+      )}
       {visible.length ? (
         <div className="word-list">
-          <div className="columns">
-            <span>Word</span>
-            <span>Definition</span>
-            <span>Tags</span>
-            <span>Progress</span>
+          <div className="word-row table-head">
+            <div className="columns">
+              <span>Word</span>
+              <span>Definition</span>
+              <span>Tags</span>
+              <span>Status</span>
+              <span className="skill-head">
+                <span>Meaning</span>
+                <span>Recall</span>
+                <span>Use</span>
+                <span>Later</span>
+              </span>
+            </div>
+            <span>Study</span>
           </div>
           {visible.map((item) => {
             const status = getWordSRS(item, now).status;
             return (
-              <button
-                key={practiceKey(item.word)}
-                className="columns entry"
-                onClick={() => edit(item)}
-              >
-                <span>
-                  <strong>{item.word}</strong> <em>{item.partOfSpeech}</em>
-                </span>
-                <span className="meaning">{item.definition}</span>
-                <span className="tags">{item.tags?.join(', ') || '—'}</span>
-                <span className={'status ' + status}>{status}</span>
-                <ChevronRight />
-              </button>
+              <div className="word-row" key={practiceKey(item.word)}>
+                <button
+                  className="columns entry"
+                  title="Edit word"
+                  disabled={busy}
+                  onClick={() => edit(item)}
+                >
+                  <span>
+                    <strong>{item.word}</strong> <em>{item.partOfSpeech}</em>
+                  </span>
+                  <span className="meaning">{item.definition}</span>
+                  <span className="tags">{item.tags?.join(', ') || '—'}</span>
+                  <span className={'status ' + status}>{status}</span>
+                  {activity.sessions ? (
+                    <SkillDots skills={activity.skills.get(practiceKey(item.word)) ?? {}} />
+                  ) : (
+                    <span>—</span>
+                  )}
+                </button>
+                <button
+                  className="practice-word"
+                  aria-label={'Practice ' + item.word}
+                  title="Practice this word"
+                  disabled={busy || !activity.sessions}
+                  onClick={() => onPick(item)}
+                >
+                  <ArrowRight />
+                </button>
+              </div>
             );
           })}
         </div>

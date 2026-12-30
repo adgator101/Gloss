@@ -23,6 +23,7 @@ import {
   type PracticeRound,
   type PracticeSession,
   exportSavedWords,
+  focusWord,
   getDueWords,
   mergeImport,
   mergeStats,
@@ -35,7 +36,15 @@ import {
 import { BackupDialog, type BackupAction } from '@gloss/backup-ui';
 import { downloadFile, readImportFile } from '@gloss/backup-ui/files';
 import { DriveControl } from './DriveControl.tsx';
-import { accessLibrary, embedded, starterCollection, type Library } from './library.ts';
+import {
+  accessLibrary,
+  embedded,
+  recordPractice,
+  starterCollection,
+  type Library,
+} from './library.ts';
+import { TodayFocus } from './Focus.tsx';
+import { useWordProgress } from './useWordProgress.ts';
 import { Practice, PracticeHistory } from './Practice.tsx';
 import { Modal, Review, SentenceSetup, WordEditor } from './Dialogs.tsx';
 
@@ -46,7 +55,7 @@ type Panel =
   | { history: PracticeSession[] }
   | { backup: BackupAction }
   | 'goal'
-  | 'sentence'
+  | { sentence: SavedWord[]; draft?: string }
   | 'export'
   | null;
 const wordKey = (item: SavedWord) => item.word.trim().toLowerCase();
@@ -61,7 +70,9 @@ const currentPage = () => pages.find((page) => location.hash === '#' + page.id) 
 export default function App() {
   const [page, setPage] = useState(currentPage);
   const [library, setLibrary] = useState<Library>();
+  const [selectedWord, setSelectedWord] = useState<string>();
   const [now, setNow] = useState(Date.now);
+  const activity = useWordProgress(library, now);
   const [panel, setPanel] = useState<Panel>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -72,6 +83,7 @@ export default function App() {
   useEffect(() => {
     const navigate = () => {
       setPage(currentPage());
+      if (currentPage().id !== 'today') setSelectedWord(undefined);
       window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', navigate);
@@ -154,7 +166,34 @@ export default function App() {
   const overview = computeWordStats(words, stats, now);
   const progress = learningProgress(stats, now);
   const empty = !words.length;
+  const target = words.find((w) => wordKey(w) === selectedWord) ?? focusWord(words, now);
   const modal = { onClose: () => open(null), busy, error };
+
+  function studyWord(item: SavedWord) {
+    setSelectedWord(wordKey(item));
+    if (page.id !== 'today') location.hash = 'today';
+    window.scrollTo(0, 0);
+  }
+
+  function updatePractice(next: Library) {
+    setLibrary(next);
+    setSaved((value) => value + 1);
+    setNow(Date.now());
+  }
+
+  async function answerWord(round: PracticeRound, answer: string, item: SavedWord) {
+    setSelectedWord(wordKey(item));
+    setNotice('');
+    setBusy(true);
+    try {
+      const result = await recordPractice(round, answer, item);
+      activity.updated(result.practiceVault, result.sessions);
+      updatePractice(result.library);
+      return result.round;
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function save(data: VaultData, message = '') {
     setBusy(true);
@@ -201,6 +240,7 @@ export default function App() {
     void run(async () => {
       const sessions = await decryptPractice(practiceVault);
       const collection = pool.length ? pool : await starterWords();
+      setSelectedWord(undefined);
       open({ practice: startPractice(collection, mode, sessions) });
     });
   }
@@ -292,7 +332,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="studio wrap">
+      <main className={'studio wrap page-' + page.id}>
         <input
           ref={file}
           type="file"
@@ -349,21 +389,49 @@ export default function App() {
           </p>
         )}
         {page.id === 'today' ? (
-          <Today
-            {...dashboard}
-            addSentence={() => open('sentence')}
-            review={review}
-            edit={edit}
-            addSamples={addSamples}
-            now={now}
-            add={(item) =>
-              void run(() =>
-                save({ savedWords: mergeImport(savedWords, [item]).merged }, 'Word saved.'),
-              )
-            }
-          />
+          <>
+            <TodayFocus
+              key={JSON.stringify([
+                target?.word,
+                target?.savedAt,
+                target?.definition,
+                target?.contextSentence,
+                target?.example,
+              ])}
+              word={target}
+              words={words}
+              now={now}
+              busy={busy}
+              activity={activity}
+              progress={progress}
+              onAnswer={answerWord}
+              edit={edit}
+              addSentence={(item, draft) => open({ sentence: [item], draft })}
+              saveStarter={() =>
+                void run(() =>
+                  save({ savedWords: mergeImport(savedWords, [starterCollection()[0]]).merged }),
+                )
+              }
+              onPick={studyWord}
+              startDaily={() => start('daily')}
+            />
+            <Today
+              {...dashboard}
+              target={target}
+              addSentence={() => open({ sentence: words })}
+              review={review}
+              edit={edit}
+              addSamples={addSamples}
+              now={now}
+              add={(item) =>
+                void run(() =>
+                  save({ savedWords: mergeImport(savedWords, [item]).merged }, 'Word saved.'),
+                )
+              }
+            />
+          </>
         ) : page.id === 'progress' ? (
-          <ProgressPage {...dashboard} practiceVault={practiceVault} />
+          <ProgressPage {...dashboard} activity={activity} onPick={studyWord} />
         ) : empty ? (
           <>
             <div className="empty-book panel">
@@ -381,7 +449,15 @@ export default function App() {
             <RecentWords words={words} edit={edit} addSamples={addSamples} busy={busy} now={now} />
           </>
         ) : (
-          <Wordbook words={words} edit={edit} now={now} overview={overview} />
+          <Wordbook
+            words={words}
+            edit={edit}
+            now={now}
+            overview={overview}
+            activity={activity}
+            onPick={studyWord}
+            busy={busy}
+          />
         )}
         <p className="footnote">
           <HardDrive />
@@ -428,10 +504,11 @@ export default function App() {
             </button>
           </form>
         </Modal>
-      ) : panel === 'sentence' ? (
+      ) : panel && typeof panel === 'object' && 'sentence' in panel ? (
         <SentenceSetup
           {...modal}
-          words={words}
+          words={panel.sentence}
+          draft={panel.draft}
           onSave={(item) =>
             void run(async () => {
               const sessions = await decryptPractice(practiceVault);
@@ -487,11 +564,7 @@ export default function App() {
             startError={error}
             onClose={modal.onClose}
             start={start}
-            onUpdate={(next) => {
-              setLibrary(next);
-              setSaved((value) => value + 1);
-              setNow(Date.now());
-            }}
+            onUpdate={updatePractice}
           />
         ) : 'history' in panel ? (
           <PracticeHistory
@@ -554,6 +627,8 @@ export default function App() {
                     )
                   : mergeImport(savedWords, [item]).merged;
                 await save({ savedWords: next }, remove ? 'Word removed.' : 'Word saved.');
+                if (page.id === 'today' && !panel.editor) setSelectedWord(wordKey(item));
+                if (remove && selectedWord === wordKey(item)) setSelectedWord(undefined);
                 open(null);
               })
             }

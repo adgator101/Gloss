@@ -38,7 +38,8 @@ async function popup() {
 
 async function studio() {
   await until('shared-word', () => hasText('crescent'));
-  await click('edit-word', 'button.short-row');
+  await until('highlight', () => find('.word-focus mark')?.textContent === 'crescent');
+  await click('Edit word');
   await until('shared-context', () => find('[name=context]')?.value === 'A crescent moon rose.');
   await click('Save changes');
   await until('saved', () => !find('[name=context]'));

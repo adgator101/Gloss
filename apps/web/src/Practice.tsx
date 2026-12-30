@@ -28,7 +28,7 @@ import {
   type PracticeSession,
   type SavedWord,
 } from '@gloss/core';
-import { recordPractice, type Library } from './library.ts';
+import { goalReviewWords, recordPractice, type Library } from './library.ts';
 import { Modal } from './Dialogs.tsx';
 import { Bolt, CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
 import './practice.css';
@@ -165,10 +165,7 @@ function Summary({
   const recovered = session.attempts.filter((a) => a.correct && a.retry).length;
   const mastered = rows.filter((r) => r.item.srs?.status === 'mastered').length;
   const levelUp = progress.level > initialLevel;
-  const extra =
-    progress.remaining > 0 && progress.remaining <= Math.min(words.length, 5)
-      ? words.slice(0, progress.remaining)
-      : [];
+  const extra = goalReviewWords(words, progress.remaining);
   return (
     <div className="session-summary">
       <div className="finish-mark" aria-hidden="true">
@@ -273,7 +270,7 @@ function Summary({
   );
 }
 
-function Prompt({ drill }: { drill: Drill }) {
+function Prompt({ drill, answered }: { drill: Drill; answered: boolean }) {
   const { label, title, Icon } = titles[drill.kind];
   const wordPrompt = drill.kind === 'meaning' || drill.kind === 'builder';
   const Art =
@@ -291,7 +288,7 @@ function Prompt({ drill }: { drill: Drill }) {
             {label}
             {drill.retry && <span>Retry</span>}
             {drill.source && (
-              <span>{drill.source === 'reading' ? 'From your reading' : 'Example'}</span>
+              <span>{drill.source === 'reading' ? 'Saved sentence' : 'Example'}</span>
             )}
           </div>
           <h2>{title}</h2>
@@ -299,7 +296,7 @@ function Prompt({ drill }: { drill: Drill }) {
         <Art />
       </div>
       <div className={'drill-prompt' + (wordPrompt ? ' word-prompt' : '')}>
-        {drill.kind === 'builder' && <small>Arrange the tiles to use</small>}
+        {drill.kind === 'builder' && !answered && <small>Arrange the tiles to use</small>}
         <p>
           {drill.prompt.split('_____').map((part, i) => (
             <span key={i}>
@@ -321,7 +318,7 @@ function Prompt({ drill }: { drill: Drill }) {
   );
 }
 
-function Builder({
+export function Builder({
   tiles,
   picked,
   setPicked,
@@ -527,7 +524,7 @@ export function Practice({
               tabIndex={-1}
               aria-label={'Exercise ' + (index + 1)}
             >
-              <Prompt drill={drill} />
+              <Prompt drill={drill} answered={answered} />
               {typing ? (
                 <input
                   className="recall-field"
@@ -542,6 +539,10 @@ export function Practice({
                   spellCheck="false"
                   disabled={busy || answered}
                 />
+              ) : builder && answered && !picked.length ? (
+                <p className="builder-definition">
+                  {words.find((word) => word.word === drill.word)?.definition}
+                </p>
               ) : builder ? (
                 <Builder
                   tiles={drill.choices}
@@ -606,6 +607,7 @@ export function Practice({
                           ? drill.prompt.replaceAll('_____', () => drill.answer)
                           : drill.answer}
                       </p>
+                      {drill.tip && <p>{drill.tip}</p>}
                     </div>
                   </div>
                 ) : (

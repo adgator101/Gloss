@@ -8,6 +8,7 @@ import {
   updateStatsAfterReview,
 } from './srsService.ts';
 import { practiceKey, practiceStats, type DrillKind, type PracticeSession } from './practiceLog.ts';
+import type { WordProgress } from './wordProgress.ts';
 import type { LearningStats, SavedWord, SRSRating } from './wordType.ts';
 
 type Random = () => number;
@@ -21,6 +22,7 @@ export interface Drill {
   partOfSpeech?: string;
   retry?: boolean;
   hint?: string;
+  tip?: string;
 }
 
 export interface PracticeRound {
@@ -101,38 +103,196 @@ const families = [
   'write writing writer written',
 ].map((row) => row.split(' '));
 
-const pairs: Record<string, [string, string, string[]]> = {
-  decision: ['We need to _____ a decision today.', 'make', ['do', 'build', 'bring']],
-  attention: ['Please _____ attention to the last line.', 'pay', ['spend', 'give away', 'cost']],
-  progress: ['We can _____ progress with daily practice.', 'make', ['do', 'set', 'give']],
-  evidence: [
-    'The researchers found _____ evidence for the theory.',
-    'strong',
-    ['loud', 'tall', 'wide'],
-  ],
-  responsibility: [
-    'She agreed to _____ responsibility for the project.',
-    'take',
-    ['do', 'make', 'wear'],
-  ],
-  rain: ['The match was cancelled because of _____ rain.', 'heavy', ['strong', 'tall', 'deep']],
-  mistake: ['Anyone can _____ a mistake.', 'make', ['do', 'set', 'hold']],
-  conclusion: ['What conclusion can we _____ from this?', 'draw', ['pull', 'carry', 'collect']],
-  risk: ['Would you _____ the risk?', 'take', ['make', 'do', 'perform']],
-  effort: ['They made a _____ effort to finish on time.', 'real', ['tall', 'wide', 'long']],
-  deadline: ['We worked late to _____ the deadline.', 'meet', ['greet', 'arrive', 'do']],
-  aware: ['She was _____ aware of the danger.', 'fully', ['greatly', 'hard', 'heavily']],
-  advice: ['Could you _____ me some advice?', 'give', ['say', 'tell', 'do']],
-  glean: ['What could you glean _____ the report?', 'from', ['by', 'at', 'toward']],
-  linger: ['The smell of cinnamon can linger _____ the air.', 'in', ['at', 'onto', 'along']],
-};
+const pairs: Record<string, [prompt: string, answer: string, distractors: string[], tip: string]> =
+  {
+    reluctant: [
+      'I was reluctant _____ on more work before the deadline.',
+      'to take',
+      ['taking', 'for taking'],
+      'Use “reluctant to” before a verb when someone hesitates to do something.',
+    ],
+    lucid: [
+      'She gave a lucid _____ of a difficult idea.',
+      'explanation',
+      ['explain', 'explaining'],
+      '“Lucid” describes a noun. A lucid explanation makes a difficult idea clear.',
+    ],
+    nuance: [
+      'The translator caught every nuance _____ the original text.',
+      'of',
+      ['at', 'onto'],
+      'Use “a nuance of” to point out a small detail in someone’s words or tone.',
+    ],
+    deft: [
+      'With a deft _____ of the wrist, she turned the key.',
+      'flick',
+      ['flicks', 'flicked'],
+      'A “deft flick” is a quick, skilful movement. Here “flick” names the movement.',
+    ],
+    vivid: [
+      'I still have a vivid _____ of that day.',
+      'memory',
+      ['remember', 'memorable'],
+      'A “vivid memory” is so clear that you can picture the experience again.',
+    ],
+    subtle: [
+      'There’s a subtle difference _____ the two colours.',
+      'between',
+      ['at', 'on'],
+      'Use “a difference between” when naming the two things you compare.',
+    ],
+    persuade: [
+      'I managed to persuade my friends _____ with me.',
+      'to come',
+      ['coming', 'for coming'],
+      'Put the person after “persuade”, then use “to” and a verb.',
+    ],
+    adapt: [
+      'I had to adapt _____ a new sleep schedule.',
+      'to',
+      ['at', 'of'],
+      'Use “adapt to” before the situation you are getting used to.',
+    ],
+    decision: [
+      'We need to _____ a decision today.',
+      'make',
+      ['do', 'build', 'bring'],
+      'Pair “make” with “a decision” when you choose what to do.',
+    ],
+    attention: [
+      'Please _____ attention to the last line.',
+      'pay',
+      ['spend', 'give away', 'cost'],
+      '“Pay attention to” introduces the thing you should focus on.',
+    ],
+    progress: [
+      'We can _____ progress with daily practice.',
+      'make',
+      ['do', 'set', 'give'],
+      'Use “make progress” to describe improvement. You can make a little progress every day.',
+    ],
+    evidence: [
+      'The researchers found _____ evidence for the theory.',
+      'strong',
+      ['loud', 'tall', 'wide'],
+      '“Strong evidence” gives you good reasons to believe something.',
+    ],
+    responsibility: [
+      'She agreed to _____ responsibility for the project.',
+      'take',
+      ['do', 'make', 'wear'],
+      'Use “take responsibility for” when someone agrees to be in charge of something.',
+    ],
+    rain: [
+      'The match was cancelled because of _____ rain.',
+      'heavy',
+      ['strong', 'tall', 'deep'],
+      '“Heavy rain” means a lot of rain falling in a short time.',
+    ],
+    mistake: [
+      'Anyone can _____ a mistake.',
+      'make',
+      ['do', 'set', 'hold'],
+      'Use “make a mistake” when you do something incorrectly.',
+    ],
+    conclusion: [
+      'What conclusion can we _____ from this?',
+      'draw',
+      ['pull', 'carry', 'collect'],
+      'You “draw a conclusion” when you work out what the evidence means.',
+    ],
+    risk: [
+      'Would you _____ the risk?',
+      'take',
+      ['make', 'do', 'perform'],
+      'To “take a risk” is to act even though something might go wrong.',
+    ],
+    effort: [
+      'They made a _____ effort to finish on time.',
+      'real',
+      ['tall', 'wide', 'long'],
+      'A “real effort” means someone tried hard.',
+    ],
+    deadline: [
+      'We worked late to _____ the deadline.',
+      'meet',
+      ['greet', 'arrive', 'do'],
+      'You “meet a deadline” when you finish by the agreed time.',
+    ],
+    aware: [
+      'She was _____ aware of the danger.',
+      'fully',
+      ['greatly', 'hard', 'heavily'],
+      '“Fully” means completely. Use “aware of” before the thing someone knows about.',
+    ],
+    advice: [
+      'Could you _____ me some advice?',
+      'give',
+      ['say', 'tell', 'do'],
+      'You “give someone advice” when you suggest what they could do.',
+    ],
+    glean: [
+      'What could you glean _____ the report?',
+      'from',
+      ['by', 'at', 'toward'],
+      '“Glean information from” names the source you learned it from.',
+    ],
+    linger: [
+      'The smell of cinnamon can linger _____ the air.',
+      'in',
+      ['at', 'onto', 'along'],
+      'A smell that “lingers in the air” stays there after its source has gone.',
+    ],
+  };
 
-const fillers = [
-  { word: 'lantern', definition: 'A portable lamp with a protective case.' },
-  { word: 'wander', definition: 'To walk with no fixed destination.' },
-  { word: 'brittle', definition: 'Easily broken into pieces.' },
-  { word: 'harbor', definition: 'A sheltered place for ships.' },
-];
+type Option = Pick<SavedWord, 'word' | 'definition' | 'partOfSpeech'>;
+
+const fillers: Option[] = [
+  ['noun', 'lantern', 'A portable lamp with a protective case.'],
+  ['noun', 'harbor', 'A sheltered place for ships.'],
+  ['noun', 'glimpse', 'A brief look at something.'],
+  ['noun', 'burden', 'A heavy load or responsibility.'],
+  ['verb', 'wander', 'To walk with no fixed destination.'],
+  ['verb', 'mend', 'To repair something that is broken.'],
+  ['verb', 'borrow', 'To take something with permission and return it later.'],
+  ['verb', 'scatter', 'To spread things in different directions.'],
+  ['adjective', 'brittle', 'Easily broken into pieces.'],
+  ['adjective', 'eager', 'Keen to do or have something.'],
+  ['adjective', 'generous', 'Willing to give more than expected.'],
+  ['adjective', 'curious', 'Interested in learning more about something.'],
+  ['adverb', 'seldom', 'Only on rare occasions.'],
+  ['adverb', 'politely', 'In a way that shows respect.'],
+  ['adverb', 'gradually', 'By small steps over time.'],
+  ['adverb', 'deliberately', 'With a clear intention.'],
+].map(([partOfSpeech, word, definition]) => ({ partOfSpeech, word, definition }));
+
+// Avoid giving away a meaning by offering only one adjective among nouns
+// and verbs. Prefer familiar vocabulary within the same part of speech.
+function matchingOptions(
+  target: Option,
+  pool: Option[],
+  field: 'word' | 'definition',
+  limit: number,
+  rng: Random,
+) {
+  const part = practiceKey(target.partOfSpeech);
+  const matches = (item: Option) => part && practiceKey(item.partOfSpeech) === part;
+  const choices = [target[field]];
+  const words = new Set([practiceKey(target.word)]);
+  const definitions = new Set([practiceKey(target.definition)]);
+  for (const group of [pool.filter(matches), fillers.filter(matches), pool, fillers]) {
+    for (const candidate of shuffle(group, rng)) {
+      const word = practiceKey(candidate.word);
+      const definition = practiceKey(candidate.definition);
+      if (!word || !definition || words.has(word) || definitions.has(definition)) continue;
+      words.add(word);
+      definitions.add(definition);
+      choices.push(candidate[field]);
+      if (choices.length === limit) return shuffle(choices, rng);
+    }
+  }
+  return shuffle(choices, rng);
+}
 
 function scramble(sentence: string, rng: Random) {
   const tokens = sentence.split(' ');
@@ -189,39 +349,38 @@ function makeDrill(
   target: SavedWord,
   pool: SavedWord[],
   rng: Random,
+  optionCount = 4,
 ): Drill | undefined {
   const { word, definition, partOfSpeech } = target;
   const key = practiceKey(word);
   const base = { kind, word, partOfSpeech, choices: [] as string[] };
-  if (kind === 'typing') return { ...base, prompt: definition, answer: word };
+  // Some saved definitions repeat the answer verbatim. Hide those mentions too.
+  const clue = () => buildContextCloze(word, definition) ?? definition;
+  if (kind === 'typing') return { ...base, prompt: clue(), answer: word };
   if (kind === 'meaning' || kind === 'word') {
     const field = kind === 'meaning' ? 'definition' : 'word';
-    const answer = target[field];
-    const distractors = pool.filter(
-      (w) => practiceKey(w.word) !== key && practiceKey(w.definition) !== practiceKey(definition),
-    );
-    const candidates = (distractors.length ? distractors : fillers).map((item) => item[field]);
     return {
       ...base,
-      prompt: kind === 'meaning' ? word : definition,
-      answer,
-      choices: pickDistinctOptions(answer, candidates, 4, rng),
+      prompt: kind === 'meaning' ? word : clue(),
+      answer: target[field],
+      choices: matchingOptions(target, pool, field, optionCount, rng),
     };
   }
   if (kind === 'phrase' && Object.hasOwn(pairs, key)) {
-    const [prompt, answer, others] = pairs[key];
+    const [prompt, answer, others, tip] = pairs[key];
     return {
       ...base,
       prompt,
       answer,
       source: 'example',
+      tip,
       choices: pickDistinctOptions(answer, others, 4, rng),
     };
   }
   const sentence = sentenceFor(target, kind);
   if (!sentence) return;
   const { source, cloze, text } = sentence;
-  if (kind === 'context') return { ...base, prompt: cloze, answer: word, source, hint: definition };
+  if (kind === 'context') return { ...base, prompt: cloze, answer: word, source, hint: clue() };
   if (kind === 'builder')
     return { ...base, prompt: word, answer: text, source, choices: scramble(text, rng) };
   if (kind === 'form') {
@@ -238,6 +397,45 @@ function makeDrill(
 
 export function canBuildSentence(word: SavedWord) {
   return !word.deletedAt && !!sentenceFor(word, 'builder');
+}
+
+// A short daily round about one word uses the same grading, encrypted log
+// and bounded retries as the mixed session. Never invent a missing sentence.
+export function startWordPractice(
+  target: SavedWord,
+  words: SavedWord[],
+  progress: WordProgress,
+  now = Date.now(),
+  rng: Random = Math.random,
+): PracticeRound {
+  if (target.deletedAt || !target.word.trim() || !target.definition.trim())
+    throw new Error('Save a word with a meaning before starting practice.');
+  const pool = words.filter((w) => !w.deletedAt);
+  const make = (kind: DrillKind) => makeDrill(kind, target, pool, rng, 3);
+  const meaning = make('meaning')!;
+  // Vary a later cue, preferring a second sentence if the learner has one.
+  const alternative =
+    target.example && target.contextSentence && target.example !== target.contextSentence
+      ? makeDrill('context', { ...target, contextSentence: undefined }, pool, rng)
+      : undefined;
+  const recall =
+    (progress.readyForLater && progress.recall === 'first' ? alternative : make('context')) ??
+    make('typing')!;
+  const usage = Object.hasOwn(pairs, practiceKey(target.word))
+    ? make('phrase')
+    : (make('form') ?? make('builder'));
+  const due = target.srs && target.srs.status !== 'new' && target.srs.dueAt <= now;
+  const questions: Drill[] = [];
+  const recallFirst = due || progress.readyForLater;
+  if (recallFirst) questions.push(recall);
+  if (progress.meaning !== 'first') questions.push(meaning);
+  if (!recallFirst && (progress.recall !== 'first' || !usage || progress.usage === 'first'))
+    questions.push(recall);
+  if (usage && progress.usage !== 'first') questions.push(usage);
+  return {
+    session: { id: crypto.randomUUID(), mode: 'daily', startedAt: now, attempts: [] },
+    questions,
+  };
 }
 
 export function startPractice(

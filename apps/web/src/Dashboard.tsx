@@ -1,16 +1,12 @@
-import { useEffect, useState } from 'react';
+import type { useWordProgress } from './useWordProgress.ts';
 import {
   ArrowRight,
   BookMarked,
   ChevronRight,
   CircleCheck,
-  Clock3,
-  Compass,
   History,
-  Layers3,
   LockKeyhole,
   Pencil,
-  Play,
   Plus,
   Sparkles,
   Trophy,
@@ -18,7 +14,6 @@ import {
 import {
   canBuildSentence,
   computeWordStats,
-  decryptPractice,
   getWordSRS,
   learningProgress,
   practiceKey,
@@ -30,7 +25,7 @@ import {
   type PracticeSession,
   type SavedWord,
 } from '@gloss/core';
-import { samples } from './library.ts';
+import { goalReviewWords, samples } from './library.ts';
 import { Bolt, CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
 
 type Start = (mode: PracticeSession['mode'], pool?: SavedWord[]) => void;
@@ -52,11 +47,16 @@ function GoalAndStreak({
   stats,
   progress,
   editGoal,
-}: Pick<DashboardProps, 'stats' | 'progress' | 'editGoal'>) {
+  words,
+  busy,
+  start,
+}: Pick<DashboardProps, 'stats' | 'progress' | 'editGoal' | 'words' | 'busy' | 'start'>) {
   const { streak, todayReviewed, week, remaining } = progress;
   const done = remaining === 0;
   const percent = Math.min(100, (todayReviewed / stats.dailyGoal) * 100);
   const active = week.some((day) => day.today && day.active);
+  const extra = active ? goalReviewWords(words, remaining) : [];
+  const reviewsLeft = `${remaining} more ${remaining === 1 ? 'review' : 'reviews'}`;
   return (
     <section className="panel daily-stats" aria-label="Daily progress">
       <div className="section-heading">
@@ -129,11 +129,21 @@ function GoalAndStreak({
         })}
       </div>
       <p className="streak-hint">
-        {active
-          ? 'Come back tomorrow to keep it going.'
-          : streak
-            ? 'Review or look up a word to keep it going.'
-            : 'Review or look up a word to start a streak.'}
+        {extra.length ? (
+          <button className="link-btn" disabled={busy} onClick={() => start('typing', extra)}>
+            Finish your goal · {remaining} {remaining === 1 ? 'review' : 'reviews'} <ArrowRight />
+          </button>
+        ) : active ? (
+          done ? (
+            'Come back tomorrow to keep it going.'
+          ) : (
+            `${reviewsLeft} to reach your goal.`
+          )
+        ) : streak ? (
+          'Review or look up a word to keep it going.'
+        ) : (
+          'Review or look up a word to start a streak.'
+        )}
       </p>
     </section>
   );
@@ -167,62 +177,6 @@ function Level({ progress, detail = false }: { progress: Progress; detail?: bool
           flashcard earns XP when you rate it Hard, Good or Easy.
         </p>
       )}
-    </section>
-  );
-}
-
-function Quest({
-  words,
-  progress,
-  overview,
-  busy,
-  start,
-}: Pick<DashboardProps, 'words' | 'progress' | 'overview' | 'busy' | 'start'>) {
-  const empty = !words.length;
-  const reached = !progress.remaining;
-  const title = reached
-    ? 'Daily goal reached!'
-    : !progress.streak
-      ? 'Start your streak'
-      : progress.todayReviewed
-        ? 'Keep it going'
-        : 'Keep your streak';
-  return (
-    <section className="quest" aria-label="Daily session">
-      <img className="quest-landscape" src="./quest.svg" alt="" fetchPriority="high" />
-      <i className="glint" />
-      <i className="glint" />
-      <i className="glint" />
-      <div className="quest-copy">
-        <div className="eyebrow">
-          <Compass size={18} /> Daily session
-        </div>
-        <h2>{title}</h2>
-        <p>
-          {empty
-            ? 'Add 5 starter words and practice them.'
-            : reached
-              ? 'Try another round for extra XP.'
-              : overview.due
-                ? `${overview.due} ${overview.due === 1 ? 'word is' : 'words are'} ready for review.`
-                : 'Practice a mix of your saved words.'}
-        </p>
-        <div className="quest-meta">
-          <span>
-            <Layers3 /> 8 exercises
-          </span>
-          <span>
-            <Clock3 /> 5–10 min
-          </span>
-          <span>
-            <Bolt /> Up to {8 * XP_PER_CORRECT} XP
-          </span>
-        </div>
-        <button className="quest-start" disabled={busy} onClick={() => start('daily')}>
-          <Play size={17} fill="currentColor" />{' '}
-          {reached ? 'Practice again' : 'Start daily session'}
-        </button>
-      </div>
     </section>
   );
 }
@@ -295,19 +249,26 @@ function ModeCards({
 
 export function RecentWords({
   words,
+  target,
   edit,
   addSamples,
   busy,
   now,
 }: {
   words: SavedWord[];
+  target?: SavedWord;
   edit: (word: SavedWord) => void;
   addSamples: () => void;
   busy: boolean;
   now: number;
 }) {
   const empty = !words.length;
-  const recent = empty ? samples : [...words].sort((a, b) => b.savedAt - a.savedAt).slice(0, 5);
+  const recent = empty
+    ? samples
+    : words
+        .filter((item) => item !== target)
+        .sort((a, b) => b.savedAt - a.savedAt)
+        .slice(0, 5);
   return (
     <section className="recents">
       <div className="section-heading">
@@ -323,6 +284,11 @@ export function RecentWords({
         )}
       </div>
       <div className="panel short-list">
+        {target && !recent.length && (
+          <button className="link-btn edit-focused" disabled={busy} onClick={() => edit(target)}>
+            Edit the current word <Pencil />
+          </button>
+        )}
         {recent.map((word) => {
           const status = getWordSRS(word, now).status;
           const contents = (
@@ -417,15 +383,18 @@ function DailyWord({
   add,
   edit,
   busy,
+  target,
 }: {
   words: SavedWord[];
   now: number;
   add: (word: SavedWord) => void;
   edit: (word: SavedWord) => void;
   busy: boolean;
+  target?: SavedWord;
 }) {
   const index = Math.floor(Date.parse(studyDay(now)) / 86_400_000) % dailyWords.length;
   const [word, partOfSpeech, definition, example] = dailyWords[index];
+  if (target && practiceKey(target.word) === word) return null;
   const existing = words.find((w) => practiceKey(w.word) === word);
   return (
     <section className="panel daily-word">
@@ -461,6 +430,7 @@ function DailyWord({
 
 export function Today(
   props: DashboardProps & {
+    target?: SavedWord;
     review: () => void;
     addSentence: () => void;
     edit: (item: SavedWord) => void;
@@ -471,7 +441,6 @@ export function Today(
 ) {
   return (
     <div className="today-layout">
-      <Quest {...props} />
       <ModeCards {...props} />
       <RecentWords {...props} />
       <aside>
@@ -571,30 +540,19 @@ function WordMix({ overview }: { overview: Overview }) {
   );
 }
 
-export function ProgressPage(props: DashboardProps & { practiceVault?: string }) {
-  const { stats, progress, overview, words, showHistory, start, busy, practiceVault } = props;
-  const [log, setLog] = useState<PracticeSession[]>();
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let active = true;
-    void decryptPractice(practiceVault)
-      .then((result) => {
-        if (active) {
-          setLog(result);
-          setError('');
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setLog(undefined);
-          setError('Could not unlock this device’s practice history.');
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [practiceVault]);
-
+export function ProgressPage(
+  props: DashboardProps & {
+    activity: ReturnType<typeof useWordProgress>;
+    onPick: (word: SavedWord) => void;
+  },
+) {
+  const { stats, progress, overview, words, showHistory, start, busy, activity, onPick } = props;
+  const { sessions: log, error, skills } = activity;
+  const groups = [
+    ['recall', 'Recalled on the first try'],
+    ['usage', 'Used in context'],
+    ['later', 'Remembered on another day'],
+  ] as const;
   const saved = new Map(words.map((word) => [practiceKey(word.word), word]));
   const weak = practiceStats(log?.slice(0, 10) ?? []).flatMap((row) => {
     const item = saved.get(practiceKey(row.word));
@@ -639,6 +597,62 @@ export function ProgressPage(props: DashboardProps & { practiceVault?: string })
   return (
     <div className="progress-layout">
       <div className="progress-main">
+        <section className="skill-summary">
+          <h2>Your words in practice</h2>
+          {log &&
+            (!words.length || !skills.size ? (
+              <p>
+                See which words you can recall and use in a sentence.{' '}
+                <a href="#today" className="link-btn">
+                  Practice a word <ArrowRight />
+                </a>
+              </p>
+            ) : (
+              <p>
+                {log.length === 1
+                  ? 'From your first session.'
+                  : 'From your last ' + log.length + ' sessions.'}{' '}
+                Choose a word to practice it.
+              </p>
+            ))}
+          {log &&
+            skills.size > 0 &&
+            groups.map(([key, label]) => {
+              const group = words.filter((w) => skills.get(practiceKey(w.word))?.[key] === 'first');
+              return (
+                <div key={key} className="progress-group">
+                  <h3>
+                    {label}
+                    <span>
+                      {group.length} of {words.length}
+                    </span>
+                  </h3>
+                  {group.length ? (
+                    <div className="progress-words">
+                      {group.slice(0, 8).map((w) => (
+                        <button disabled={busy} key={w.word} onClick={() => onPick(w)}>
+                          {w.word}
+                        </button>
+                      ))}
+                      {group.length > 8 && (
+                        <a className="link-btn" href="#wordbook">
+                          All words <ArrowRight />
+                        </a>
+                      )}
+                    </div>
+                  ) : (
+                    <p>
+                      {key === 'recall'
+                        ? 'Type a word from its meaning or a missing word in a sentence.'
+                        : key === 'usage'
+                          ? 'Build a sentence or choose a phrase or word form.'
+                          : 'Try a word on a later day before seeing it in another exercise.'}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+        </section>
         <Level progress={progress} detail />
         <dl className="panel totals">
           {totals.map(([label, amount]) => (
