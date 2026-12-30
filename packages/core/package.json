@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./wordType": "./src/wordType.ts",
+    "./libraryRecords": "./src/libraryRecords.ts",
     "./srsService": "./src/srsService.ts",
     "./exportService": "./src/exportService.ts",
     "./dictionary": "./src/dictionary.ts",

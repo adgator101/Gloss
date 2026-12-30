@@ -3,7 +3,10 @@ import {
   SYNC_SCHEMA_VERSION,
   createSyncKey,
   openSyncPayload,
-  sealSyncPayload,
+  openLibrary,
+  prepareLibraryWrite,
+  type LibraryBaseline,
+  type LibraryRecord,
   type SyncKey,
   type SyncPayload,
   type VaultCredential,
@@ -21,15 +24,30 @@ export const extensionPage = ['chrome-extension:', 'moz-extension:'].includes(
 export type Profile = { id: string; email: string };
 type Grant = { token: string; id: string };
 type Binding = { id: string; key: SyncKey };
-export type Snapshot = { ownerId: string; version: number; data: SyncPayload };
-type State = { ownerId: string; library: null | { version: number; envelope: string } };
-type Access = { key: SyncKey; grant?: Grant };
+export type Snapshot = {
+  ownerId: string;
+  version: number;
+  data: SyncPayload;
+  baseline?: LibraryBaseline;
+  linkId?: string;
+};
+type StoredLibrary = { version: number; envelope: string; records?: LibraryRecord[] };
+type State<T = StoredLibrary> = { ownerId: string; library: T | null };
+type Access = { key: SyncKey; grant?: Grant; snapshot?: Snapshot };
 
 let current: Access | undefined;
+let webLocked = false;
+
+export function lockWebSession() {
+  if (!extensionPage) {
+    webLocked = true;
+    current = undefined;
+  }
+}
 const SESSION = 'glossAccount';
 export const ACCOUNT_CHANGE = 'gloss-account-change';
 
-function expire() {
+export function expire() {
   current = undefined;
   globalThis.dispatchEvent?.(new Event(ACCOUNT_CHANGE));
 }
@@ -42,6 +60,17 @@ async function getGrant(): Promise<Grant | undefined> {
     throw new Error('The linked account changed. Reopen Gloss.');
   }
   return grant;
+}
+
+// A random, non-authorizing link ID scopes page actions without sharing
+// the bearer, account ID or unlock key with content scripts.
+export async function extensionLinkId() {
+  return (await getGrant())?.id;
+}
+
+async function verifyLink(linkId?: string) {
+  if (extensionPage && (!linkId || linkId !== (await extensionLinkId())))
+    throw new Error('The linked account changed. Look up the word again.');
 }
 
 // A worker may sleep between two captures. Store only a non-extractable device
@@ -77,10 +106,12 @@ export async function api<T>(
   grant?: Grant,
   method = body === undefined ? 'GET' : 'POST',
 ): Promise<T> {
+  if (webLocked && path !== 'auth/logout') throw new SignedOut();
   if (extensionPage && !studioOrigin)
     throw new Error('Set GLOSS_STUDIO_ORIGIN when building this extension.');
   const response = await fetch((extensionPage ? studioOrigin : '') + '/v1/' + path, {
     method,
+    keepalive: path === 'auth/logout',
     credentials: extensionPage ? 'omit' : 'same-origin',
     cache: 'no-store',
     redirect: 'error',
@@ -91,8 +122,20 @@ export async function api<T>(
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).catch(() => {
-    throw new Error('Cannot reach Gloss. Reconnect and reload before saving.');
+    throw new Error(
+      localBuild
+        ? 'Cannot reach local Gloss. Start npm run dev in the project folder and try again.'
+        : 'Cannot reach Gloss. Reconnect and try again.',
+    );
   });
+  if (webLocked && path !== 'auth/logout') throw new SignedOut();
+  if (path === 'local/link' && response.status === 403)
+    throw new Error(
+      'This local extension is not recognized. Load apps/extension/dist from the project running Gloss.',
+    );
+  if (path === 'auth/redeem' && [400, 401].includes(response.status))
+    throw new Error('This code is invalid, expired or already used. Get a new code in Account.');
+  if (response.status === 429) throw new Error('Too many requests. Wait a minute and try again.');
   if (response.status === 401) {
     if (current) expire();
     const error = new SignedOut('Sign in again to continue.');
@@ -119,17 +162,22 @@ export async function api<T>(
 }
 export class SignedOut extends Error {
   development = false;
+  needsLink = true;
 }
 
-async function status(grant?: Grant) {
-  return api<State>('library', undefined, grant);
+async function libraryVersion(grant?: Grant) {
+  return api<State<{ version: number }>>('library?view=version', undefined, grant);
 }
 async function authorize(grant?: Grant): Promise<Access> {
   if (extensionPage) {
     if (!grant) throw new SignedOut('Link Gloss to save words.');
     const binding = await deviceKey();
-    if (!binding || binding.id !== grant.id) throw new SignedOut('Unlock Gloss to save words.');
-    return { grant, key: binding.key };
+    if (!binding || binding.id !== grant.id) {
+      const error = new SignedOut('Unlock Gloss to save words.');
+      error.needsLink = false;
+      throw error;
+    }
+    return (current ??= { grant, key: binding.key });
   }
   if (!current) throw new SignedOut();
   return current;
@@ -148,7 +196,7 @@ export async function identity() {
 export async function inspectAccount() {
   const profile = await identity();
   const grant = await getGrant();
-  const state = await status(grant);
+  const state = await libraryVersion(grant);
   if (profile.id !== state.ownerId) throw new Error('Account changed. Reload.');
   if (grant && state.library) {
     const binding = await deviceKey();
@@ -168,37 +216,85 @@ export async function linkExtension(code = '') {
       ? await api<{ token: string }>('local/link', {})
       : await api<{ token: string }>('auth/redeem', { code: code.trim() });
   await deviceKey(null);
-  await chrome.storage.session.remove(['glossDisplay', 'glossAccountRevision']);
+  await chrome.storage.session.remove([
+    'glossDisplay',
+    'glossAccountRevision',
+    'glossSignOutWarning',
+  ]);
   await chrome.storage.session.set({ [SESSION]: { token, id: crypto.randomUUID() } });
 }
+const signOutWarning =
+  'This extension is disconnected. Gloss could not confirm that the server session ended.';
+
+export async function extensionSignOutWarning() {
+  if (!extensionPage) return '';
+  const { glossSignOutWarning } = await chrome.storage.session.get('glossSignOutWarning');
+  return glossSignOutWarning ? signOutWarning : '';
+}
+
 export async function logoutAccount() {
+  if (!extensionPage) {
+    lockWebSession();
+    await api('auth/logout', {});
+    return;
+  }
   const grant = await getGrant();
   try {
     await api('auth/logout', {}, grant);
+  } catch {
+    await chrome.storage.session.set({ glossSignOutWarning: true });
   } finally {
     current = undefined;
-    if (extensionPage) {
-      await chrome.storage.session.remove([SESSION, 'glossDisplay', 'glossAccountRevision']);
-      await deviceKey(null);
+    if ((await getGrant())?.id === grant?.id) {
+      await Promise.all([
+        chrome.storage.session.remove([SESSION, 'glossDisplay', 'glossAccountRevision']),
+        deviceKey(null),
+      ]);
     }
     expire();
   }
 }
-async function activate(key: SyncKey, grant?: Grant) {
-  if (grant) await deviceKey({ id: grant.id, key });
-  current = { key, grant };
+async function activate(key: SyncKey, snapshot: Snapshot, grant?: Grant) {
+  if (webLocked) throw new SignedOut();
+  if (grant) {
+    await verifyLink(grant.id);
+    await deviceKey({ id: grant.id, key });
+  }
+  current = { key, grant, snapshot: { ...snapshot, linkId: grant?.id } };
 }
+
+async function decodeLibrary(
+  library: StoredLibrary,
+  ownerId: string,
+  access: VaultCredential | SyncKey,
+  previous?: LibraryBaseline,
+) {
+  const { version, envelope, records } = library;
+  if (records) {
+    const { key, data, baseline } = await openLibrary(
+      envelope,
+      records,
+      version,
+      ownerId,
+      access,
+      previous,
+    );
+    return { key, snapshot: { ownerId, version, data, baseline } };
+  }
+  // Keep existing accounts readable. Conversion happens only on a confirmed write.
+  const { key, data } = await openSyncPayload(envelope, ownerId, access);
+  return { key, snapshot: { ownerId, version, data } };
+}
+
 export async function unlockAccount(ownerId: string, credentials: VaultCredential) {
   const grant = await getGrant();
-  const state = await status(grant);
+  const state = await api<State>('library', undefined, grant);
   if (state.ownerId !== ownerId || !state.library) throw new Error('Account changed. Reload.');
-  const { key, data } = await openSyncPayload(state.library.envelope, ownerId, credentials).catch(
-    () => {
-      throw new Error('Could not unlock your wordbook. Check the passphrase or recovery key.');
-    },
-  );
-  await activate(key, grant);
-  if (grant) await displayPreferences(data);
+  const { key, snapshot } = await decodeLibrary(state.library, ownerId, credentials).catch(() => {
+    throw new Error('Could not unlock your wordbook. Check the passphrase or recovery key.');
+  });
+  await activate(key, snapshot, grant);
+  if (grant) await displayPreferences(snapshot.data);
 }
 async function displayPreferences(data: SyncPayload) {
   const s = data.settings;
@@ -224,39 +320,73 @@ export async function prepareAccount(ownerId: string, passphrase: string) {
           lastModifiedAt: Date.now(),
         },
       };
-      await commit({ ownerId, version: 0, data: payload }, { key, grant });
-      await activate(key, grant);
+      const snapshot = await commit({ ownerId, version: 0, data: payload }, { key, grant });
+      await activate(key, snapshot, grant);
     },
   };
 }
 async function commit(snapshot: Snapshot, access: Access) {
   const { key, grant } = access;
   if (snapshot.ownerId !== key.header.ownerId) throw new Error('Account changed. Reload.');
-  const envelope = await sealSyncPayload(snapshot.data, key);
+  const { envelope, patch, baseline } = await prepareLibraryWrite(
+    snapshot.data,
+    key,
+    snapshot.version + 1,
+    snapshot.baseline,
+  );
+  await verifyLink(grant?.id);
   const { version } = await api<{ version: number }>(
     'library',
-    { expectedVersion: snapshot.version, envelope: JSON.parse(envelope) },
+    { expectedVersion: snapshot.version, envelope, patch },
     grant,
     'PUT',
   );
   if (version !== snapshot.version + 1)
     throw new Error('Could not confirm the save. Reload your wordbook.');
-  return { ...snapshot, version };
+  return { ...snapshot, version, baseline };
 }
 
-export async function readAccount(): Promise<Snapshot> {
-  const access = await authorize(await getGrant());
-  const { ownerId, library } = await status(access.grant);
-  if (access.key.header.ownerId !== ownerId || !library) {
+function requireLibrary<T>(access: Access, state: State<T>) {
+  if (access.key.header.ownerId !== state.ownerId || !state.library) {
     expire();
     throw new Error('Account changed. Reload.');
   }
-  const { data } = await openSyncPayload(library.envelope, ownerId, access.key);
-  return { ownerId, version: library.version, data };
+  return state.library;
+}
+
+// Reuse only the unlocked view in this account session, after the server
+// confirms both identity and revision. Workers without a session view read fresh.
+export async function readAccount(expectedLink?: string): Promise<Snapshot> {
+  const access = await authorize(await getGrant());
+  const linkId = access.grant?.id;
+  if (expectedLink !== undefined && expectedLink !== linkId)
+    throw new Error('The linked account changed. Look up the word again.');
+  const cached = access.snapshot;
+  if (cached) {
+    const state = await libraryVersion(access.grant);
+    const { version } = requireLibrary(access, state);
+    if (version === cached.version) {
+      await verifyLink(linkId);
+      return cached;
+    }
+    if (version < cached.version) throw new Error('Account changed. Reload.');
+  }
+  const path = cached?.baseline ? 'library?since=' + cached.version : 'library';
+  const state = await api<State>(path, undefined, access.grant);
+  const library = requireLibrary(access, state);
+  const { snapshot } = await decodeLibrary(library, state.ownerId, access.key, cached?.baseline);
+  await verifyLink(linkId);
+  if (!access.snapshot || access.snapshot.version < snapshot.version)
+    access.snapshot = { ...snapshot, linkId };
+  return access.snapshot;
 }
 
 export async function saveAccount(snapshot: Snapshot) {
-  const saved = await commit(snapshot, await authorize(await getGrant()));
+  const access = await authorize(await getGrant());
+  await verifyLink(snapshot.linkId);
+  const saved = await commit(snapshot, access);
+  await verifyLink(snapshot.linkId);
+  access.snapshot = saved;
   if (extensionPage) {
     await displayPreferences(saved.data);
     await chrome.storage.session.set({ glossAccountRevision: saved.version }).catch(() => {});

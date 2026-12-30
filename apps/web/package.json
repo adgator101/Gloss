@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Gloss Studio — personal Words Arsenal, sentence formulation, spaced repetition, and articulation practice web app.",
+  "description": "The Gloss app: a personal wordbook with spaced repetition, games and sentence practice.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

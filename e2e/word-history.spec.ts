@@ -52,7 +52,7 @@ test('a retry becomes first-try recall on a later day and opening the history ne
   await expect(dialog).toContainText('2 of 3 correct');
   await expect(dialog).toContainText('After a retry');
   await expect(dialog).not.toContainText('harbur');
-  await expect(page).toHaveURL(/\/#wordbook$/);
+  await expect(page).toHaveURL(/\/wordbook$/);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: /^harbour/ })).toBeFocused();
   await expect(page.getByRole('searchbox')).toHaveValue('harb');
@@ -63,7 +63,7 @@ test('a retry becomes first-try recall on a later day and opening the history ne
   await click(page, 'Close');
 
   await page.clock.setFixedTime(day(8));
-  await page.goto('/#today');
+  await page.goto('/');
   await page.reload();
   await click(page, 'Start practice');
   await expect(focus).not.toContainText(/harbour/i);

@@ -1,15 +1,21 @@
-import { accounts, SignedOut } from '../../../../packages/account/src/account.ts';
+import { ShortcutClaims } from './shortcut.ts';
+import { registerPageActions } from './pageActions.ts';
+import {
+  accounts,
+  expire,
+  extensionLinkId,
+  SignedOut,
+} from '../../../../packages/account/src/account.ts';
 import {
   clearDictionaryCache,
   fetchWordDetailed,
   getCacheStats,
   getLearningStats,
-  incrementLookupStat,
   isSafeHttpUrl,
   sanitizeWord,
   wordService,
 } from './wordService.ts';
-import { withVaultLock } from '@gloss/core';
+import { DEFAULT_SETTINGS, type ExtensionSettings, withVaultLock } from '@gloss/core';
 import {
   AUTH_STATE_STORAGE_KEY,
   AUTH_TOKEN_STORAGE_KEY,
@@ -31,18 +37,10 @@ import type {
 
 const CONTEXT_MENU_EXPLAIN_ID = 'gloss-explain-selection';
 const CONTEXT_MENU_SAVE_ID = 'gloss-save-selection';
-const CLAIM_TRIGGER_TIMEOUT_MS = 300;
 const AUTO_SYNC_DEBOUNCE_MS = 5_000;
 
 let creatingOffscreenPromise: Promise<void> | null = null;
-let triggerCounter = 0;
-
-interface PendingTrigger {
-  tabId: number;
-  timer: ReturnType<typeof setTimeout>;
-}
-
-const pendingTriggers = new Map<number, PendingTrigger>();
+const shortcuts = new ShortcutClaims();
 const latestFetchRequestByOrigin = new Map<string, symbol>();
 let autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -101,15 +99,6 @@ const safeSendToTab = (tabId: number, message: ExtensionMessage, frameId?: numbe
   });
 };
 
-function clearPendingTriggersForTab(tabId: number): void {
-  for (const [id, entry] of pendingTriggers.entries()) {
-    if (entry.tabId === tabId) {
-      clearTimeout(entry.timer);
-      pendingTriggers.delete(id);
-    }
-  }
-}
-
 function scheduleAutoSync(): void {
   if (accounts) return;
   if (autoSyncTimer) {
@@ -129,8 +118,21 @@ function scheduleAutoSync(): void {
   }, AUTO_SYNC_DEBOUNCE_MS);
 }
 
-// All capture surfaces (including subtitles and the app) write to the same storage.
+async function notifyReaders(message: ExtensionMessage) {
+  for (const tab of await chrome.tabs.query({}))
+    if (tab.id !== undefined) safeSendToTab(tab.id, message);
+}
 chrome.storage.onChanged?.addListener((changes, area) => {
+  if (accounts && area === 'session' && changes.glossAccount?.oldValue) {
+    expire();
+    latestFetchRequestByOrigin.clear();
+    void notifyReaders({ action: 'account_changed' });
+  }
+  if (accounts && area === 'session' && changes.glossDisplay) {
+    const settings =
+      (changes.glossDisplay.newValue as ExtensionSettings | undefined) ?? DEFAULT_SETTINGS;
+    void notifyReaders({ action: 'settings_updated', settings });
+  }
   if (area !== 'local') return;
   for (const key of ['savedWords', 'glossLearningStats', 'glossHistoryClearedAt']) {
     const change = changes[key];
@@ -162,8 +164,8 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === CONTEXT_MENU_EXPLAIN_ID) {
     safeSendToTab(
       tab.id,
-      { action: 'trigger_explanation', text: info.selectionText },
-      info.frameId,
+      { action: 'explain_selection', text: info.selectionText },
+      info.frameId ?? 0,
     );
     return;
   }
@@ -180,6 +182,8 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
         .catch(() => {});
     void (async () => {
       try {
+        const linkId = accounts ? await extensionLinkId() : undefined;
+        if (accounts && !linkId) throw new SignedOut();
         const context: { contextSentence?: string; mediaTime?: number } | undefined =
           await chrome.tabs
             .sendMessage(tabId, { action: 'capture_context', text: raw }, options)
@@ -191,27 +195,20 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
           return;
         }
         const entry = result.data[0];
-        const saved = await wordService.getSavedWords();
-        const key = entry.word.trim().toLowerCase();
-        const alreadySaved = saved.some((w) => w.word.trim().toLowerCase() === key);
-        if (!alreadySaved) {
-          await wordService.toggleSavedWord(entry, {
+        await wordService.recordLookup(
+          entry.word || raw,
+          {
             sourceUrl: info.pageUrl || tab.url,
             sourceTitle: tab.title,
             contextSentence: context?.contextSentence,
             mediaTime: context?.mediaTime,
-            keep: true,
-          });
-          scheduleAutoSync();
-        }
+            partOfSpeech: entry.meanings?.[0]?.partOfSpeech,
+            phonetic: entry.phonetic ?? entry.phonetics?.find((p) => p.text)?.text ?? null,
+          },
+          { bookmark: entry, linkId },
+        );
+        scheduleAutoSync();
         notify({ word: entry.word, ok: true });
-        await wordService.saveSearchToHistory(entry.word || raw, {
-          sourceUrl: info.pageUrl || tab.url,
-          sourceTitle: tab.title,
-          partOfSpeech: entry.meanings?.[0]?.partOfSpeech,
-          phonetic: entry.phonetic ?? entry.phonetics?.find((p) => p.text)?.text ?? null,
-        });
-        if (!accounts) await incrementLookupStat();
       } catch (err) {
         notify({ word: raw, ok: false, locked: err instanceof SignedOut });
       }
@@ -223,29 +220,11 @@ chrome.commands.onCommand.addListener(async (command) => {
   if (command !== 'trigger_popup') return;
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id) return;
-
-  const tabId = tab.id;
-  clearPendingTriggersForTab(tabId);
-
-  triggerCounter += 1;
-  const triggerId = triggerCounter;
-
-  const timer = setTimeout(() => {
-    const entry = pendingTriggers.get(triggerId);
-    if (!entry || entry.tabId !== tabId) return;
-    pendingTriggers.delete(triggerId);
-    safeSendToTab(tabId, { action: 'show_empty_hint' }, 0);
-  }, CLAIM_TRIGGER_TIMEOUT_MS);
-
-  pendingTriggers.set(triggerId, { tabId, timer });
-
-  safeSendToTab(tabId, { action: 'trigger_explanation', triggerId });
+  if (tab?.id === undefined) return;
+  safeSendToTab(tab.id, { action: 'trigger_explanation', triggerId: shortcuts.begin(tab.id) });
 });
 
-chrome.tabs.onRemoved?.addListener((tabId) => {
-  clearPendingTriggersForTab(tabId);
-});
+chrome.tabs.onRemoved?.addListener((tabId) => shortcuts.close(tabId));
 
 // Remove old persistent credentials on upgrade. Credentials now live only in
 // trusted extension session storage, so a browser restart requires sign-in.
@@ -282,53 +261,7 @@ export function canSend(action: string, sender: chrome.runtime.MessageSender): b
   return url === chrome.runtime.getURL('index.html') && action !== 'sync_inspect';
 }
 
-// Only the packaged content script may ask for a single word's state.
-// Never send a session, key or the rest of the library into the page.
-if (accounts)
-  chrome.runtime.onMessage.addListener((request, sender, respond) => {
-    if (sender.id !== chrome.runtime.id || !sender.tab || !sender.url || !isSafeHttpUrl(sender.url))
-      return false;
-    const sourceUrl = sender.url;
-    if (
-      !['account_toggle', 'account_status', 'account_display', 'account_open'].includes(
-        request?.action,
-      )
-    )
-      return false;
-    void (async () => {
-      if (request.action === 'account_display') {
-        const { glossDisplay } = await chrome.storage.session.get('glossDisplay');
-        return { settings: glossDisplay };
-      }
-      if (request.action === 'account_open') {
-        await chrome.tabs.create({ url: chrome.runtime.getURL('studio/index.html') });
-        return {};
-      }
-      const word = request.entry?.word;
-      if (typeof word !== 'string' || !word.trim() || word.length > 200)
-        throw new Error('Invalid word.');
-      if (request.action === 'account_status')
-        return {
-          saved: (await wordService.getSavedWords()).some(
-            (item) => item.word.toLowerCase() === word.toLowerCase(),
-          ),
-        };
-      const { saved } = await wordService.toggleSavedWord(request.entry, {
-        sourceUrl,
-        sourceTitle: sender.tab?.title,
-        contextSentence: request.contextSentence,
-        mediaTime: typeof request.mediaTime === 'number' ? request.mediaTime : undefined,
-        keep: request.keep === true,
-      });
-      return { saved };
-    })().then(respond, (err) =>
-      respond({
-        locked: err instanceof SignedOut,
-        error: err instanceof Error && err.message ? err.message : 'Could not save this word.',
-      }),
-    );
-    return true;
-  });
+registerPageActions();
 
 chrome.runtime.onMessage.addListener(
   (request: ExtensionMessage, sender, sendResponse: (response: BackgroundResponse) => void) => {
@@ -336,11 +269,7 @@ chrome.runtime.onMessage.addListener(
       return false;
 
     if (request.action === 'claim_trigger') {
-      const entry = pendingTriggers.get(request.triggerId);
-      if (entry) {
-        clearTimeout(entry.timer);
-        pendingTriggers.delete(request.triggerId);
-      }
+      sendResponse({ ok: shortcuts.claim(sender.tab?.id, request.triggerId) });
       return false;
     }
 
@@ -380,24 +309,21 @@ chrome.runtime.onMessage.addListener(
     }
 
     if (request.action === 'fetch_word') {
-      const {
-        text,
-        contextSentence,
-        sourceUrl,
-        sourceTitle,
-        requestId,
-        bypassCache,
-        preferredAccent,
-      } = request;
+      const { text, sourceUrl, sourceTitle, requestId, bypassCache, preferredAccent } = request;
       const originKey = `${sender.tab?.id ?? 'popup'}:${sender.frameId ?? 0}`;
       // Popup and frame request counters restart when a document is reopened.
       const token = Symbol();
       latestFetchRequestByOrigin.set(originKey, token);
       const isLatestRequest = () => latestFetchRequestByOrigin.get(originKey) === token;
 
+      const originalLink = accounts ? extensionLinkId().catch(() => undefined) : undefined;
       fetchWordDetailed(text, undefined, { bypassCache, preferredAccent })
         .then(async (result) => {
           const explanation = result.data;
+          let recorded: Pick<
+            FetchWordResponse,
+            'review' | 'saved' | 'lookupUnconfirmed' | 'linkId' | 'savedAt'
+          > = {};
           if (isLatestRequest()) {
             if (!accounts)
               await chrome.storage.local.set({ currentSelectionExplanation: explanation });
@@ -406,27 +332,33 @@ chrome.runtime.onMessage.addListener(
                 const primary = explanation[0];
                 const displayWord =
                   sanitizeWord(primary.word || text) || sanitizeWord(text) || text;
-                await wordService.saveSearchToHistory(displayWord, {
-                  sourceUrl,
-                  sourceTitle,
-                  partOfSpeech: primary.meanings?.[0]?.partOfSpeech,
-                  phonetic:
-                    primary.phonetic ??
-                    primary.phonetics?.find((p) => p.text?.trim())?.text?.trim() ??
-                    null,
-                });
-                if (!accounts) await incrementLookupStat();
-              } else if (contextSentence) {
-                await incrementLookupStat();
+                const linkId = await originalLink;
+                if (accounts && !linkId) throw new SignedOut();
+                const status = await wordService.recordLookup(
+                  displayWord,
+                  {
+                    sourceUrl,
+                    sourceTitle,
+                    partOfSpeech: primary.meanings?.[0]?.partOfSpeech,
+                    phonetic:
+                      primary.phonetic ??
+                      primary.phonetics?.find((p) => p.text?.trim())?.text?.trim() ??
+                      null,
+                  },
+                  { linkId },
+                );
+                if (sender.tab && isLatestRequest()) recorded = status;
               }
             } catch (error) {
-              // A public lookup still works when signed out. Never store it locally.
               if (!accounts) throw error;
+              // Public definitions remain available when the account is locked.
+              if (!(error instanceof SignedOut)) recorded = { lookupUnconfirmed: true };
             }
           }
           sendResponse({
             ok: true,
             data: explanation,
+            ...recorded,
             requestId,
             source: result.source,
             cached: result.cached,

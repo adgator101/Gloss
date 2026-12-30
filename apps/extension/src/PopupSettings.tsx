@@ -58,6 +58,9 @@ export function PopupSettings({
         {toggle('Save the sentence with the word', settings.saveContextSentence !== false, {
           saveContextSentence: settings.saveContextSentence === false,
         })}
+        {toggle('Let me recall words that are due', settings.reviewOnLookup !== false, {
+          reviewOnLookup: settings.reviewOnLookup === false,
+        })}
         <Choice
           label="Look up on double-click"
           value={settings.doubleClickMode}
@@ -67,9 +70,15 @@ export function PopupSettings({
       </section>
       <section>
         <h2>While you watch</h2>
-        {toggle('Click words in subtitles', settings.subtitleModeEnabled, {
+        {toggle('Alt + click a subtitle word', settings.subtitleModeEnabled, {
           subtitleModeEnabled: !settings.subtitleModeEnabled,
         })}
+        {settings.subtitleModeEnabled && (
+          <p>
+            Hold Alt (Option on Mac) to select captions. With no text selected, the lookup shortcut
+            opens the current line.
+          </p>
+        )}
         {toggle('Pause while I look something up', settings.autoPauseVideo, {
           autoPauseVideo: !settings.autoPauseVideo,
         })}
@@ -104,7 +113,7 @@ export function PopupSettings({
         </section>
       )}
       <div className="setting-links">
-        <button onClick={() => openGloss()}>
+        <button onClick={() => openGloss(accounts ? 'account' : undefined)}>
           {accounts ? 'Account' : 'Sync'} and backups <ArrowUpRight aria-hidden="true" />
         </button>
         <button onClick={() => void send({ action: 'open_shortcuts' })}>Keyboard shortcuts</button>

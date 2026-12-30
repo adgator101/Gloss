@@ -1,15 +1,20 @@
 .focus-view.studio {
   display: flex;
   flex-direction: column;
+  width: 100%;
   min-height: 100svh;
-  padding: 0 0 32px;
+  padding: 0;
+}
+.focus-view > [role='alert'] {
+  padding: 0 24px 12px;
 }
 .focus-bar {
   display: grid;
   grid-template-columns: 1fr minmax(180px, 28%) 1fr;
   align-items: center;
   gap: 20px;
-  min-height: 84px;
+  min-height: 72px;
+  padding-inline: clamp(16px, 3vw, 40px);
 }
 .focus-bar h1 {
   font: 700 19px/1.2 var(--display);
@@ -37,8 +42,45 @@
 .set-counter i.current {
   background: var(--gold);
 }
+/* The open book covers the whole window. Its text keeps a readable width. */
 .focus-view .word-focus {
-  margin-block: auto;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  width: 100%;
+  margin: 0;
+}
+.focus-view article {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.focus-view article > [role='alert'] {
+  padding: 12px 24px;
+}
+.focus-view .lesson-body {
+  flex: 1;
+  grid-template-columns: 1fr 1fr;
+}
+.focus-view .lesson-prompt,
+.focus-view .focus-question {
+  --gutter: max(46px, (50vw - 600px) / 2);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 32px var(--gutter);
+  border-radius: 0;
+}
+.focus-view .focus-question {
+  border-width: 1px 0;
+}
+.focus-view .lesson-prompt :is(blockquote, .focus-prompt) {
+  font-size: clamp(22px, 2.2vw, 32px);
+}
+.focus-view .word-steps {
+  margin: 0;
+  padding: 16px clamp(16px, 3vw, 40px) 20px;
+  background: var(--paper);
 }
 .focus-view .edit-active {
   display: none;
@@ -53,9 +95,6 @@
   margin-inline: auto;
   padding: 36px 0;
   overflow-wrap: anywhere;
-}
-.focus-view .set-recap {
-  width: 100%;
 }
 .set-recap h2 {
   margin: 14px 0;
@@ -111,6 +150,17 @@
   width: 17px;
 }
 @media (max-width: 800px) {
+  .focus-view .lesson-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .focus-view .lesson-prompt {
+    padding: 18px 18px 24px 34px;
+  }
+  .focus-view .focus-question {
+    justify-content: start;
+    padding: 24px 18px;
+  }
   .focus-bar {
     grid-template-columns: 1fr auto;
     min-height: 68px;

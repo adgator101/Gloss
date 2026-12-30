@@ -8,6 +8,8 @@ import type {
 } from './wordType.ts';
 
 export const MAX_WORD_LENGTH = 60;
+// Long enough for “the best of both worlds”.
+export const MAX_PHRASE_WORDS = 6;
 
 export interface SaveWordMeta {
   contextSentence?: string;
@@ -52,7 +54,7 @@ export function isLookupCandidate(raw: string): boolean {
   const cleaned = sanitizeWord(raw);
   if (!cleaned || cleaned.length > MAX_WORD_LENGTH) return false;
   const words = cleaned.split(' ');
-  return words.length <= 4 && /\p{L}/u.test(cleaned);
+  return words.length <= MAX_PHRASE_WORDS && /\p{L}/u.test(cleaned);
 }
 
 export function isSafeHttpUrl(url: string): boolean {
@@ -292,6 +294,21 @@ export function normalizeWiktionaryHtml(html: string): string {
   });
 
   return decoded.replace(/\s+/g, ' ').trim();
+}
+
+// Wiktionary answers “broke the ice” with “simple past of break the ice”. That
+// is a pointer, not a meaning, so return the phrase it points to.
+export function baseForm(entries: DictionaryEntry[]): string | undefined {
+  const texts = entries.flatMap((e) =>
+    e.meanings.flatMap((m) => m.definitions.map((d) => d.definition)),
+  );
+  const found = texts.map(
+    (text) =>
+      /\b(?:past|participle|tense|gerund|indicative|singular|plural|comparative|superlative|(?:alternative|inflected) (?:form|spelling)) of ([\p{L}\p{N}'’ -]+?)[.:;]?$/iu.exec(
+        text,
+      )?.[1],
+  );
+  return found.length && found.every((base) => base === found[0]) ? found[0] : undefined;
 }
 
 // Put the meaning the reader chose first. Every save path uses the first one.

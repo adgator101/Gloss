@@ -1,3 +1,4 @@
+import { pruneTransientRows } from '../src/maintenance.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -7,6 +8,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Pool } from 'pg';
 import { AccountLimitError, PostgresApiStore } from '../src/store.ts';
+import { LibraryConflict } from '../src/libraryStore.ts';
 import { testApi } from '../tests/suite.ts';
 
 // Start a private cluster with no TCP listener. Never read DATABASE_URL or touch
@@ -54,11 +56,10 @@ describe('PostgreSQL security integration', () => {
       const schema = readFileSync(new URL('../sql/001_init.sql', import.meta.url), 'utf8');
       await setup.query(schema);
       await setup.query(schema); // Safe to reapply to a development database.
-      await setup.query(`
-        CREATE ROLE gloss_runtime LOGIN NOSUPERUSER NOINHERIT NOBYPASSRLS;
-        GRANT USAGE ON SCHEMA public TO gloss_runtime;
-        GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO gloss_runtime;
-      `);
+      await setup.query('CREATE ROLE gloss_runtime LOGIN NOSUPERUSER NOINHERIT NOBYPASSRLS');
+      const grants = readFileSync(new URL('../sql/002_runtime.sql', import.meta.url), 'utf8');
+      await setup.query(grants);
+      await setup.query(grants);
       await assert.rejects(new PostgresApiStore(setup).checkRowSecurity(), /row security/);
     } finally {
       await setup.end();
@@ -72,6 +73,37 @@ describe('PostgreSQL security integration', () => {
     rmSync(host, { recursive: true, force: true });
   });
 
+  it('prunes expired and legacy cache rows in limited batches, skipping locked rows', async () => {
+    await pool.query(`
+      INSERT INTO dictionary_cache (word_key, source, entry_json, expires_at, public_entry)
+      VALUES ('legacy', 'not-found', '{}', now()+interval '1 day', FALSE),
+             ('expired', 'wiktionary', '[]', now()-interval '1 day', TRUE),
+             ('locked', 'wiktionary', '[]', now()-interval '1 day', TRUE),
+             ('fresh', 'wiktionary', '[]', now()+interval '1 day', TRUE)`);
+    assert.equal(await store.getDictionaryCache('legacy'), null);
+    for (const bucket of ['a', 'b', 'c']) await store.consumeRateLimit(bucket, 1, 100, 0);
+    await store.consumeRateLimit('live', 1, 60_000);
+    const holding = await pool.connect();
+    try {
+      await holding.query('BEGIN');
+      await holding.query(
+        "SELECT word_key FROM dictionary_cache WHERE word_key='locked' FOR UPDATE",
+      );
+      assert.deepEqual(await pruneTransientRows(pool, 1), { entries: 1, buckets: 1 });
+      assert.deepEqual(await pruneTransientRows(pool), { entries: 1, buckets: 2 });
+    } finally {
+      await holding.query('ROLLBACK');
+      holding.release();
+    }
+    assert.deepEqual(await pruneTransientRows(pool), { entries: 1, buckets: 0 });
+    assert.deepEqual((await pool.query('SELECT word_key FROM dictionary_cache')).rows, [
+      { word_key: 'fresh' },
+    ]);
+    assert.deepEqual((await pool.query('SELECT bucket_key FROM rate_limits')).rows, [
+      { bucket_key: 'live' },
+    ]);
+  });
+
   if (process.env.GLOSS_TEST_DATABASE === '1') {
     it(
       'saves from Chromium and restores practice on a different device through PostgreSQL',
@@ -83,8 +115,54 @@ describe('PostgreSQL security integration', () => {
     );
   }
 
-  // The API suite ends by exhausting the auth rate limit in the future.
   testApi('HTTP with a restricted database role', () => store);
+
+  it('uses opaque rate buckets, with no stored peer address or account identifier', async () => {
+    const { rows } = await pool.query(
+      "SELECT bucket_key FROM rate_limits WHERE bucket_key <> 'live'",
+    );
+    assert.ok(rows.length);
+    for (const row of rows) assert.match(row.bucket_key, /^[0-9a-f]{64}$/);
+  });
+
+  it('rolls back a failed conversion, isolates records and applies only the winning revision', async () => {
+    const a = await store.upsertGoogleUser('large-library', 'large@example.org');
+    const b = await store.upsertGoogleUser('other-library', 'other@example.org');
+    const original = 'a'.repeat(120);
+    const index = 'b'.repeat(128);
+    const words = Array.from({ length: 10_000 }, (_, i) => ({
+      kind: 'word' as const,
+      iv: String(i).padStart(16, '0'),
+      ciphertext: 'c'.repeat(120),
+    }));
+    const first = words[0];
+    const id = { kind: first.kind, iv: first.iv };
+    await store.putLibrary(a.id, 0, original);
+    await assert.rejects(
+      store.putLibrary(a.id, 1, index, { insert: [first, first], remove: [] }),
+      LibraryConflict,
+    );
+    assert.deepEqual(await store.getLibrary(a.id), { version: 1, envelope: original });
+    assert.equal(await store.putLibrary(a.id, 1, index, { insert: words, remove: [] }), 2);
+    assert.equal(await store.putLibrary(a.id, 2, original), null);
+    const extra = { ...first, iv: 'a'.repeat(16) };
+    await assert.rejects(
+      store.putLibrary(a.id, 2, index, { insert: [extra], remove: [] }),
+      AccountLimitError,
+    );
+    assert.equal(await store.getLibraryVersion(a.id), 2);
+    await store.putLibrary(b.id, 0, index, { insert: [first], remove: [] });
+    const replace = () => store.putLibrary(a.id, 2, index, { insert: [extra], remove: [id] });
+    assert.deepEqual((await Promise.all([replace(), replace()])).sort(), [3, null]);
+    assert.deepEqual((await store.getLibrary(a.id, 2))?.records, [extra]);
+    assert.equal((await store.getLibrary(a.id))?.records?.length, 10_000);
+    assert.deepEqual((await store.getLibrary(b.id))?.records, [first]);
+    await assert.rejects(
+      store.putLibrary(a.id, 3, index, { insert: [], remove: [id] }),
+      LibraryConflict,
+    );
+    assert.equal(await store.getLibraryVersion(a.id), 3);
+  });
 
   it('rejects oversized snapshots and serializes competing writes at the record limit', async () => {
     const user = await store.upsertGoogleUser('quota-test', 'quota@example.org');
@@ -189,8 +267,17 @@ describe('PostgreSQL security integration', () => {
         'vault_records',
         'usage_quotas',
         'account_libraries',
+        'library_entries',
       ]) {
         assert.equal((await client.query(`SELECT * FROM ${table}`)).rowCount, 0, table);
+      }
+      for (const table of [
+        'library_words',
+        'library_practice_sessions',
+        'library_activity_days',
+        'library_stats',
+      ]) {
+        await assert.rejects(client.query(`SELECT * FROM ${table}`), { code: '42501' });
       }
       await client.query('BEGIN');
       await client.query("SELECT set_config('app.current_user_id', $1, true)", [a.id]);

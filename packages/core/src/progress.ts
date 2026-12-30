@@ -1,8 +1,9 @@
+import { recordLimits } from './libraryRecords.ts';
 import type { LearningStats } from './wordType.ts';
 import { levelProgress, statsXp } from './xp.ts';
 
 // Keep a little over a year, so the calendar always covers 53 full weeks.
-export const ACTIVITY_WINDOW = 371;
+export const ACTIVITY_WINDOW = recordLimits.day;
 export type ActivityDay = NonNullable<LearningStats['activity']>[number];
 
 // Days are local calendar dates. Do arithmetic on date labels so 23- and
@@ -124,6 +125,18 @@ export function reachesGoal(stats: LearningStats, now: number) {
   return done + 1 >= stats.dailyGoal && !stats.activity?.some((row) => row.day === day && row.goal);
 }
 
+export const streakTargets = [3, 7, 14, 30] as const;
+
+export function changeStreakTarget(
+  stats: LearningStats,
+  days: number,
+  now = Date.now(),
+): LearningStats {
+  const target = streakTargets.find((value) => days === value);
+  if (!target) throw new Error('Choose a streak challenge.');
+  return { ...stats, streakTarget: { days: target, updatedAt: now }, updatedAt: now };
+}
+
 export function learningProgress(stats: LearningStats, now: number = Date.now()) {
   const today = studyDay(now);
   const index = dayIndex(today);
@@ -138,6 +151,11 @@ export function learningProgress(stats: LearningStats, now: number = Date.now())
   return {
     ...levelProgress(statsXp(stats)),
     streak: streakAt(stats, today),
+    streakTarget: stats.streakTarget?.days ?? 3,
+    bestStreak: stats.longestStreakDays,
+    totalReviews: stats.totalReviews,
+    correctReviews: stats.correctReviews,
+    goalBonusEarned: !!activity.find((row) => row.day === today)?.goal,
     todayReviewed,
     remaining: Math.max(0, stats.dailyGoal - todayReviewed),
     week,

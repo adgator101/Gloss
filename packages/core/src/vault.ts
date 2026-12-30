@@ -1,5 +1,6 @@
 import * as z from 'zod/mini';
 import { practiceSchema } from './practiceLog.ts';
+import type { LibraryKind } from './libraryRecords.ts';
 import type { SyncPayload } from './wordType.ts';
 import { parseSyncPayload, savedWordSchema, statsSchema } from './schema.ts';
 
@@ -20,7 +21,7 @@ export type VaultCredential = { passphrase: string } | { recoveryKey: string };
 const iv = z.string().check(z.length(16));
 const wrappedKey = z.strictObject({ iv, ciphertext: z.string().check(z.length(64)) });
 const envelopeSchema = z.strictObject({
-  format: z.enum(['gloss-vault', 'gloss-sync-vault']),
+  format: z.enum(['gloss-vault', 'gloss-sync-vault', 'gloss-library']),
   schemaVersion: z.literal(VERSION),
   ownerId: z.string().check(z.minLength(1), z.maxLength(256)),
   cipher: z.literal('AES-256-GCM'),
@@ -68,7 +69,14 @@ function decode(value: string, expectedLength?: number): Uint8Array<ArrayBuffer>
 
 function params(
   ownerId: string,
-  type: 'passphrase' | 'recovery' | 'wordbook' | 'sync' | 'practice',
+  type:
+    | 'passphrase'
+    | 'recovery'
+    | 'wordbook'
+    | 'sync'
+    | 'practice'
+    | 'library-index'
+    | LibraryKind,
   nonce: string,
   recovery?: Envelope['recoveryWrap'],
 ): AesGcmParams {
@@ -330,6 +338,50 @@ export async function openSyncPayload(
   } catch {
     throw new Error('Could not unlock Drive. Check the passphrase or recovery key and try again.');
   }
+}
+
+// The index and each record kind have distinct authenticated purposes. The
+// index binds the exact ordered set of random IVs to the account revision.
+export async function sealLibraryValue(
+  key: SyncKey,
+  purpose: 'library-index' | LibraryKind,
+  json: string,
+) {
+  const iv = encode(randomBytes(12));
+  const { ownerId, recoveryWrap } = key.header;
+  const bytes = await subtle().encrypt(
+    params(ownerId, purpose, iv, recoveryWrap),
+    key.dek,
+    encoder.encode(json),
+  );
+  return { iv, ciphertext: encode(new Uint8Array(bytes)) };
+}
+
+export async function openLibraryValue(
+  key: SyncKey,
+  purpose: 'library-index' | LibraryKind,
+  value: Envelope['payload'],
+) {
+  const { ownerId, recoveryWrap } = key.header;
+  const bytes = await subtle().decrypt(
+    params(ownerId, purpose, value.iv, recoveryWrap),
+    key.dek,
+    decode(value.ciphertext),
+  );
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+}
+
+export async function openLibraryIndex(
+  content: string,
+  ownerId: string,
+  access: VaultCredential | SyncKey,
+) {
+  const { payload, ...header } = parseEnvelope(content, 'gloss-library');
+  if (header.ownerId !== ownerId || ('dek' in access && access.header.ownerId !== ownerId))
+    throw new Error(LOCKED);
+  const key = { header, dek: 'dek' in access ? access.dek : await unwrap(header, access) };
+  const index: unknown = JSON.parse(await openLibraryValue(key, 'library-index', payload));
+  return { key, index };
 }
 
 // Offline practice works without a Google account. The local journal has its own

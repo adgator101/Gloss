@@ -103,6 +103,19 @@ it('records one lookup per request, including after a popup restarts, without ca
   assert.equal(any.data[0].phonetics[0].accent, 'uk');
   assert.equal(api.mock.callCount(), 1);
 
+  api.mock.mockImplementation(async () => Response.json([], { status: 404 }));
+  const missing = await new Promise<FetchWordResponse>((resolve) =>
+    receive(
+      { action: 'fetch_word', text: 'zzzznothing', contextSentence: 'An unknown zzzznothing.' },
+      { id },
+      resolve,
+    ),
+  );
+  assert.equal(missing.ok, true);
+  assert.ok(!Array.isArray(missing.data));
+  assert.equal((stored.glossLearningStats as { totalLookups: number }).totalLookups, 3);
+  assert.equal((stored.glossHistoryEntries as unknown[]).length, 1);
+
   const word = entryToSavedWord(any.data[0]);
   stored.savedWords = [word];
   const tooMany: SavedWord[] = Array.from({ length: 500 }, (_, i) => ({
@@ -146,8 +159,9 @@ it('respects the context preference on bookmarks, right-click saves, history and
     contextSentence: 'A crescent moon rose.',
   };
   // A stale tab or context menu may still supply metadata.
-  await wordService.toggleSavedWord(entry, meta);
-  await wordService.saveSearchToHistory(entry.word, meta);
+  await wordService.recordLookup(entry.word, meta, { bookmark: entry });
+  assert.equal((await wordService.getLearningStats()).totalLookups, 1);
+  assert.equal((await wordService.getSavedWords()).length, 1);
   for (const item of [
     ...(await wordService.getSavedWords()),
     ...(await wordService.getLookupHistoryEntries()),
@@ -161,7 +175,7 @@ it('respects the context preference on bookmarks, right-click saves, history and
   const saved = await wordService.toggleSavedWord(entry, meta);
   assert.equal(saved.list[0].contextSentence, meta.contextSentence);
   assert.equal(saved.list[0].sourceUrl, 'https://example.org/reading');
-  await wordService.saveSearchToHistory(entry.word, meta);
+  await wordService.recordLookup(entry.word, meta);
   assert.equal(
     (await wordService.getLookupHistoryEntries())[0].sourceUrl,
     'https://example.org/reading',
@@ -173,8 +187,12 @@ it('respects the context preference on bookmarks, right-click saves, history and
   assert.equal(revived.list[0].sourceTitle, undefined);
   assert.equal(revived.list[0].contextSentence, undefined);
   assert.equal(revived.list[0].sourceUrl, undefined);
+  const savedAt = revived.list[0].savedAt;
+  await assert.rejects(wordService.removeSavedWord(entry.word, savedAt - 1), /changed/);
+  assert.equal((await wordService.getSavedWords())[0].savedAt, savedAt);
+  assert.deepEqual(await wordService.removeSavedWord(entry.word, savedAt), []);
   settingsUnavailable = false;
-  await wordService.saveSearchToHistory('private', {
+  await wordService.recordLookup('private', {
     sourceUrl: 'https://name:fixture@example.org/',
   });
   assert.equal((await wordService.getLookupHistoryEntries())[0].sourceUrl, undefined);

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { maxRecords } from '@gloss/core/libraryRecords';
 import { loadConfig } from '../src/config.ts';
 import { createApiHandler } from '../src/server.ts';
 import { assessPronunciationEphemeral } from '../src/services/speechCoach.ts';
@@ -75,10 +76,11 @@ export async function startFixture(
     }
 
     if (url.startsWith('https://api.dictionaryapi.dev/')) {
+      if (url.endsWith('/nomatch')) return Response.json([], { status: 404 });
       if (url.endsWith('/wiktword')) return new Response('Not found', { status: 404 });
       return Response.json([
         {
-          word: 'lucid',
+          word: url.endsWith('/short%20phrase') ? 'short phrase' : 'lucid',
           phonetics: [{ text: '/ˈluː.sɪd/', audio: 'https://cdn.example.com/lucid-us.mp3' }],
           meanings: [
             {
@@ -91,6 +93,7 @@ export async function startFixture(
     }
 
     if (url.startsWith('https://en.wiktionary.org/')) {
+      if (url.endsWith('/nomatch')) return new Response('', { status: 404 });
       const headers = new Headers(init?.headers);
       assert.match(headers.get('User-Agent') ?? '', /^GlossAPI\//);
       return Response.json({
@@ -269,6 +272,7 @@ export function testApi(name: string, createStore: () => ApiStore) {
       const headers = { Cookie: alice, Origin: origin, 'Content-Type': 'application/json' };
       const extension = 'chrome-extension://abcdefghijklmnop';
       const url = fx.base + '/v1/library';
+      const versionUrl = url + '?view=version';
       const auth = fx.base + '/v1/auth/';
       assert.equal((await fetch(url)).status, 401);
       assert.equal(
@@ -324,11 +328,50 @@ export function testApi(name: string, createStore: () => ApiStore) {
         library: { version: number };
       };
       assert.equal(read.library.version, 2);
+      assert.deepEqual(await (await fetch(versionUrl, { headers: extHeaders })).json(), {
+        ownerId,
+        library: { version: 2 },
+      });
+      const other = (await (await fetch(versionUrl, { headers: { Cookie: bob } })).json()) as {
+        ownerId: string;
+        library: unknown;
+      };
+      assert.equal(other.library, null);
+      assert.notEqual(other.ownerId, ownerId);
+      const indexed = { ...envelope, format: 'gloss-library' };
+      const row = { kind: 'stats', ...wrap };
+      const convert = (insert: unknown[], remove: unknown[] = []) =>
+        fetch(url, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({
+            expectedVersion: 2,
+            envelope: indexed,
+            patch: { insert, remove },
+          }),
+        });
+      assert.equal((await write(alice, 2, indexed)).status, 400);
+      assert.equal((await convert([{ ...row, totalReviews: 35 }])).status, 400);
+      assert.equal((await convert([row, row])).status, 400);
+      const tooMany = Array(maxRecords + 1).fill(null);
+      assert.equal((await convert(tooMany)).status, 413);
+      assert.equal((await convert([], tooMany)).status, 413);
+      assert.equal(await fx.store.getLibraryVersion(ownerId), 2);
+      assert.equal((await convert([row, { ...row, iv: 'd'.repeat(16) }])).status, 413);
+      assert.equal((await convert([row])).status, 200);
+      assert.equal((await write(alice, 3)).status, 409);
+      const changes = (since: number) => fetch(url + '?since=' + since, { headers: extHeaders });
+      assert.equal((await changes(-1)).status, 400);
+      for (const since of [2, 3]) {
+        const result = (await (await changes(since)).json()) as { library: { records: unknown[] } };
+        assert.deepEqual(result.library.records, since === 2 ? [row] : []);
+      }
       assert.equal(
         (await fetch(auth + 'logout', { method: 'POST', headers: extHeaders })).status,
         200,
       );
       assert.equal((await fetch(url, { headers: extHeaders })).status, 401);
+      assert.equal((await fetch(versionUrl, { headers: extHeaders })).status, 401);
     });
 
     it('paginates by committed revision even when a device clock goes backwards', async () => {
@@ -564,6 +607,26 @@ export function testApi(name: string, createStore: () => ApiStore) {
       assert.deepEqual(lexData.lexical.antonyms, ['muddy']);
       assert.deepEqual(lexData.lexical.rhymes, ['druid']);
       assert.deepEqual(lexData.lexical.relatedConcepts, ['transparent']);
+    });
+
+    it('does not store misses, phrases or inexact results in the shared dictionary', async () => {
+      for (const word of ['nomatch', 'short phrase', 'lucidity']) {
+        const response = await fetch(fx.base + '/v1/dictionary/' + encodeURIComponent(word));
+        assert.equal(response.status, 200);
+        const item = (await response.json()) as { source: string; cached: boolean };
+        assert.equal(item.cached, false);
+        assert.equal(item.source, word === 'nomatch' ? 'not-found' : 'free-dictionary');
+        assert.equal(await fx.store.getDictionaryCache(word), null);
+      }
+      for (const key of [
+        '%ZZ',
+        '12345',
+        'a'.repeat(61),
+        'one%20two%20three%20four%20five%20six%20seven',
+      ]) {
+        const response = await fetch(fx.base + '/v1/dictionary/' + key);
+        assert.equal(response.status, 400);
+      }
     });
 
     it('evaluates sentences and caches phraseology enrichment while enforcing daily AI quota', async () => {

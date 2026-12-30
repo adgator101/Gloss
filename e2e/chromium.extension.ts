@@ -1,18 +1,53 @@
 import { tooltip } from './tooltip.ts';
-import { resolve } from 'node:path';
+import { resolve, join } from 'node:path';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import type { SavedWord } from '@gloss/core';
-import { chromium, expect } from '@playwright/test';
+import { chromium, expect, type Worker } from '@playwright/test';
 import { accessibilityIssues } from './accessibility.ts';
 
-function extensionContext() {
-  const extension = resolve('apps/extension/dist');
+function extensionContext(extension = resolve('apps/extension/dist')) {
   return chromium.launchPersistentContext('', {
     channel: 'chromium',
     headless: true,
     chromiumSandbox: !process.env.CI,
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
   });
+}
+
+// Chromium's headless shortcuts don't reach chrome.commands. Intercept the
+// registered handler in a temporary copy, leaving the packaged worker intact.
+async function withCommands() {
+  const dir = mkdtempSync(join(tmpdir(), 'gloss-commands-'));
+  cpSync(resolve('apps/extension/dist'), dir, { recursive: true });
+  const file = join(dir, 'background.js');
+  writeFileSync(
+    file,
+    `
+    const commands = chrome.commands.onCommand;
+    const add = commands.addListener.bind(commands);
+    commands.addListener = fn => { globalThis.runCommand = fn; add(fn); };
+  ` + readFileSync(file, 'utf8'),
+  );
+  try {
+    const context = await extensionContext(dir);
+    context.once('close', () => rmSync(dir, { recursive: true, force: true }));
+    return context;
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function shortcut(worker: Worker) {
+  await worker.evaluate(() =>
+    (
+      globalThis as typeof globalThis & {
+        runCommand: (command: string) => Promise<void>;
+      }
+    ).runCommand('trigger_popup'),
+  );
 }
 
 test(
@@ -73,7 +108,10 @@ test(
         '5',
       );
       await studio.getByRole('button', { name: 'Drive sync' }).click();
-      await expect(studio.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
+      const signIn = studio.getByRole('button', { name: 'Sign in with Google' });
+      await expect(signIn).toBeVisible();
+      // The icon styles of the top bar once squeezed the buttons in its dialogs.
+      expect((await signIn.boundingBox())!.width).toBeGreaterThan(150);
       await studio.getByRole('button', { name: 'Close', exact: true }).click();
 
       // Verify that bundled Studio is allowed to read account status but cannot
@@ -359,3 +397,296 @@ test(
     }
   },
 );
+
+// Captions drawn the way YouTube draws them: one block per line, no text track.
+const player = `<!doctype html><title>A short talk</title>
+<style>video{width:900px;height:500px;background:#222;display:block}
+.ytp-caption-window-container{position:absolute;top:400px;left:250px;font-size:30px;color:#fff}
+.caption-visual-line{display:block}</style>
+<video></video><div class="ytp-caption-window-container"></div>
+<script>
+const rate = 8000, seconds = 20, size = rate * seconds, wav = new DataView(new ArrayBuffer(44 + size));
+const put = (at, text) => [...text].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)));
+put(0, 'RIFF'); wav.setUint32(4, 36 + size, true); put(8, 'WAVEfmt '); wav.setUint32(16, 16, true);
+wav.setUint16(20, 1, true); wav.setUint16(22, 1, true); wav.setUint32(24, rate, true);
+wav.setUint32(28, rate, true); wav.setUint16(32, 1, true); wav.setUint16(34, 8, true);
+put(36, 'data'); wav.setUint32(40, size, true); new Uint8Array(wav.buffer, 44).fill(128);
+const video = document.querySelector('video'), box = document.querySelector('div');
+video.src = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
+const cues = [[1.5, 3.5, ['We had to', 'break the ice.']], [4, 6, ['Nobody could put up with it.']]];
+let last;
+setInterval(() => {
+  const cue = cues.find(([a, b]) => video.currentTime >= a && video.currentTime < b);
+  if (cue === last) return;
+  last = cue;
+  box.innerHTML = (cue ? cue[2] : []).map((t) => '<span class="caption-visual-line"><span class="ytp-caption-segment">' + t + '</span></span>').join('');
+}, 30);
+window.keys = [];
+document.addEventListener('keydown', (e) => keys.push(e.key));
+</script>`;
+
+test(
+  'a phrase is chosen from a drawn caption, saved with its line, and the line replays',
+  { timeout: 45_000 },
+  async () => {
+    const context = await withCommands();
+    try {
+      context.setDefaultTimeout(6_000);
+      const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+      await context.route('https://www.youtube.com/**', (route) =>
+        route.fulfill({ contentType: 'text/html', body: player }),
+      );
+      await worker.evaluate(() => {
+        globalThis.fetch = async (input) => {
+          const word = decodeURIComponent(String(input).split('/').at(-1)!);
+          if (!['ice', 'break the ice'].includes(word)) throw new Error('Unexpected ' + word);
+          const definition = word === 'ice' ? 'Frozen water.' : 'To start talking.';
+          return Response.json([
+            { word, meanings: [{ partOfSpeech: 'noun', definitions: [{ definition }] }] },
+          ]);
+        };
+      });
+      const page = await context.newPage();
+      await page.goto('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=private');
+      await page.locator('#gloss-extension-host').waitFor({ state: 'attached' });
+      const time = () => page.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime);
+      const paused = () => page.locator('video').evaluate((v: HTMLVideoElement) => v.paused);
+      // The captions are found and watched within a couple of seconds.
+      await page.waitForTimeout(1500);
+      await page.locator('video').evaluate((v: HTMLVideoElement) => v.play());
+      await expect.poll(time).toBeGreaterThan(2);
+      const segment = page.locator('.ytp-caption-segment').nth(1);
+      const box = (await segment.boundingBox())!;
+      const hit = () => page.mouse.click(box.x + box.width - 18, box.y + box.height / 2);
+      const press = await tooltip(page);
+      await hit();
+      await page.mouse.dblclick(box.x + box.width - 18, box.y + box.height / 2);
+      expect(await press.text()).not.toContain('Explain selected text with Gloss');
+      await page.evaluate(() => window.getSelection()?.removeAllRanges());
+      expect(await paused()).toBe(false);
+      expect(await press.text()).not.toContain('Gloss definition');
+      await page.keyboard.down('Alt');
+      await hit();
+      await page.keyboard.up('Alt');
+      await press('Save word', false);
+      expect(await paused()).toBe(true);
+      expect(await press.text()).toContain('Frozen water.');
+      // The first word of the phrase joins the one that was looked up.
+      await press('break');
+      await press('Look up “break the ice”');
+      await expect.poll(press.text).toContain('To start talking.');
+      await press('Save word');
+      await press('Remove', false);
+      const saved = await worker.evaluate(
+        async () =>
+          (await chrome.storage.local.get('savedWords')).savedWords as unknown as SavedWord[],
+      );
+      expect(saved[0]).toMatchObject({
+        word: 'break the ice',
+        contextSentence: 'We had to break the ice.',
+        sourceUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1s',
+      });
+      await press('Replay line');
+      await expect.poll(time).toBeLessThan(1.6);
+      expect(await paused()).toBe(false);
+      await expect.poll(paused, { timeout: 5_000 }).toBe(true);
+      expect(await time()).toBeGreaterThan(3.3);
+      expect(await time()).toBeLessThan(4.3);
+      // The player must not react to keys used in the card.
+      await page.keyboard.press('ArrowRight');
+      expect(await page.evaluate(() => (window as unknown as { keys: string[] }).keys)).toEqual([
+        'Alt',
+      ]);
+      await press('Close');
+      await expect.poll(paused).toBe(false);
+      // With nothing selected, the shortcut opens the caption for the keyboard.
+      await expect.poll(time).toBeGreaterThan(4.4);
+      await shortcut(worker);
+      await press('Nobody', false);
+      expect(await paused()).toBe(true);
+      for (const key of ['ArrowRight', 'ArrowRight', 'Enter', 'ArrowRight', 'ArrowRight', 'Enter'])
+        await page.keyboard.press(key);
+      await press('Look up “put up with”', false);
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+test(
+  'a due word met on a page is recalled once and the page stays where it was',
+  { timeout: 30_000 },
+  async () => {
+    const context = await extensionContext();
+    try {
+      context.setDefaultTimeout(6_000);
+      const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+      await context.route('https://reader.example/**', (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>Night</title><p style="margin:900px 120px;font-size:24px">A
+            <span>crescent</span> moon rose.</p>`,
+        }),
+      );
+      await worker.evaluate(async () => {
+        await chrome.storage.local.set({
+          savedWords: [
+            {
+              word: 'crescent',
+              definition: 'The meaning I saved.',
+              phonetic: null,
+              partOfSpeech: 'noun',
+              savedAt: Date.now() - 3 * 86_400_000,
+            },
+          ],
+        });
+        globalThis.fetch = async () =>
+          Response.json([
+            {
+              word: 'crescent',
+              meanings: [
+                { partOfSpeech: 'noun', definitions: [{ definition: 'A curved shape.' }] },
+              ],
+            },
+          ]);
+      });
+      const page = await context.newPage();
+      await page.goto('https://reader.example/night');
+      await page.locator('#gloss-extension-host').waitFor({ state: 'attached' });
+      const word = page.getByText('crescent', { exact: true });
+      await word.scrollIntoViewIfNeeded();
+      const scroll = await page.evaluate(() => scrollY);
+      const press = await tooltip(page);
+      const lookUp = async () => {
+        await word.dblclick();
+        await press('Explain selected text with Gloss');
+      };
+      const stored = () =>
+        worker.evaluate(() =>
+          chrome.storage.local.get(['savedWords', 'glossLearningStats', 'glossPracticeVault']),
+        );
+      await lookUp();
+      await press('Show meaning', false);
+      const hidden = await press.text();
+      expect(hidden).not.toContain('The meaning I saved.');
+      expect(hidden).not.toContain('A curved shape.');
+      // S saves or removes a word on the ordinary card. It must not remove this one.
+      await page.keyboard.press('s');
+      await press('Show meaning');
+      await press('I knew it', false);
+      expect(await press.text()).toContain('The meaning I saved.');
+      await press('I knew it');
+      await press('Remove', false);
+      expect(await press.text()).toMatch(/\+5 XP\. Again in \d+ days?/);
+      const after = await stored();
+      expect(after.glossLearningStats).toMatchObject({ totalReviews: 1, correctReviews: 1 });
+      expect(after.glossPracticeVault).not.toContain('crescent');
+      const [item] = after.savedWords as SavedWord[];
+      expect(item.srs?.dueAt).toBeGreaterThan(Date.now());
+      expect(item.deletedAt).toBeUndefined();
+      expect(await page.evaluate(() => scrollY)).toBe(scroll);
+      await press('Close');
+      // No longer due, so the next lookup is an ordinary one.
+      await lookUp();
+      await press('Remove', false);
+      expect(await press.text()).toContain('A curved shape.');
+      expect((await stored()).glossLearningStats).toMatchObject({ totalReviews: 1 });
+      // A page script cannot send a review, because only extensions have the channel.
+      expect(await page.evaluate(() => typeof globalThis.chrome?.runtime?.sendMessage)).toBe(
+        'undefined',
+      );
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+test('native captions only become selectable while holding Alt or using the shortcut', async () => {
+  const context = await withCommands();
+  try {
+    const page = await context.newPage();
+    await page.route('https://reader.example/**', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: player.replace('class="ytp-caption-window-container"', ''),
+      }),
+    );
+    await page.goto('https://reader.example/native');
+    const press = await tooltip(page);
+    await page.locator('video').evaluate((video: HTMLVideoElement) => {
+      const track = video.addTextTrack('captions', 'English', 'en');
+      track.mode = 'showing';
+      track.addCue(new VTTCue(0, 10, 'A crescent moon.'));
+      video.currentTime = 0.5;
+    });
+    await page.waitForTimeout(1300);
+    expect(await press.text()).not.toContain('Look up crescent');
+    await page.keyboard.down('Alt');
+    await press('Look up crescent', false);
+    await page.keyboard.up('Alt');
+    await expect.poll(press.text).not.toContain('Look up crescent');
+    await page.keyboard.down('Alt');
+    await press('Look up crescent', false);
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await expect.poll(press.text).not.toContain('Look up crescent');
+    await page.keyboard.up('Alt');
+    const worker = context.serviceWorkers()[0];
+    await shortcut(worker);
+    await press('Replay line', false);
+    await press('crescent');
+    await press('Look up “crescent”', false);
+  } finally {
+    await context.close();
+  }
+});
+
+test('one shortcut uses only the focused frame and ignores editable text', async () => {
+  const context = await withCommands();
+  try {
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+    const page = await context.newPage();
+    await worker.evaluate(() => {
+      const words: string[] = [];
+      Object.assign(globalThis, { words });
+      globalThis.fetch = async (input) => {
+        const word = String(input).split('/').at(-1)!;
+        words.push(word);
+        return Response.json([
+          {
+            word,
+            meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'An example.' }] }],
+          },
+        ]);
+      };
+    });
+    const requests = () =>
+      worker.evaluate(() => (globalThis as typeof globalThis & { words: string[] }).words);
+    await page.route('https://frames.example/**', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: route.request().url().endsWith('/inner')
+          ? '<p><span>focused</span></p>'
+          : '<p>stale</p><input value="private"><iframe src="/inner"></iframe>',
+      }),
+    );
+    await page.goto('https://frames.example/index');
+    const frame = page.frameLocator('iframe');
+    for (const scope of [page, frame])
+      await scope.locator('#gloss-extension-host').waitFor({ state: 'attached' });
+    await page.locator('p').selectText();
+    await page.locator('input').selectText();
+    await shortcut(worker);
+    await page.waitForTimeout(200);
+    expect(await requests()).toEqual([]);
+    await page.locator('p').selectText();
+    await frame.locator('span').dblclick();
+    expect(await frame.locator('span').evaluate(() => getSelection()?.toString())).toBe('focused');
+    expect(await page.evaluate(() => getSelection()?.toString())).toBe('stale');
+    await shortcut(worker);
+    await expect.poll(requests).toEqual(['focused']);
+    await page.waitForTimeout(200);
+    expect(await requests()).toEqual(['focused']);
+  } finally {
+    await context.close();
+  }
+});

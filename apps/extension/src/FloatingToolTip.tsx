@@ -1,4 +1,4 @@
-import { accounts } from '../../../packages/account/src/account.ts';
+import { accounts, localBuild } from '../../../packages/account/src/account.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { PipFace } from './components/PipFace';
@@ -11,9 +11,11 @@ import {
   findSubtitleWordAtPoint,
   focusAdjacentSubtitleToken,
   getActiveNativeCue,
+  isCaptionSelection,
   tokenizeCueLine,
 } from './services/subtitleService';
 import type { NativeCueState } from './services/subtitleService';
+import { claimShortcut, isEditableElement, isEditableEvent } from './services/shortcut';
 import { stopSpeaking } from './services/ttsService';
 import {
   isLookupCandidate,
@@ -21,6 +23,13 @@ import {
   sanitizeWord,
   wordService,
 } from './services/wordService';
+import {
+  captionFor,
+  currentCaption,
+  replay,
+  watchCaptions,
+  type Caption,
+} from './services/captionService';
 import { getThemeTokens } from './styles/theme';
 import { DEFAULT_SETTINGS } from './types/wordType';
 import type {
@@ -32,6 +41,8 @@ import type {
   FetchWordResponse,
   SavedWord,
 } from './types/wordType';
+import { describeInterval, type ReviewWordResponse, type SavedReview } from '@gloss/core';
+import { MAX_PHRASE_WORDS } from '@gloss/core/dictionary';
 
 export interface SelectionCoords {
   x: number;
@@ -73,6 +84,20 @@ interface LookupOptions {
   pushHistory?: boolean;
   contextSentence?: string;
   bypassCache?: boolean;
+  caption?: Caption;
+}
+
+interface Bookmark {
+  linkId?: string;
+  savedAt?: number;
+}
+
+interface SaveRequest extends Bookmark {
+  action: 'account_toggle';
+  entry: DictionaryEntry;
+  remove: boolean;
+  mediaTime?: number;
+  contextSentence?: string;
 }
 
 interface FloatingToolTipProps {
@@ -95,7 +120,7 @@ function rectToPageAnchor(rect: DOMRect): PageAnchor {
   };
 }
 
-function getSelectionAnchor(): {
+function getSelectionAnchor(pageOnly = false): {
   text: string;
   anchor: PageAnchor | null;
   rect: DOMRect | null;
@@ -110,6 +135,13 @@ function getSelectionAnchor(): {
   }
 
   const range = selection.getRangeAt(0);
+  if (
+    [range.startContainer, range.endContainer].some((node) =>
+      isEditableElement(node instanceof Element ? node : node.parentElement),
+    )
+  )
+    return { text: '', anchor: null, rect: null };
+  if (pageOnly && text && isCaptionSelection(range)) return { text: '', anchor: null, rect: null };
   const rect = range.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) {
     return { text, anchor: null, rect: null };
@@ -134,18 +166,6 @@ function anchorToViewport(anchor: PageAnchor | null): SelectionCoords | null {
   };
 }
 
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false;
-  const tag = target.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  return (target as HTMLElement).isContentEditable;
-}
-
-function isEditableEvent(e: KeyboardEvent): boolean {
-  if (isEditableElement(e.target)) return true;
-  return e.composedPath().some((node) => isEditableElement(node));
-}
-
 function filterActiveSavedWords(raw: unknown): SavedWord[] {
   if (!Array.isArray(raw)) return [];
   return raw.filter(
@@ -157,6 +177,13 @@ function filterActiveSavedWords(raw: unknown): SavedWord[] {
   );
 }
 
+const accessLabel = (result?: { locked?: boolean; needsLink?: boolean }) =>
+  result?.locked
+    ? result.needsLink && !localBuild
+      ? 'Link to save'
+      : 'Unlock to save'
+    : undefined;
+
 const openGloss = () => void chrome.runtime.sendMessage({ action: 'account_open' }).catch(() => {});
 
 function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
@@ -166,18 +193,30 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
   const [queriedWord, setQueriedWord] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [saveLocked, setSaveLocked] = useState(false);
+  const [accessNeeded, setAccessNeeded] = useState<string>();
+  const [saving, setSaving] = useState(false);
+
+  const [caption, setCaption] = useState<Caption>();
+  const [replaying, setReplaying] = useState(false);
+  const endReplay = useRef<(() => void) | undefined>(undefined);
+  // The due word being asked about, and what the last answer earned.
+  const [review, setReview] = useState<SavedReview & { id: string }>();
+  const [reviewed, setReviewed] = useState<string>();
+  const reviewRef = useRef(review);
   const [notice, setNotice] = useState<{ word: string; ok: boolean; locked?: boolean }>();
   // An interrupted save waits here, in this tab only, until Gloss is unlocked.
-  const pendingSave = useRef<Record<string, unknown> | undefined>(undefined);
+  const pendingSave = useRef<SaveRequest | undefined>(undefined);
   const mediaTimeRef = useRef<number | undefined>(undefined);
   const [selectionCoords, setSelectionCoords] = useState<SelectionCoords | null>(null);
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
-  const [accountSaved, setAccountSaved] = useState('');
+  const [accountSaved, setAccountSaved] = useState<string>();
+  const [lookupUnconfirmed, setLookupUnconfirmed] = useState(false);
   const statusRequest = useRef(0);
+  const bookmark = useRef<Bookmark>({});
   const [savedWords, setSavedWords] = useState<SavedWord[]>([]);
   const [selectionPill, setSelectionPill] = useState<SelectionPillState | null>(null);
   const [hoveredWordRect, setHoveredWordRect] = useState<HoveredWordRect | null>(null);
+  const [captionKey, setCaptionKey] = useState(false);
   const [nativeCue, setNativeCue] = useState<NativeCueState | null>(null);
   const [navStack, setNavStack] = useState<HistorySnapshot[]>([]);
   const [isPinned, setIsPinned] = useState(false);
@@ -217,6 +256,10 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
   useEffect(() => {
     onContextInvalidatedRef.current = onContextInvalidated;
   }, [onContextInvalidated]);
+
+  useEffect(() => {
+    reviewRef.current = review;
+  }, [review]);
 
   const currentEntry = Array.isArray(wordData) && wordData.length > 0 ? wordData[0] : null;
   useEffect(() => {
@@ -287,8 +330,33 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     }
   }, []);
 
+  const startReplay = useCallback((target: Caption) => {
+    endReplay.current?.();
+    setReplaying(true);
+    endReplay.current = replay(target, () => {
+      endReplay.current = undefined;
+      setReplaying(false);
+    });
+  }, []);
+
+  const resetSave = useCallback(() => {
+    statusRequest.current++;
+    bookmark.current = {};
+    pendingSave.current = undefined;
+    setAccessNeeded(undefined);
+    setAccountSaved(undefined);
+    setLookupUnconfirmed(false);
+    setSaving(false);
+    setSaveError(null);
+  }, []);
+
   const closePopup = useCallback(() => {
+    resetSave();
     latestRequestIdRef.current += 1;
+    endReplay.current?.();
+    setCaption(undefined);
+    setReview(undefined);
+    setReviewed(undefined);
     stopSpeaking();
     if (isExtensionContextValid()) {
       try {
@@ -302,7 +370,6 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     setIsPopupVisible(false);
     setIsLoading(false);
     setErrorMessage(null);
-    setSaveError(null);
     setIsPinned(false);
     navStackRef.current = [];
     setNavStack([]);
@@ -310,7 +377,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     currentContextRef.current = undefined;
     setCurrentContext(undefined);
     resumePausedVideo();
-  }, [resumePausedVideo]);
+  }, [resumePausedVideo, resetSave]);
 
   const pauseVideoIfNeeded = useCallback((video: HTMLVideoElement | null) => {
     if (!settingsRef.current.autoPauseVideo || !video) return;
@@ -324,9 +391,16 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     (rawText: string, anchor: PageAnchor | null, options?: LookupOptions) => {
       const cleaned = sanitizeWord(rawText);
       setSelectionPill(null);
-      setSaveError(null);
-      setSaveLocked(false);
-      if (!options?.pushHistory && !options?.bypassCache) mediaTimeRef.current = playbackTime();
+      resetSave();
+      setWordData(null);
+      const requestId = ++latestRequestIdRef.current;
+      setReview(undefined);
+      setReviewed(undefined);
+      if (!options?.pushHistory && !options?.bypassCache) {
+        endReplay.current?.();
+        setCaption(options?.caption);
+        mediaTimeRef.current = options?.caption?.start ?? playbackTime();
+      }
 
       // Update navigation stack outside state updater (React 19 StrictMode safe).
       if (options?.pushHistory && currentSnapshotRef.current) {
@@ -350,7 +424,9 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
         setWordData(null);
         setQueriedWord('');
         setErrorMessage(
-          'Highlight a word on any page and click the Gloss button, or use the shortcut.',
+          options?.caption
+            ? 'Choose a word above. Choose a second one to look up the whole phrase.'
+            : 'Highlight a word on any page and click the Gloss button, or use the shortcut.',
         );
         setSelectionCoords(anchorToViewport(anchor));
         setIsLoading(false);
@@ -361,7 +437,9 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       if (!isLookupCandidate(rawText)) {
         setWordData(null);
         setQueriedWord(cleaned);
-        setErrorMessage('Select a single word or a short phrase (up to 4 words).');
+        setErrorMessage(
+          `Select a single word or a short phrase (up to ${MAX_PHRASE_WORDS} words).`,
+        );
         setSelectionCoords(anchorToViewport(anchor));
         setIsLoading(false);
         setIsPopupVisible(true);
@@ -379,8 +457,6 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
         return;
       }
 
-      const requestId = latestRequestIdRef.current + 1;
-      latestRequestIdRef.current = requestId;
       currentQueryRef.current = cleaned.toLowerCase();
       setQueriedWord(cleaned);
       if (anchor) {
@@ -439,6 +515,12 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
           }
 
           setWordData(response.data);
+          setLookupUnconfirmed(!!response.lookupUnconfirmed);
+          if (accounts && response.saved !== undefined && Array.isArray(response.data)) {
+            bookmark.current = { linkId: response.linkId, savedAt: response.savedAt };
+            setAccountSaved(response.saved ? response.data[0].word : '');
+          }
+          setReview(response.review && { ...response.review, id: crypto.randomUUID() });
           setErrorMessage(null);
           currentSnapshotRef.current = {
             word: cleaned,
@@ -465,7 +547,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
         onContextInvalidatedRef.current?.();
       }
     },
-    [],
+    [resetSave],
   );
 
   // StrictMode-safe go back: compute next stack outside state setter.
@@ -479,7 +561,9 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     setNavStack(nextStack);
 
     latestRequestIdRef.current += 1;
-    setSaveError(null);
+    resetSave();
+    setReview(undefined);
+    setReviewed(undefined);
     setQueriedWord(previous.word);
     currentQueryRef.current = previous.word.toLowerCase();
     setWordData(previous.data);
@@ -488,25 +572,55 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     setCurrentContext(previous.contextSentence);
     currentSnapshotRef.current = previous;
     setIsLoading(false);
+  }, [resetSave]);
+
+  const sendSave = useCallback(async (message: SaveRequest) => {
+    const id = ++statusRequest.current;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      let { linkId } = message;
+      if (!linkId && !message.remove) {
+        const status = await chrome.runtime.sendMessage({
+          action: 'account_status',
+          entry: { word: message.entry.word },
+        });
+        if (id !== statusRequest.current) return;
+        if (!status?.linkId) {
+          setAccessNeeded(accessLabel(status));
+          setSaveError(status?.error || 'Check your account and try again.');
+          return;
+        }
+        linkId = status.linkId;
+      }
+      const result = await chrome.runtime.sendMessage({ ...message, linkId });
+      if (id !== statusRequest.current) return;
+      setAccessNeeded(message.remove && result?.locked ? 'Unlock to remove' : accessLabel(result));
+      if (typeof result?.saved !== 'boolean' || result.error) {
+        setSaveError(
+          result?.error || 'Gloss did not confirm the change. Reload this page and try again.',
+        );
+        return;
+      }
+      bookmark.current = { linkId, savedAt: result.savedAt };
+      setAccountSaved(result.saved ? message.entry.word : '');
+    } catch {
+      if (id === statusRequest.current)
+        setSaveError('Gloss did not respond. Refresh this page and try again.');
+    } finally {
+      if (id === statusRequest.current) setSaving(false);
+    }
   }, []);
 
-  const sendSave = useCallback((message: Record<string, unknown>) => {
+  const refreshSaveStatus = useCallback(async (word: string) => {
     const id = ++statusRequest.current;
-    const entry = message.entry as DictionaryEntry;
-    void chrome.runtime
-      .sendMessage(message)
-      .then((result) => {
-        // Only a refused login is worth waiting for. Everything else is reported.
-        pendingSave.current = result?.locked ? { ...message, keep: true } : undefined;
-        if (id !== statusRequest.current) return;
-        setSaveLocked(Boolean(result?.locked));
-        if (!result || result.error) setSaveError(result?.error || 'Could not save this word.');
-        else {
-          setSaveError(null);
-          setAccountSaved(result.saved ? entry.word : '');
-        }
-      })
-      .catch(() => setSaveError('Could not save this word. Reload this page and try again.'));
+    const result = await chrome.runtime
+      .sendMessage({ action: 'account_status', entry: { word } })
+      .catch(() => undefined);
+    if (id !== statusRequest.current) return;
+    bookmark.current = { linkId: result?.linkId, savedAt: result?.savedAt };
+    setAccountSaved(result?.saved ? word : '');
+    setAccessNeeded(accessLabel(result));
   }, []);
 
   // Coming back to the tab after unlocking finishes the save once.
@@ -516,7 +630,11 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       if (document.visibilityState !== 'visible' || !pendingSave.current) return;
       const message = pendingSave.current;
       pendingSave.current = undefined;
-      sendSave(message);
+      if (message.remove) {
+        // After re-authentication, verify the new account's word status and
+        // leave the actual removal to a fresh click.
+        void refreshSaveStatus(message.entry.word);
+      } else void sendSave(message);
     };
     window.addEventListener('focus', retry);
     document.addEventListener('visibilitychange', retry);
@@ -524,10 +642,10 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       window.removeEventListener('focus', retry);
       document.removeEventListener('visibilitychange', retry);
     };
-  }, [sendSave]);
+  }, [sendSave, refreshSaveStatus]);
 
   const handleToggleSave = useCallback(
-    (entry: DictionaryEntry) => {
+    (entry: DictionaryEntry, remove = false) => {
       setSaveError(null);
       const shouldSaveContext = settingsRef.current.saveContextSentence !== false;
       const meta = shouldSaveContext
@@ -540,12 +658,21 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
         : undefined;
 
       if (accounts) {
-        sendSave({
+        if (saving) return;
+        const message: SaveRequest = {
+          ...bookmark.current,
           action: 'account_toggle',
+          remove,
           entry,
           contextSentence: meta?.contextSentence,
           mediaTime: meta?.mediaTime,
-        });
+        };
+        if (accessNeeded) {
+          // Only an explicit request to link/unlock may leave a save pending.
+          // Never replay a destructive operation after changing accounts.
+          pendingSave.current = message;
+          openGloss();
+        } else void sendSave(message);
         return;
       }
       wordService
@@ -561,8 +688,28 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
           setSaveError(msg);
         });
     },
-    [sendSave],
+    [sendSave, accessNeeded, saving],
   );
+
+  async function rateWord(rating: 'again' | 'good', ms: number) {
+    if (!review) return;
+    const { word, savedAt, id } = review;
+    const result: ReviewWordResponse | undefined = await chrome.runtime.sendMessage({
+      action: 'review_word',
+      linkId: bookmark.current.linkId,
+      word,
+      savedAt,
+      rating,
+      id,
+      ms,
+    } satisfies ExtensionMessage);
+    if (!result || result.error || result.days === undefined)
+      throw new Error(result?.error || 'Could not save this review. Reload this page.');
+    // The reader may have looked up something else meanwhile.
+    if (reviewRef.current?.id !== id) return;
+    setReview(undefined);
+    setReviewed(`+${result.xp} XP. Again in ${describeInterval(result.days)}`);
+  }
 
   const handleTogglePin = useCallback(() => {
     setIsPinned((prev) => !prev);
@@ -574,60 +721,69 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  // Poll/observe active native HTML5 <track> cues when Subtitle Mode is enabled.
+  // Only draw a second, interactive copy of native captions on explicit request.
+  // Keep timing YouTube lines in the background so replay has a start time.
+  useEffect(() => {
+    if (!settings.subtitleModeEnabled) return;
+    function press(e: KeyboardEvent) {
+      if (e.isTrusted && e.key === 'Alt' && !e.repeat && !isEditableEvent(e) && !e.ctrlKey)
+        setCaptionKey(true);
+    }
+    function release(e?: KeyboardEvent) {
+      if (e && e.key !== 'Alt') return;
+      setCaptionKey(false);
+      setHoveredWordRect(null);
+    }
+    const blur = () => release();
+    window.addEventListener('keydown', press, true);
+    window.addEventListener('keyup', release, true);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', press, true);
+      window.removeEventListener('keyup', release, true);
+      window.removeEventListener('blur', blur);
+      release();
+    };
+  }, [settings.subtitleModeEnabled]);
+
+  useEffect(() => {
+    if (!captionKey || !settings.subtitleModeEnabled || isPopupVisible) return;
+    const update = () => setNativeCue(getActiveNativeCue());
+    update();
+    const timer = window.setInterval(update, 250);
+    return () => {
+      window.clearInterval(timer);
+      setNativeCue(null);
+    };
+  }, [captionKey, isPopupVisible, settings.subtitleModeEnabled]);
+
   useEffect(() => {
     if (!settings.subtitleModeEnabled) {
       disposeSubtitleService();
       return;
     }
 
-    let disposed = false;
-    const boundTracks = new Set<TextTrack>();
-
-    const updateCue = () => {
-      if (disposed) return;
-      if (findAllVideos().length === 0) {
-        setNativeCue(null);
-        return;
-      }
-      setNativeCue(getActiveNativeCue());
-    };
-
-    const bindVideoTracks = () => {
-      const videos = findAllVideos();
-      for (let i = 0; i < videos.length; i += 1) {
-        const tracks = videos[i].textTracks;
-        for (let t = 0; t < tracks.length; t += 1) {
-          const track = tracks[t];
-          if (!boundTracks.has(track)) {
-            boundTracks.add(track);
-            track.addEventListener('cuechange', updateCue);
-          }
-        }
-      }
-    };
-
-    bindVideoTracks();
-    updateCue();
-
-    const intervalId = window.setInterval(() => {
+    if (!/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname)) return;
+    const watched = new Map<HTMLVideoElement, () => void>();
+    const bindVideos = () => {
       if (!isExtensionContextValid()) {
-        disposed = true;
-        window.clearInterval(intervalId);
         onContextInvalidatedRef.current?.();
         return;
       }
-      bindVideoTracks();
-      updateCue();
-    }, 1200);
-
-    return () => {
-      disposed = true;
-      window.clearInterval(intervalId);
-      for (const track of boundTracks) {
-        track.removeEventListener('cuechange', updateCue);
+      for (const [video, unwatch] of watched) {
+        if (!video.isConnected) {
+          unwatch();
+          watched.delete(video);
+        }
       }
-      setNativeCue(null);
+      for (const video of findAllVideos())
+        if (!watched.has(video)) watched.set(video, watchCaptions(video));
+    };
+    bindVideos();
+    const intervalId = window.setInterval(bindVideos, 1200);
+    return () => {
+      window.clearInterval(intervalId);
+      for (const unwatch of watched.values()) unwatch();
     };
   }, [settings.subtitleModeEnabled]);
 
@@ -637,35 +793,34 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       _sender: chrome.runtime.MessageSender,
       respond: (value: unknown) => void,
     ) => {
-      if (request?.action === 'trigger_explanation') {
-        const { text: selectedText, anchor, contextSentence } = getSelectionAnchor();
-        const text = selectedText || request.text || '';
-
-        if (typeof request.triggerId === 'number') {
-          if (!text.trim()) return;
-          if (isExtensionContextValid()) {
-            try {
-              chrome.runtime
-                .sendMessage({
-                  action: 'claim_trigger',
-                  triggerId: request.triggerId,
-                } satisfies ExtensionMessage)
-                .catch(() => {});
-            } catch {
-              // Ignore invalidated context.
-            }
-          }
-        }
-
-        lookupWord(text, anchor, { contextSentence });
+      if (request?.action === 'account_changed') {
+        closePopup();
+        setWordData(null);
+        setNotice(undefined);
+        setSelectionPill(null);
+      } else if (request?.action === 'trigger_explanation') {
+        void claimShortcut(request.triggerId).then((accepted) => {
+          if (!accepted) return;
+          const { text, anchor, contextSentence } = getSelectionAnchor();
+          const line =
+            !text && settingsRef.current.subtitleModeEnabled ? currentCaption() : undefined;
+          if (line) {
+            pauseVideoIfNeeded(line.video);
+            lookupWord('', rectToPageAnchor(line.rect), {
+              contextSentence: line.text,
+              caption: line,
+            });
+          } else lookupWord(text, anchor, { contextSentence });
+        });
+      } else if (request?.action === 'explain_selection') {
+        const { text, anchor, contextSentence } = getSelectionAnchor();
+        lookupWord(request.text || text, anchor, { contextSentence });
       } else if (request?.action === 'capture_context') {
         if (settingsRef.current.saveContextSentence === false) return;
         const { contextSentence } = getSelectionAnchor();
         respond({ contextSentence, mediaTime: playbackTime() });
       } else if (request?.action === 'save_notice') {
         setNotice({ word: request.word, ok: request.ok, locked: request.locked });
-      } else if (request?.action === 'show_empty_hint') {
-        lookupWord('', null);
       } else if (request?.action === 'settings_updated' && request.settings) {
         setSettings(normalizeSettings(request.settings));
       }
@@ -712,9 +867,9 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       // Ignore right/middle clicks.
       if (e.button !== 0) return;
       if (isEventInsideExtension(e)) return;
-      if (isEditableElement(e.target)) return;
+      if (isEditableEvent(e)) return;
 
-      const { text, anchor, rect, contextSentence } = getSelectionAnchor();
+      const { text, anchor, rect, contextSentence } = getSelectionAnchor(true);
       if (!text || !anchor || !rect) {
         setSelectionPill(null);
         return;
@@ -748,9 +903,9 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       const mode = settingsRef.current.doubleClickMode;
       if (mode === 'off') return;
       if (mode === 'alt' && !e.altKey) return;
-      if (isEventInsideExtension(e) || isEditableElement(e.target)) return;
+      if (isEventInsideExtension(e) || isEditableEvent(e)) return;
 
-      const { text, anchor, contextSentence } = getSelectionAnchor();
+      const { text, anchor, contextSentence } = getSelectionAnchor(true);
       if (!text || !isLookupCandidate(text)) return;
 
       suppressNextClickCloseRef.current = true;
@@ -763,7 +918,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
 
     const handleMouseMove = (e: MouseEvent) => {
       if (!e.isTrusted) return;
-      if (!settingsRef.current.subtitleModeEnabled) {
+      if (!e.altKey || e.ctrlKey || e.metaKey || !settingsRef.current.subtitleModeEnabled) {
         setHoveredWordRect((prev) => (prev ? null : prev));
         return;
       }
@@ -800,7 +955,13 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       if (!e.isTrusted) return;
       if (isEventInsideExtension(e)) return;
 
-      if (settingsRef.current.subtitleModeEnabled && findAllVideos().length > 0) {
+      if (
+        e.button === 0 &&
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        settingsRef.current.subtitleModeEnabled
+      ) {
         const hit = findSubtitleWordAtPoint(e.clientX, e.clientY);
         if (hit && isLookupCandidate(hit.word)) {
           e.preventDefault();
@@ -811,6 +972,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
           pauseVideoIfNeeded(hit.video);
           lookupWord(hit.word, rectToPageAnchor(hit.rect), {
             contextSentence: hit.contextSentence,
+            caption: captionFor(hit.video, hit.contextSentence),
           });
           return;
         }
@@ -852,9 +1014,15 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       if (e.key === 'Backspace' && navStackRef.current.length > 0) {
         e.preventDefault();
         handleGoBack();
+      } else if (reviewRef.current) {
+        // The word is already saved, and S would remove it.
+        return;
       } else if ((e.key === 's' || e.key === 'S') && currentEntryRef.current) {
         e.preventDefault();
-        handleToggleSave(currentEntryRef.current);
+        handleToggleSave(
+          currentEntryRef.current,
+          accounts && accountSaved === currentEntryRef.current.word,
+        );
       } else if ((e.key === 'a' || e.key === 'A') && currentEntryRef.current) {
         e.preventDefault();
         pronounceActionRef.current?.();
@@ -906,24 +1074,14 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       if (moveRafId !== null) window.cancelAnimationFrame(moveRafId);
       if (scrollRafId !== null) window.cancelAnimationFrame(scrollRafId);
     };
-  }, [closePopup, handleGoBack, handleToggleSave, lookupWord, pauseVideoIfNeeded]);
+  }, [closePopup, handleGoBack, handleToggleSave, lookupWord, pauseVideoIfNeeded, accountSaved]);
 
   const displayedWord = currentEntry?.word;
   useEffect(() => {
-    if (!accounts || !displayedWord) return;
-    let live = true;
-    const id = ++statusRequest.current;
-    void chrome.runtime
-      .sendMessage({ action: 'account_status', entry: { word: displayedWord } })
-      .then((result) => {
-        if (live && id === statusRequest.current)
-          setAccountSaved(result?.saved ? displayedWord : '');
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [displayedWord]);
+    // Back navigation and a locked lookup have no confirmed bookmark state.
+    if (accounts && accountSaved === undefined && displayedWord && isPopupVisible && !isLoading)
+      void refreshSaveStatus(displayedWord);
+  }, [displayedWord, accountSaved, isLoading, isPopupVisible, refreshSaveStatus]);
   const isCurrentSaved = accounts
     ? !!displayedWord && accountSaved === displayedWord
     : currentEntry
@@ -934,15 +1092,19 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
 
   const handleNativeWordClick = (
     token: string,
-    video: HTMLVideoElement,
-    cueContext: string,
+    cue: NativeCueState,
     event: React.MouseEvent<HTMLButtonElement>,
   ) => {
     event.preventDefault();
     event.stopPropagation();
     const rect = event.currentTarget.getBoundingClientRect();
+    const { video, text, start, end, contextSentence } = cue;
+    const at = video.currentTime;
     pauseVideoIfNeeded(video);
-    lookupWord(token, rectToPageAnchor(rect), { contextSentence: cueContext });
+    lookupWord(token, rectToPageAnchor(rect), {
+      contextSentence,
+      caption: { video, text, start, end, at },
+    });
   };
 
   const handleNativeCueKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -957,7 +1119,8 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     }
   };
 
-  const visibleNativeCue = settings.subtitleModeEnabled ? nativeCue : null;
+  const visibleNativeCue =
+    captionKey && !isPopupVisible && settings.subtitleModeEnabled ? nativeCue : null;
 
   const nativeBarStyle: CSSProperties | undefined = visibleNativeCue
     ? {
@@ -983,7 +1146,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
   return (
     <>
       {/* Subtitle hovered word indicator */}
-      {settings.subtitleModeEnabled && hoveredWordRect && (
+      {captionKey && settings.subtitleModeEnabled && hoveredWordRect && (
         <div
           aria-hidden="true"
           style={{
@@ -1016,14 +1179,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
               key={`${token}-${index}`}
               type="button"
               aria-label={`Look up ${token}`}
-              onClick={(e) =>
-                handleNativeWordClick(
-                  token,
-                  visibleNativeCue.video,
-                  visibleNativeCue.contextSentence,
-                  e,
-                )
-              }
+              onClick={(e) => handleNativeWordClick(token, visibleNativeCue, e)}
               onKeyDown={handleNativeCueKeyDown}
               style={{
                 border: 'none',
@@ -1101,10 +1257,25 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
           wordData={wordData}
           queriedWord={queriedWord}
           errorMessage={errorMessage}
+          lookupUnconfirmed={lookupUnconfirmed}
           saveError={saveError}
-          onUnlock={saveLocked ? openGloss : undefined}
+          saveLabel={accessNeeded}
+          saving={saving}
           selectionCoords={selectionCoords}
           isSaved={isCurrentSaved}
+          review={review}
+          reviewed={reviewed}
+          onRate={rateWord}
+          onSkipReview={() => setReview(undefined)}
+          caption={caption}
+          replaying={replaying}
+          onReplay={() => caption && startReplay(caption)}
+          onLookupPhrase={(phrase) =>
+            lookupWord(phrase, pageAnchorRef.current, {
+              contextSentence: caption?.text,
+              caption,
+            })
+          }
           isPinned={isPinned}
           canGoBack={navStack.length > 0}
           preferredAccent={settings.preferredAccent ?? 'any'}

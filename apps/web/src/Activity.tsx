@@ -186,6 +186,12 @@ export function Activity({ stats, history, words, now, onHistory, busy }: Activi
                     <dd>{minutes(current.ms)}</dd>
                   </div>
                 )}
+                {current.lookups !== undefined && (
+                  <div>
+                    <dt>Lookups</dt>
+                    <dd>{current.lookups}</dd>
+                  </div>
+                )}
                 {added.length > 0 && (
                   <div>
                     <dt>Saved</dt>

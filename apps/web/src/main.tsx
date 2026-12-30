@@ -5,6 +5,9 @@ import './studio.css';
 import { accounts } from '../../../packages/account/src/account.ts';
 import { AccountGate } from './Account.tsx';
 import App from './App.tsx';
+import { upgradeAddress } from './route.ts';
+
+upgradeAddress();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

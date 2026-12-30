@@ -1,3 +1,4 @@
+import { recordLimits } from './libraryRecords.ts';
 import * as z from 'zod/mini';
 import type { SavedWord } from './wordType.ts';
 
@@ -27,7 +28,7 @@ const session = z.strictObject({
   attempts: z.array(attempt).check(z.minLength(1), z.maxLength(12)),
 });
 
-export const MAX_PRACTICE_SESSIONS = 250;
+export const MAX_PRACTICE_SESSIONS = recordLimits.session;
 export const practiceSchema = z.array(session).check(z.maxLength(MAX_PRACTICE_SESSIONS));
 export type PracticeSession = z.infer<typeof session>;
 export type PracticeAttempt = z.infer<typeof attempt>;

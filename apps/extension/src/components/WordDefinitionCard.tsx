@@ -34,14 +34,18 @@ export interface WordDefinitionCardProps {
   queriedWord?: string;
   errorMessage?: string | null;
   audioError?: string | null;
+  lookupUnconfirmed?: boolean;
   saveError?: string | null;
-  // Offered when a save was refused because Gloss is locked.
-  onUnlock?: () => void;
+  // Link or unlock directly from the definition when the account needs it.
+  saveLabel?: string;
+  saving?: boolean;
   isSaved?: boolean;
+  // What the review made a moment ago earned.
+  reviewed?: string;
   canGoBack?: boolean;
   onGoBack?: () => void;
   onLookupWord?: (word: string) => void;
-  onToggleSave?: (entry: DictionaryEntry) => void;
+  onToggleSave?: (entry: DictionaryEntry, remove?: boolean) => void;
   // Keeps the save shortcut on the same meaning as the button.
   onChoose?: (entry: DictionaryEntry) => void;
   playAudio?: (url: string) => void;
@@ -63,9 +67,12 @@ export const WordDefinitionCard = ({
   queriedWord,
   errorMessage,
   audioError,
+  lookupUnconfirmed,
   saveError,
-  onUnlock,
+  saveLabel,
+  saving,
   isSaved,
+  reviewed,
   canGoBack,
   onGoBack,
   onLookupWord,
@@ -121,18 +128,35 @@ export const WordDefinitionCard = ({
     <>
       <div
         style={{
-          boxSizing: 'border-box',
+          display: 'flex',
+          flexDirection: 'column',
           maxHeight: maxBodyHeight,
           overflowY: 'auto',
           overscrollBehavior: 'contain',
-          padding: '12px 16px 14px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            padding: '10px 16px 8px',
+            flexShrink: 0,
+          }}
+        >
           {back}
           {title}
         </div>
-        {body}
+        <div
+          style={{
+            padding: '0 16px 12px',
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
+            minHeight: maxBodyHeight ? Math.min(88, maxBodyHeight / 2) : undefined,
+          }}
+        >
+          {body}
+        </div>
       </div>
       {footer}
     </>
@@ -390,33 +414,40 @@ export const WordDefinitionCard = ({
     </>,
     onToggleSave && (
       <div style={{ padding: '10px 16px 14px', borderTop: `1px solid ${tokens.borderSubtle}` }}>
+        {lookupUnconfirmed && (
+          <p role="status" style={{ margin: '0 0 9px', fontSize: size.small }}>
+            Gloss couldn’t confirm this lookup in your progress.
+          </p>
+        )}
         {(saveError || audioError) && (
           <p role="alert" style={{ margin: '0 0 9px', fontSize: size.small, color: tokens.danger }}>
             {saveError ?? audioError}
           </p>
         )}
-        {onUnlock ? (
-          <button type="button" onClick={onUnlock} style={primary(tokens)}>
-            Unlock to save
+        {saving ? (
+          <button type="button" disabled style={primary(tokens)}>
+            {isSaved ? 'Removing…' : 'Saving…'}
           </button>
-        ) : isSaved ? (
+        ) : isSaved && !saveLabel ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
             <Check size={20} color={tokens.success} />
             <span style={{ flex: 1, fontWeight: 650, color: tokens.success }}>
-              In your wordbook
+              {reviewed ?? 'In your wordbook'}
             </span>
-            <button type="button" onClick={() => onToggleSave(entry)} style={quiet}>
+            <button type="button" onClick={() => onToggleSave(entry, true)} style={quiet}>
               Remove
             </button>
           </div>
         ) : (
           <button
             type="button"
-            onClick={() => onToggleSave(withMeaning(entry, picked.meaning, picked.definition))}
+            onClick={() =>
+              onToggleSave(withMeaning(entry, picked.meaning, picked.definition), !!isSaved)
+            }
             style={primary(tokens)}
           >
             <Bookmark size={18} />
-            Save word
+            {saveLabel ?? (saveError ? 'Try saving again' : 'Save word')}
           </button>
         )}
       </div>

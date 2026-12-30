@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { ArrowRight, Check, CircleCheck, Clock3, RotateCcw, X } from 'lucide-react';
 import { attemptXp, drillSkill, type PracticeAttempt, type SavedWord } from '@gloss/core';
+import { Link } from './Link.tsx';
 import './focusSet.css';
 
 export interface FocusSlot {
@@ -167,9 +168,9 @@ export function FocusRecap({
             Back to Today <ArrowRight />
           </button>
         )}
-        <a className="link-btn" href="#progress">
+        <Link className="link-btn" to="progress">
           See progress <ArrowRight />
-        </a>
+        </Link>
       </div>
     </section>
   );

@@ -40,4 +40,4 @@ export const pages = [
   { id: 'today', title: 'Today' },
   { id: 'wordbook', title: 'Wordbook' },
   { id: 'progress', title: 'Progress' },
-];
+] as const;

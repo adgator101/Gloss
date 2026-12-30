@@ -31,7 +31,20 @@ Gloss uses npm workspaces, React 19, TypeScript 6, Vite 8, Tailwind CSS 4 and Lu
 
 ## Where words and progress live
 
-PostgreSQL is the source of truth for accounts and sessions. The clients encrypt words, sources, notes, practice history, review schedules, XP counters, streaks, goals, lookup history and preferences in a versioned account library. Each save needs confirmation from the API. If another device changed the library, reload before retrying. The browser never queues an offline copy. The app refreshes on focus and every 30 seconds outside active exercises and dialogs.
+PostgreSQL is the source of truth for accounts and sessions. The clients encrypt words, sources, notes, practice history, review schedules, XP counters, streaks, goals, lookup history and preferences in a versioned account library. Each save needs confirmation from the API. If another device changed the library, reload before retrying. The browser never queues an offline copy. The app checks the account revision on focus and every 30 seconds outside active exercises and dialogs. An unchanged library needs no download of study records.
+
+[PostgreSQL storage](apps/api/README.md#how-the-account-library-scales) separates words, practice sessions, activity days and totals. A review commits the updated records and an encrypted index together. Progress includes lifetime counters, up to 371 days of activity and the latest 250 practice sessions. Lookup history keeps up to 50 recent entries during capture. Only successful dictionary matches while the library is available count as lookups. Gloss does not collect a separate stream of product usage events.
+
+**Upgrading a development checkout** requires restarting `npm run dev` to apply the new schema and reloading the rebuilt extension. The next successful save converts an older account. Older builds cannot open a converted library.
+
+| Where | What is there |
+| --- | --- |
+| PostgreSQL | Encrypted library records, accounts, sessions and the public dictionary cache |
+| Extension session storage | A revocable session token and display settings, cleared when the browser closes |
+| Extension IndexedDB | A key that cannot be exported, usable only with that session |
+| Older installations | Words saved before accounts existed, until you import them |
+
+The code for browser-only storage and Google Drive sync remains for that import and for regression tests. Account builds never save words that way. The released beta still does.
 
 <a id="try-gloss-studio-locally"></a>
 
@@ -56,8 +69,11 @@ For local Chromium, run `npm run build:local` and load `apps/extension/dist` unp
 
 1. Load the extension built for this computer and open its popup. A local build links itself to the local account, so it only asks for your passphrase. On the hosted website, choose **Account → Link extension** instead and paste the single-use code into the popup within two minutes.
 2. Unlock again after restarting the browser. The extension has its own encrypted session, because browsers keep extensions and websites apart and Gloss never stores your passphrase.
-3. Select a word on a page and choose Pip. Pick the meaning that fits and choose **Save word**. Gloss keeps the sentence you selected it in, and a YouTube link keeps its video and time. If Gloss is locked, choose **Unlock to save**. The save finishes when you return to the tab.
-4. For an older installation, use **Account → Import previous browser data** on the original origin or in the original extension profile. Check the account and count before confirming. The old copy remains intact. You can also restore an encrypted backup.
+3. Select a word on a page and choose Pip. Pick the meaning that fits and choose **Save word**. Gloss keeps the sentence you selected it in, and a YouTube link keeps its video and time. When prompted, choose **Link to save** or **Unlock to save**. Keep the card open, finish in the new tab and return to your page. If a reply gets lost, **Try saving again** checks the wordbook and keeps an existing entry. **Remove** is a separate action.
+   - In a video, hold **Alt** (**Option** on Mac) and click a caption word. The selectable copy of native captions only appears while you hold the key. Ordinary playback clicks stay with the player. The card shows the whole line. Choose another word to select the phrase between them, then **Look up**. **Replay line** plays the line again and stops at its end. It is available on YouTube and on players with standard caption tracks. With nothing selected, the lookup shortcut (Ctrl+Shift+E, or Command+Shift+E on Mac) opens the caption on screen, so you can do this from the keyboard.
+   - When you look up a saved word that is due, Pip asks what it means first. Choose **Show meaning**, then **I knew it** or **I forgot**. It counts as a flashcard review. **Skip to the full definition** records nothing. Turn this off in the popup with **Let me recall words that are due**.
+4. Open **Account** in the top bar to edit your display name, change your daily goal, make an encrypted backup, import a file or sign out. **Lock this tab** on the web requires your passphrase or recovery key again in that tab. The popup’s **Account and backups** opens this page in the extension.
+5. For an older installation, use **Account → Import previous browser data** on the original origin or in the original extension profile. Check the account and count before confirming. The old copy remains intact. You can also restore an encrypted backup.
 
 ### Today, Wordbook and Progress
 
@@ -65,19 +81,19 @@ For local Chromium, run `npm run build:local` and load `apps/extension/dist` unp
 
 **Today** has four parts. The first says how many words are ready and starts the oldest due review, followed by new words. The others show your level, **Daily recall** and the games. Books with their pages turned outward stand for due words, so you can try to recall them without a hint. Recent words that are safe to show are listed below.
 
-In an empty wordbook, **Add word** asks for a word and definition. You can include the sentence you read it in, or expand **Part of speech, tags and notes** for more details. For examples, choose **More practice → Save and practice lucid** or **Add all five**. Opening Studio alone leaves your wordbook untouched.
+In an empty wordbook, **Add word** asks for a word and definition. You can include the sentence you read it in, or expand **Part of speech, tags and notes** for more details. For examples, choose **More practice → Save and practice lucid** or **Add all five**. Opening Gloss alone leaves your wordbook untouched.
 
 1. Match the meaning, recall the word with the answer hidden, and try a phrase, word form or sentence when one is available. A due review starts with recall. Common phrases include short explanations after you answer.
 2. Choose **Write your own** to compare a sentence with an example or definition. You decide whether the meaning fits. This self-check earns no XP. If there’s no saved context, **Practice my sentence** lets you review the draft. **Save and practice** stores it as wordbook context and starts Sentence builder.
 3. Return on a later day to try the word from memory. **Remember it later** requires a previous success and a correct typed answer on the first recorded attempt for that word on a different local day.
 
-During practice, choose **Focus** to hide navigation and practice up to three words. The set keeps your current exercise, then takes due reviews before new words. **Exit focus** or Escape returns to the exercise with your current answer or writing draft intact. The extension’s **Practice word** shortcut opens Focus directly.
+During practice, choose **Focus** to fill the window with the exercise and practice up to three words. The set keeps your current exercise, then takes due reviews before new words. **Exit focus** or Escape returns to the exercise with your current answer or writing draft intact. Practice started from the extension’s popup opens in Focus.
 
 **See recap** shows each word, first-try results, retries and XP. Each answer already counts when you submit it. The recap adds no extra points. Once you’ve finished your scheduled words, Today shows the next review time and the words you practiced today. Choose **Practice early** for an extra review.
 
 **Wordbook** opens as stacks of books, one for each word. A longer book should stay in memory longer, a thicker one has had more practice, and the colour shows its part of speech. Small collections also show each meaning. **Shelf view** stands the books up, and **Card view** and **List view** show definitions and skill results. Every view keeps your search, tag, filter and sort order. Beside your words, Gloss shows one of them in its sentence and suggests three new ones a day. Open a word for its meaning, estimated memory curve, practice days and a link back to the sentence or video where you found it. Opening it leaves your schedule and scores unchanged. Choose **Need recall** to find words you haven’t practiced from memory and words you missed on your most recent first try.
 
-**Progress** opens with your week, or last week until you practice again. **Save as a picture** draws it on your device with your words and totals, and no sentences, notes or sources. Below it are a calendar of up to a year, an estimate of which words are fading, reviews due in the next two weeks, how your collection grew, where you found your words, personal bests, word skills and ranks. Choose a day to see its reviews, accuracy, XP, time and words.
+**Progress** opens with your week, or last week until you practice again. **Save as a picture** draws it on your device with your words and totals, and no sentences, notes or sources. Below it are a calendar of up to a year, an estimate of which words are fading, reviews due in the next two weeks, how your collection grew, where you found your words, personal bests, word skills and ranks. Choose a day to see its reviews, accuracy, XP, time, recorded lookups and words.
 
 Skill results and per-word history come from up to 250 recorded sessions, including unfinished rounds. Daily totals go back 371 days. Flashcards appear in a word’s review count and memory curve, but never as a tested skill. **Words to revisit** looks at misses in the last 10 sessions. When you next get that skill right on the first try, it drops off the list. Memory percentages are estimates based on your review dates and intervals.
 
@@ -92,6 +108,8 @@ Skill results and per-word history come from up to 250 recorded sessions, includ
 
 Bonuses reward remembering. A first-try answer earns 5, 10, 20 or 30 more after at least 1, 7, 21 or 60 days without the word. Each answer from the third in a row adds 3, a round of five or more without a miss adds 15, and reaching the daily goal adds 20 once a day. Flashcards earn the same for every rating, so choose **Again** whenever it’s true.
 
+Choose the streak challenge beside the flame on Today or Progress. Pick 3, 7, 14 or 30 consecutive days. One lookup or review earns the day. Your current run counts immediately when you change targets. Progress shows bronze, silver, gold and platinum medals for your best streak, total reviews and correct reviews. Their tiers come from lifetime counts and survive a broken streak. Medals add no XP.
+
 Level 2 takes 100 XP and every later level takes 25 more than the one before. Libraries from before this change keep 10 XP for each correct answer. Eight ranks, from Explorer to Lexicographer, each give Pip something to wear. The default goal is 10 reviews. Use the pencil on Today or Progress to choose from 1 to 200. Changing the target leaves your streak and XP intact. A local calendar day with no activity breaks the streak. Re-importing a backup does not award extra XP. When merging independent offline copies, Gloss keeps the higher counter for each total, so overlapping work on separate devices can be undercounted.
 
 ### The extension popup
@@ -102,7 +120,7 @@ The popup looks up words, shows how many are ready and starts practice. Its sett
 
 Open **Sentence builder**, **Match**, **Flashcards** or **Typing recall** directly on Today. With an empty wordbook, each adds five starter words and starts. Expand **More practice** for the daily session. For the reasoning behind the lesson and progress displays, see the [learning design notes](LEARNING.md).
 
-Choose **More practice → Start daily session** on Today. Each session starts with eight exercises, prioritizing due words and recent trouble spots. Exercises use saved definitions, reading context, examples and a small offline collection of word families and common pairings. When a sentence or a word family is unavailable, Studio substitutes another exercise.
+Choose **More practice → Start daily session** on Today. Each session starts with eight exercises, prioritizing due words and recent trouble spots. Exercises use saved definitions, reading context, examples and a small offline collection of word families and common pairings. When a sentence or a word family is unavailable, Gloss substitutes another exercise.
 
 - Select an answer or press its number. For typing and fill-in-the-blank exercises, enter the saved word or phrase. Capitalization, extra spaces and straight or curly apostrophes are interchangeable.
 - In **Sentence builder**, tap or drag tiles into place, or type the first letter of a word. Arrow keys move a placed tile and Backspace takes back the last one. After checking, every tile shows whether it was in the right order. A sentence you’ve built before comes back with two tiles that don’t belong. If none of your words have a suitable sentence, choose a word, write a 3–18 word sentence that includes it and select **Save and practice**.
@@ -115,7 +133,9 @@ Choose **More practice → Start daily session** on Today. Each session starts w
 
 ### Deploying Gloss
 
-Serve the app and proxy `/v1/*` to the API on the same HTTPS origin. Configure the exact installed extension origins on the server. Set `GLOSS_STUDIO_ORIGIN` to the public HTTPS app origin without a trailing slash and run `npm run build:production`. This builds Studio, both extensions and the landing site and runs the artifact checks. The standalone static files alone cannot provide account access. A build with no configured extension origin cannot link to an account. See [deployment checks](SECURITY.md#before-release).
+Serve the app and proxy `/v1/*` to the API on the same HTTPS origin. Pages have real addresses such as `/wordbook`, so serve `index.html` for any path that is not a file. `apps/web/vercel.json` does this on Vercel. Configure the exact installed extension origins on the server. Set `GLOSS_STUDIO_ORIGIN` to the public HTTPS app origin without a trailing slash and run `npm run build:production`. This builds the app, both extensions and the landing site and runs the artifact checks. The standalone static files alone cannot provide account access. A build with no configured extension origin cannot link to an account. See [deployment checks](SECURITY.md#before-release).
+
+The [Studio deployment and extension linking plan](docs/studio-deployment.md) covers staging, production setup, store identities, and the Firefox rollout.
 
 ## Development
 
@@ -140,7 +160,8 @@ npm run build:extension  # Chromium -> apps/extension/dist
 npm run build:firefox    # Firefox  -> apps/extension/dist-firefox
 npm run build:landing    # Static   -> apps/landing/dist
 npm run build:web        # Static   -> apps/web/dist
-npm run check:security   # After the app and both extension builds
+# build:local already checks security. To repeat that check on local artifacts
+GLOSS_LOCAL_BUILD=1 GLOSS_STUDIO_ORIGIN=http://localhost:5173 npm run check:security
 npm audit --audit-level=high
 ```
 
@@ -161,3 +182,5 @@ npm run test:account     # Rebuild and test the real account path through Postgr
 The app regression build uses its own dist-regression directory. The extension and account tests overwrite dist directories. Never distribute them. The older app and extension regression suites explicitly enable the beta storage path with `GLOSS_OFFLINE_TEST=1`. The separate account test uses PostgreSQL and two browser profiles with external Google and dictionary fixtures. Run a fresh production build before packaging. Chromium exercises page selection, popup controls, messaging, accessibility, account storage and shared progress. Firefox uses WebDriver BiDi and a temporary copy of the add-on to verify practice history, legacy Drive migration, automatic uploads and locking. The PostgreSQL suite creates a temporary socket-only cluster and runs the API under a restricted database role. It ignores `DATABASE_URL`. See the [release checklist](SECURITY.md#before-release) for live checks.
 
 See [CONTEXT.md](CONTEXT.md) for the complete product roadmap, API flow map, and security/encryption architecture.
+
+See [Extension gaps and future features](docs/extension-roadmap.md) for the capture, source, and in-browser review backlog.

@@ -37,6 +37,16 @@ The aim is for a learner to return for a short challenge and remember their own 
 
 The board counts distinct successful typing and context attempts among current saved words from the last 250 sessions, grouped by the local day each session started. Up to three count each day. Resuming reads the encrypted history and selects remaining words by review date. Repeated guesses at one word cannot fill the board. Using a hint still counts toward a star. A star records participation and successful completion, including a retry. Check later first-try recall separately when evaluating learning.
 
+## While reading and watching
+
+| Reference | Decision for Gloss |
+| --- | --- |
+| [Language Reactor](https://languagereactor.com/help/basic) repeats the current subtitle with one key, and [asbplayer](https://github.com/killergerbah/asbplayer) seeks to its start. | **Replay line** plays the caption from its start and stops at its end, so a learner can hear the word in use before deciding on a meaning. |
+| [VocTap](https://www.voctap.com/supported-platforms) lets a learner pick a whole expression from a caption. | Two taps select everything between two words, so “break the ice” is saved as one item with its line. |
+| [Rememberry](https://www.rememberry.in/features/in-page-highlights) reviews saved words on the page where they turn up. | Ask only when a word is due and the learner has already looked it up. Never interrupt reading, never mark words on the page, and always offer the definition. |
+
+Looking a word up again is a sign that it was needed, which makes it a natural moment to recall. The prompt is self-rated because the word is already visible, so typing it would test nothing. It pays the same as a flashcard, whichever answer is chosen. We found no study that measures recall prompts during browsing, so treat the benefit as untested.
+
 ## How to evaluate it
 
 Use a fresh browser profile with the development extension and a sample sentence. Ask a learner to save a word and practice it without directions. Watch where they hesitate. After finishing, ask them to explain what they earned, what they can remember and when the word will return.

@@ -30,6 +30,7 @@ import type {
 interface Lookup {
   word: string;
   loading?: boolean;
+  lookupUnconfirmed?: boolean;
   data: DictionaryResponse | null;
   error?: string;
 }
@@ -49,6 +50,7 @@ export function Popup() {
   const [trail, setTrail] = useState<Lookup[]>([]);
   const [page, setPage] = useState<'home' | 'settings'>('home');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [audio, setAudio] = useState<{ playing?: boolean; error?: string }>({});
   const request = useRef(0);
@@ -109,6 +111,7 @@ export function Popup() {
     setLookup({
       word,
       data: result?.data ?? null,
+      lookupUnconfirmed: result?.lookupUnconfirmed,
       error: result?.ok ? undefined : (result?.error ?? 'Could not look up this word. Try again.'),
     });
     if (accounts && result?.ok) void wordService.getSearchHistory().then(setRecent, () => {});
@@ -120,14 +123,24 @@ export function Popup() {
     setInput('');
   }
   async function toggleSave(entry: DictionaryEntry) {
+    if (saving) return;
+    setSaving(true);
+    const id = request.current;
     setSaveError('');
     try {
-      const { list } = await wordService.toggleSavedWord(entry, {
-        preferredAccent: settings.preferredAccent,
-      });
+      const list = bookmark
+        ? await wordService.removeSavedWord(entry.word, bookmark.savedAt)
+        : (
+            await wordService.toggleSavedWord(entry, {
+              keep: true,
+              preferredAccent: settings.preferredAccent,
+            })
+          ).list;
       setWords(list.filter((w) => !w.deletedAt));
     } catch (cause) {
-      setSaveError(reason(cause, 'Could not update your wordbook.'));
+      if (id === request.current) setSaveError(reason(cause, 'Could not update your wordbook.'));
+    } finally {
+      setSaving(false);
     }
   }
   function speak(word: string) {
@@ -161,8 +174,8 @@ export function Popup() {
 
   const progress = learningProgress(stats, now);
   const entry = Array.isArray(lookup?.data) ? lookup.data[0] : undefined;
-  const saved =
-    !!entry && words.some((w) => w.word.toLowerCase() === entry.word.trim().toLowerCase());
+  const bookmark =
+    entry && words.find((w) => w.word.toLowerCase() === entry.word.trim().toLowerCase());
   const { due, fresh, shown } = useMemo(() => {
     const isNew = (w: SavedWord) => getWordSRS(w, now).status === 'new';
     const waiting = words.filter((w) => !isNew(w) && isDueForReview(w, now));
@@ -263,8 +276,10 @@ export function Popup() {
                     errorMessage={lookup.error}
                     audioError={audio.error}
                     playingAudio={audio.playing}
+                    saving={saving}
+                    lookupUnconfirmed={lookup.lookupUnconfirmed}
                     saveError={saveError}
-                    isSaved={saved}
+                    isSaved={!!bookmark}
                     canGoBack={trail.length > 0}
                     onGoBack={() => {
                       const last = trail.at(-1)!;

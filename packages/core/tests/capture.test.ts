@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cleanSourceUrl, entryToSavedWord, sourceLink, withMeaning } from '../src/index.ts';
+import {
+  baseForm,
+  cleanSourceUrl,
+  entryToSavedWord,
+  isWorthRecalling,
+  scheduleReview,
+  sourceLink,
+  withMeaning,
+} from '../src/index.ts';
 
 test('source addresses keep a validated video and time and drop everything else', () => {
   const watch = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=private&si=tracker';
@@ -70,4 +78,41 @@ test('the chosen meaning is the one that gets saved', () => {
   assert.equal(entryToSavedWord(withMeaning(entry, 1, 0)).partOfSpeech, 'verb');
   assert.equal(withMeaning(entry, 5, 0), entry);
   assert.equal(entry.meanings[0].definitions[0].definition, 'A flying mammal.');
+});
+
+test('a pointer to a base phrase is followed, and a real meaning is kept', () => {
+  const entry = (...definitions: string[]) => [
+    {
+      word: 'x',
+      phonetics: [],
+      meanings: [
+        { partOfSpeech: 'verb', definitions: definitions.map((definition) => ({ definition })) },
+      ],
+    },
+  ];
+  assert.equal(baseForm(entry('simple past of break the ice')), 'break the ice');
+  assert.equal(
+    baseForm(entry('third-person singular simple present indicative of put up with')),
+    'put up with',
+  );
+  assert.equal(baseForm(entry('present participle and gerund of give up')), 'give up');
+  assert.equal(baseForm(entry('plural of leaf', 'plural of leave')), undefined);
+  assert.equal(baseForm(entry('past of see', 'A tool for cutting wood.')), undefined);
+  assert.equal(baseForm(entry('To start to get to know people.')), undefined);
+});
+
+test('a saved word is worth recalling when due, but not on the day it was saved', () => {
+  const now = new Date('2026-03-07T11:00:00').getTime();
+  const word = {
+    word: 'lucid',
+    definition: 'Clear.',
+    partOfSpeech: 'adjective',
+    phonetic: null,
+    savedAt: now - 3_600_000,
+  };
+  assert.equal(isWorthRecalling(word, now), false);
+  assert.equal(isWorthRecalling({ ...word, savedAt: now - 86_400_000 }, now), true);
+  const srs = scheduleReview(undefined, 'good', now);
+  assert.equal(isWorthRecalling({ ...word, srs }, now), false);
+  assert.equal(isWorthRecalling({ ...word, srs }, srs.dueAt), true);
 });

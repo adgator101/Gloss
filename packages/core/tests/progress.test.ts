@@ -4,6 +4,7 @@ import {
   ACTIVITY_WINDOW,
   DEFAULT_LEARNING_STATS,
   changeDailyGoal,
+  changeStreakTarget,
   learningProgress,
   mergeStats,
   statsSchema,
@@ -79,4 +80,23 @@ test('sync combines adjacent streaks, bounded daily counts and explicit goal edi
   assert.equal(withLegacyGoal(changeDailyGoal(empty, 10), 15).dailyGoal, 10);
   assert.throws(() => changeDailyGoal(empty, 0));
   assert.throws(() => changeDailyGoal(empty, 201));
+});
+
+test('a streak target survives sync independently of reviews, daily goals and streak resets', () => {
+  const first = changeStreakTarget(empty, 7, date(1));
+  const target = changeStreakTarget(first, 14, date(2));
+  const active = updateStatsAfterLookup(changeDailyGoal(first, 15, date(3)), date(3));
+  for (const stats of [mergeStats(active, target), mergeStats(target, active)]) {
+    assert.ok(statsSchema.safeParse(stats).success);
+    assert.equal(stats.dailyGoal, 15);
+    assert.equal(learningProgress(stats, date(3)).streakTarget, 14);
+    assert.equal(learningProgress(stats, date(3)).streak, 1);
+    assert.equal(learningProgress(stats, date(5)).streak, 0);
+    assert.equal(learningProgress(stats, date(5)).bestStreak, 1);
+    assert.equal(learningProgress(stats, date(5)).xp, 0);
+  }
+  assert.throws(() => changeStreakTarget(empty, 5));
+  assert.ok(
+    !statsSchema.safeParse({ ...target, streakTarget: { days: 100, updatedAt: 1 } }).success,
+  );
 });

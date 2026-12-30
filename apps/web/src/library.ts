@@ -153,7 +153,10 @@ export async function accessLibrary(next?: Library): Promise<Library> {
     const account = await saveAccount({ ...next.account, data });
     return { ...next, account, revision: account.version };
   }
-  const account = await readAccount();
+  return accountLibrary(await readAccount());
+}
+
+export async function accountLibrary(account: Snapshot): Promise<Library> {
   const { savedWords, stats, practice } = account.data;
   return validate({
     account,

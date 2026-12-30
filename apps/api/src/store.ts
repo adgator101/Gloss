@@ -1,5 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import type { DictionaryResponse } from '@gloss/core/wordType';
+import type { DictionaryEntry } from '@gloss/core/wordType';
+
+import {
+  AccountLimitError,
+  applyMemoryPatch,
+  readLibrary,
+  writeLibrary,
+  type LibraryRow,
+} from './libraryStore.ts';
+import type { LibraryPatch, LibraryRecord } from '@gloss/core/libraryRecords';
+export { AccountLimitError, type LibraryRow } from './libraryStore.ts';
 
 export type RecordType = 'word' | 'practice' | 'stats' | 'deck' | 'settings';
 
@@ -31,11 +41,6 @@ export interface VaultHeaderRow {
 export const RECORD_PAGE_SIZE = 20;
 const RECORD_LIMIT = 10_000;
 const BYTE_LIMIT = 16 * 1024 * 1024;
-export class AccountLimitError extends Error {}
-export interface LibraryRow {
-  version: number;
-  envelope: string;
-}
 export interface VaultRecordRow {
   revision?: number;
   userId: string;
@@ -68,8 +73,8 @@ export interface PhraseologyEnrichment {
 
 export interface DictionaryCacheRow {
   wordKey: string;
-  source: 'free-dictionary' | 'wiktionary' | 'datamuse' | 'not-found';
-  entryJson: DictionaryResponse;
+  source: 'free-dictionary' | 'wiktionary' | 'datamuse';
+  entryJson: DictionaryEntry[];
   lexicalJson: LexicalData | null;
   enrichmentJson: PhraseologyEnrichment | null;
   expiresAt: number;
@@ -81,8 +86,14 @@ export interface PutRecordResult {
 }
 
 export interface ApiStore {
-  getLibrary(userId: string): Promise<LibraryRow | null>;
-  putLibrary(userId: string, expected: number, envelope: string): Promise<number | null>;
+  getLibraryVersion(userId: string): Promise<number | null>;
+  getLibrary(userId: string, since?: number): Promise<LibraryRow | null>;
+  putLibrary(
+    userId: string,
+    expected: number,
+    envelope: string,
+    patch?: LibraryPatch,
+  ): Promise<number | null>;
   consumePairing(hash: Uint8Array, now: number): Promise<string | null>;
   upsertGoogleUser(googleSub: string, email: string): Promise<UserRow>;
   getUserById(userId: string): Promise<UserRow | null>;
@@ -139,14 +150,29 @@ export interface ApiStore {
 const MAX_RATE_BUCKETS = 10_000;
 
 export class MemoryApiStore implements ApiStore {
+  private createdVersions = new WeakMap<LibraryRecord, number>();
   private libraries = new Map<string, LibraryRow>();
   private cursor = 0;
-  async getLibrary(userId: string) {
-    return this.libraries.get(userId) ?? null;
+  async getLibraryVersion(userId: string) {
+    return this.libraries.get(userId)?.version ?? null;
   }
-  async putLibrary(userId: string, expected: number, envelope: string) {
-    if ((this.libraries.get(userId)?.version ?? 0) !== expected) return null;
-    this.libraries.set(userId, { envelope, version: expected + 1 });
+  async getLibrary(userId: string, since = 0) {
+    const current = this.libraries.get(userId);
+    if (!current?.records || !since) return current ?? null;
+    return {
+      ...current,
+      records: current.records.filter((row) => (this.createdVersions.get(row) ?? 0) > since),
+    };
+  }
+  async putLibrary(userId: string, expected: number, envelope: string, patch?: LibraryPatch) {
+    const current = this.libraries.get(userId);
+    if ((current?.version ?? 0) !== expected || (current?.records && !patch)) return null;
+    const next: LibraryRow = { envelope, version: expected + 1 };
+    if (patch) {
+      next.records = applyMemoryPatch(current, envelope, patch);
+      for (const row of patch.insert) this.createdVersions.set(row, next.version);
+    }
+    this.libraries.set(userId, next);
     return expected + 1;
   }
   async consumePairing(hash: Uint8Array, now: number) {
@@ -387,7 +413,7 @@ export interface SqlPool {
     text: string,
     values?: unknown[],
   ): Promise<{ rows: Row[]; rowCount: number | null }>;
-  connect(): Promise<SqlClient & { release(): void }>;
+  connect(): Promise<SqlClient & { release(destroy?: boolean): void }>;
 }
 
 /**
@@ -410,7 +436,8 @@ export class PostgresApiStore implements ApiStore {
              AND (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls))
            AND NOT has_schema_privilege(current_user,'public','CREATE')
            AND current_setting('server_version_num')::int >= 150000 AS active
-       FROM unnest(ARRAY['users','sessions','vaults','vault_records','usage_quotas','account_libraries']) t(name)
+       FROM unnest(ARRAY['users','sessions','vaults','vault_records','usage_quotas','account_libraries',
+          'library_entries','library_words','library_practice_sessions','library_activity_days','library_stats']) t(name)
        JOIN pg_class c ON c.oid=t.name::regclass`,
     );
     if (!result.rows[0]?.active) {
@@ -418,26 +445,26 @@ export class PostgresApiStore implements ApiStore {
     }
   }
 
-  async getLibrary(userId: string) {
-    return this.withTenant(userId, async (client) => {
-      const { rows } = await client.query<{ version: string; envelope: string }>(
-        'SELECT version,envelope FROM account_libraries WHERE user_id=$1',
-        [userId],
-      );
-      return rows[0] ? { version: Number(rows[0].version), envelope: rows[0].envelope } : null;
-    });
-  }
-
-  async putLibrary(userId: string, expected: number, envelope: string) {
+  // Polls and account inspection only need the revision. Keep the potentially
+  // multi-megabyte envelope out of the query result and the Node process.
+  async getLibraryVersion(userId: string) {
     return this.withTenant(userId, async (client) => {
       const { rows } = await client.query<{ version: string }>(
-        expected === 0
-          ? 'INSERT INTO account_libraries(user_id,envelope,version) VALUES($1,$2,1) ON CONFLICT DO NOTHING RETURNING version'
-          : 'UPDATE account_libraries SET envelope=$2, version=version+1,updated_at=now() WHERE user_id=$1 AND version=$3 RETURNING version',
-        expected === 0 ? [userId, envelope] : [userId, envelope, expected],
+        'SELECT version FROM account_libraries WHERE user_id=$1',
+        [userId],
       );
       return rows[0] ? Number(rows[0].version) : null;
     });
+  }
+
+  async getLibrary(userId: string, since = 0) {
+    return this.withTenant(userId, (client) => readLibrary(client, userId, since));
+  }
+
+  async putLibrary(userId: string, expected: number, envelope: string, patch?: LibraryPatch) {
+    return this.withTenant(userId, (client) =>
+      writeLibrary(client, userId, expected, envelope, patch),
+    );
   }
 
   async consumePairing(hash: Uint8Array, now: number) {
@@ -460,6 +487,7 @@ export class PostgresApiStore implements ApiStore {
     fn: (client: SqlClient) => Promise<T>,
   ): Promise<T> {
     const client = await this.pool.connect();
+    let discard = false;
     try {
       await client.query('BEGIN');
       await client.query('SELECT set_config($1, $2, true)', [setting, value]);
@@ -467,10 +495,15 @@ export class PostgresApiStore implements ApiStore {
       await client.query('COMMIT');
       return result;
     } catch (err) {
-      await client.query('ROLLBACK').catch(() => undefined);
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        // A connection with unresolved tenant state must never return to the pool.
+        discard = true;
+      }
       throw err;
     } finally {
-      client.release();
+      client.release(discard);
     }
   }
 
@@ -773,12 +806,12 @@ export class PostgresApiStore implements ApiStore {
     const res = await this.pool.query<{
       word_key: string;
       source: DictionaryCacheRow['source'];
-      entry_json: DictionaryResponse;
+      entry_json: DictionaryEntry[];
       lexical_json: LexicalData | null;
       public_enrichment_json: PhraseologyEnrichment | null;
       expires_at: Date;
     }>(
-      'SELECT * FROM dictionary_cache WHERE word_key = $1 AND expires_at > to_timestamp($2 / 1000.0)',
+      'SELECT * FROM dictionary_cache WHERE word_key = $1 AND public_entry AND expires_at > to_timestamp($2 / 1000.0)',
       [wordKey, now],
     );
     const r = res.rows[0];
@@ -795,12 +828,13 @@ export class PostgresApiStore implements ApiStore {
 
   async putDictionaryCache(row: DictionaryCacheRow): Promise<void> {
     await this.pool.query(
-      `INSERT INTO dictionary_cache (word_key, source, entry_json, lexical_json, public_enrichment_json, expires_at, updated_at)
-       VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, to_timestamp($6 / 1000.0), NOW())
+      `INSERT INTO dictionary_cache (word_key, source, entry_json, lexical_json, public_enrichment_json, expires_at, updated_at, public_entry)
+       VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, to_timestamp($6 / 1000.0), NOW(), TRUE)
        ON CONFLICT (word_key) DO UPDATE SET
          source = EXCLUDED.source,
          entry_json = EXCLUDED.entry_json,
-         lexical_json = COALESCE(EXCLUDED.lexical_json, dictionary_cache.lexical_json),
+         lexical_json = EXCLUDED.lexical_json,
+         public_entry = TRUE,
          public_enrichment_json = EXCLUDED.public_enrichment_json,
          expires_at = EXCLUDED.expires_at,
          updated_at = NOW()`,
@@ -817,7 +851,7 @@ export class PostgresApiStore implements ApiStore {
 
   async patchDictionaryLexical(wordKey: string, lexical: LexicalData): Promise<void> {
     await this.pool.query(
-      'UPDATE dictionary_cache SET lexical_json = $2::jsonb, updated_at = NOW() WHERE word_key = $1',
+      'UPDATE dictionary_cache SET lexical_json = $2::jsonb, updated_at = NOW() WHERE word_key = $1 AND public_entry AND expires_at > NOW()',
       [wordKey, JSON.stringify(lexical)],
     );
   }
@@ -827,7 +861,7 @@ export class PostgresApiStore implements ApiStore {
     enrichment: PhraseologyEnrichment,
   ): Promise<void> {
     await this.pool.query(
-      'UPDATE dictionary_cache SET public_enrichment_json = $2::jsonb, updated_at = NOW() WHERE word_key = $1',
+      'UPDATE dictionary_cache SET public_enrichment_json = $2::jsonb, updated_at = NOW() WHERE word_key = $1 AND public_entry AND expires_at > NOW()',
       [wordKey, JSON.stringify(enrichment)],
     );
   }

@@ -428,3 +428,14 @@ body {
     transition: none !important;
   }
 }
+
+.settings section > p {
+  color: var(--muted);
+  line-height: 1.4;
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.door > p {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}

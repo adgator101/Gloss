@@ -148,7 +148,7 @@ export function Today(props: Props) {
     </p>
   );
   const goal = <Goal {...{ stats, progress, busy }} edit={editGoal} />;
-  const level = <LevelCard {...{ stats, progress, now }} />;
+  const level = <LevelCard {...{ stats, progress, now, busy }} editStreak={props.editStreak} />;
   if (!next)
     return (
       <div className="today first-visit">

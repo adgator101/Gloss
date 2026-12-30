@@ -1,0 +1,200 @@
+.medal {
+  --metal: #e5e8f2;
+  --rim: #9299af;
+  --icon: #626a85;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 10px;
+  border-radius: 50%;
+  color: var(--icon);
+  background: var(--metal);
+  border: 3px solid var(--rim);
+  box-shadow:
+    inset 0 3px #ffffff80,
+    inset 0 -3px #0001;
+}
+.medal::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border: 1px solid var(--rim);
+  border-radius: 50%;
+}
+.medal svg {
+  width: 46%;
+  height: 46%;
+}
+.medal[data-tier='0'] {
+  --metal: #ffbc87;
+  --rim: #b3582c;
+  --icon: #733014;
+}
+.medal[data-tier='1'] {
+  --metal: #e4ebfa;
+  --rim: #7685a7;
+  --icon: #344267;
+}
+.medal[data-tier='2'] {
+  --metal: #ffda63;
+  --rim: #c17a01;
+  --icon: #7c4300;
+}
+.medal[data-tier='3'] {
+  --metal: #adf4e3;
+  --rim: #188877;
+  --icon: #095346;
+}
+.medal i {
+  position: absolute;
+  width: 78%;
+  height: 42%;
+  top: 85%;
+  clip-path: polygon(
+    15% 0,
+    85% 0,
+    100% 100%,
+    70% 81%,
+    53% 100%,
+    50% 45%,
+    45% 100%,
+    27% 81%,
+    0 100%
+  );
+  background: var(--rim);
+}
+.medals > p {
+  margin-top: 4px;
+}
+.medals ul,
+.new-medals {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.medals ul {
+  margin-top: 18px;
+}
+.medals li,
+.new-medals > div {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex: 1 1 260px;
+  background: var(--soft);
+  border-radius: 14px;
+  padding: 16px;
+}
+.medals li > div {
+  flex: 1;
+}
+.medals progress,
+.streak-preview progress {
+  margin: 9px 0 4px;
+  color: var(--brand);
+}
+.medals li b {
+  font-size: 14px;
+}
+.new-medals > div {
+  background: var(--sun);
+  color: var(--ink);
+}
+.new-medals strong {
+  display: block;
+  font-size: 19px;
+}
+.streak-preview {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  background: var(--sun);
+  padding: 18px;
+  border-radius: 16px;
+  margin-bottom: 18px;
+}
+.streak-preview strong {
+  display: block;
+  font-size: 28px;
+  line-height: 1.2;
+}
+.streak-preview progress,
+.streak-preview p {
+  grid-column: 1/-1;
+}
+.streak-preview progress {
+  height: 10px;
+  margin: 0;
+  background: #1b1d3f21;
+  color: var(--ink);
+}
+.streak-options {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.streak-options button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 2px;
+}
+.streak-options button:hover {
+  border-color: var(--muted);
+}
+.streak-options button[aria-pressed='true'] {
+  background: var(--soft);
+  border-color: var(--brand);
+}
+.streak-options strong {
+  margin-top: 6px;
+}
+.streak-options .earned {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--good);
+}
+.streak-picker > p {
+  color: var(--muted);
+}
+.streak-picker > .primary {
+  width: 100%;
+  margin-top: 18px;
+}
+@media (max-width: 480px) {
+  .streak-options {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .streak-options button {
+    padding: 8px;
+  }
+  .medal {
+    width: 42px;
+    height: 42px;
+  }
+  .medals li {
+    padding: 12px;
+    gap: 10px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .new-medals .medal,
+  .streak-preview .medal {
+    animation: win-medal 0.5s cubic-bezier(0.2, 1.5, 0.45, 1) both;
+  }
+  @keyframes win-medal {
+    from {
+      opacity: 0;
+      transform: rotate(-25deg) scale(0.6);
+    }
+  }
+}

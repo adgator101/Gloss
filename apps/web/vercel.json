@@ -1,4 +1,5 @@
 {
+  "rewrites": [{ "source": "/((?!v1/|api/|assets/).*)", "destination": "/index.html" }],
   "headers": [
     {
       "source": "/(.*)",

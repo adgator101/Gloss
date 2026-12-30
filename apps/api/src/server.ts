@@ -1,12 +1,18 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRemoteJWKSet, EncryptJWT, jwtDecrypt, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import * as z from 'zod/mini';
 import { isLookupCandidate, sanitizeWord } from '@gloss/core/dictionary';
+import { libraryPatch, oversizedLibraryPatch } from '@gloss/core/libraryRecords';
+import { LibraryConflict } from './libraryStore.ts';
 import type { ApiConfig } from './config.ts';
 import { AccountLimitError, RECORD_PAGE_SIZE } from './store.ts';
 import type { ApiStore, RecordType, UserRow } from './store.ts';
-import { lookupLexicalRelations, lookupWordCached } from './services/dictionaryProxy.ts';
+import {
+  isPublicWord,
+  lookupLexicalRelations,
+  lookupWordCached,
+} from './services/dictionaryProxy.ts';
 import {
   enrichWordPhraseology,
   evaluateSentence,
@@ -59,8 +65,9 @@ const recordPutSchema = z.strictObject({
 });
 const libraryPutSchema = z.strictObject({
   expectedVersion: z.int().check(z.nonnegative()),
+  patch: z.optional(libraryPatch),
   envelope: z.strictObject({
-    format: z.literal('gloss-sync-vault'),
+    format: z.enum(['gloss-sync-vault', 'gloss-library']),
     ownerId: z.uuid(),
     schemaVersion: z.literal(1),
     cipher: z.literal('AES-256-GCM'),
@@ -168,6 +175,9 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
   const fetchFn = deps.fetchFn ?? fetch;
   const verifyKey = deps.verifyKey ?? DEFAULT_JWKS;
   const now = deps.now ?? Date.now;
+  const bucketSecret = createHmac('sha256', config.sessionKey ?? randomBytes(32))
+    .update('gloss/rate-limit/v1')
+    .digest();
 
   async function sealFlow(flow: z.infer<typeof flowSchema>) {
     if (!config.sessionKey) throw new HttpError(503, 'Google sign-in is not configured.');
@@ -220,7 +230,8 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
   }
 
   async function enforceRateLimit(bucket: string, limit: number, windowMs: number) {
-    const result = await store.consumeRateLimit(bucket, limit, windowMs, now());
+    const key = createHmac('sha256', bucketSecret).update(bucket).digest('hex');
+    const result = await store.consumeRateLimit(key, limit, windowMs, now());
     if (!result.allowed) throw new HttpError(429, 'Too many requests. Please slow down.');
   }
 
@@ -402,13 +413,29 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         const { user } = await requireAuth(req);
         await enforceRateLimit('library:' + user.id, 180, 60_000);
         if (method === 'GET') {
-          return send(200, { ownerId: user.id, library: await store.getLibrary(user.id) });
+          if (url.searchParams.get('view') === 'version') {
+            const version = await store.getLibraryVersion(user.id);
+            return send(200, { ownerId: user.id, library: version === null ? null : { version } });
+          }
+          const since = Number(url.searchParams.get('since') ?? 0);
+          if (!Number.isSafeInteger(since) || since < 0)
+            throw new HttpError(400, 'Invalid library revision.');
+          return send(200, { ownerId: user.id, library: await store.getLibrary(user.id, since) });
         }
-        const parsed = libraryPutSchema.safeParse(await readJsonBody(req, 16 * 1024 * 1024));
+        const body = await readJsonBody(req, 16 * 1024 * 1024);
+        if (oversizedLibraryPatch(body)) throw new HttpError(413, 'Too many library records.');
+        const parsed = libraryPutSchema.safeParse(body);
         if (!parsed.success) throw new HttpError(400, 'Invalid encrypted library.');
-        const { expectedVersion, envelope } = parsed.data;
+        const { expectedVersion, envelope, patch } = parsed.data;
+        if ((envelope.format === 'gloss-library') !== !!patch)
+          throw new HttpError(400, 'Invalid library format.');
         if (envelope.ownerId !== user.id) throw new HttpError(403, 'Account changed.');
-        const version = await store.putLibrary(user.id, expectedVersion, JSON.stringify(envelope));
+        const version = await store.putLibrary(
+          user.id,
+          expectedVersion,
+          JSON.stringify(envelope),
+          patch,
+        );
         if (!version) throw new HttpError(409, 'Reload the current library.');
         return send(200, { version });
       }
@@ -486,21 +513,18 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         return send(200, { record: result.record });
       }
 
-      // ─── Cached Dictionary & Datamuse Lexical Enrichment Proxy ───
-      const lexMatch = /^\/v1\/dictionary\/([^/]+)\/lexical$/.exec(path);
-      if (method === 'GET' && lexMatch) {
+      const dictionary = /^\/v1\/dictionary\/([^/]+)(\/lexical)?$/.exec(path);
+      if (method === 'GET' && dictionary) {
         await enforceRateLimit(`dict:${clientIp(req)}`, 90, 60_000);
-        const word = decodeURIComponent(lexMatch[1]);
-        const result = await lookupLexicalRelations(word, store, config, fetchFn);
-        return send(200, result);
-      }
-
-      const dictMatch = /^\/v1\/dictionary\/([^/]+)$/.exec(path);
-      if (method === 'GET' && dictMatch) {
-        await enforceRateLimit(`dict:${clientIp(req)}`, 90, 60_000);
-        const word = decodeURIComponent(dictMatch[1]);
-        const result = await lookupWordCached(word, store, config, fetchFn);
-        return send(200, result);
+        let word: string;
+        try {
+          word = decodeURIComponent(dictionary[1]);
+        } catch {
+          throw new HttpError(400, 'Invalid word or phrase.');
+        }
+        if (!isLookupCandidate(word)) throw new HttpError(400, 'Invalid word or phrase.');
+        const lookup = dictionary[2] ? lookupLexicalRelations : lookupWordCached;
+        return send(200, await lookup(word, store, config, fetchFn));
       }
 
       // Only a server-sourced public definition is eligible for the shared cache.
@@ -516,7 +540,9 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         const publicLookup = parsed.data.definition === undefined;
         let definition = parsed.data.definition?.trim();
         if (publicLookup) {
-          const cached = await store.getDictionaryCache(wordKey, now());
+          const cached = isPublicWord(wordKey)
+            ? await store.getDictionaryCache(wordKey, now())
+            : null;
           if (cached?.enrichmentJson) {
             return send(200, { cached: true, enrichment: cached.enrichmentJson });
           }
@@ -536,7 +562,8 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
           config.ai,
           fetchFn,
         );
-        if (publicLookup) await store.patchDictionaryEnrichment(wordKey, enrichment);
+        if (publicLookup && isPublicWord(wordKey))
+          await store.patchDictionaryEnrichment(wordKey, enrichment);
         return send(200, { cached: false, enrichment });
       }
 
@@ -582,6 +609,8 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
 
       return send(404, { error: 'Not found.' });
     } catch (error) {
+      if (error instanceof LibraryConflict)
+        return send(409, { error: 'Reload the current library.' });
       if (error instanceof AccountLimitError)
         return send(413, { error: 'Account record storage limit reached.' });
       if (error instanceof HttpError) return send(error.status, { error: error.message });

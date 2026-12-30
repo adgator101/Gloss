@@ -2,9 +2,9 @@
 
 This file is the **single source of truth** for designers, developers, and AI assistants working on **Gloss** inside this monorepo:
 - `packages/core` (`@gloss/core`) — shared Chrome-free types, SM-2, dictionary normalization, sync merges, validation, export/import and encrypted vaults
-- `packages/backup-ui` (`@gloss/backup-ui`) — shared backup and recovery dialogs for the extension and Studio
+- `packages/backup-ui` (`@gloss/backup-ui`) — shared backup and recovery dialogs for the extension and the app
 - `apps/extension` (`@gloss/extension`) — Chrome & Firefox MV3 browser extension
-- `apps/web` (`@gloss/web`) — **Gloss Studio**, the core web application (Words Arsenal & practice studio)
+- `apps/web` (`@gloss/web`) — the Gloss app (Words Arsenal and practice)
 - `apps/api` (`@gloss/api`) — Phase 4 backend API (PostgreSQL + FORCE RLS schema, revocable PKCE auth, E2EE vault sync, cached dictionary proxy, AI sentence coach, ephemeral speech assessment)
 - `apps/landing` (`@gloss/landing`) — public marketing website (formerly standalone `gloss-website`)
 
@@ -20,6 +20,19 @@ The [account flow](README.md#where-words-and-progress-live) supersedes local-fir
 
 **Read this section before continuing.** It records the development checkout at handoff. The phase descriptions below also contain old designs, beta behavior and proposed features. The latest work has not been deployed or approved by the user. The immediate design scope is **Gloss Studio** in `apps/web`, including the same Studio bundled in the extension. Leave the landing site and popup design alone unless explicitly asked.
 
+### Engineering and data quality
+
+The user expects maintainable code and explicit reasoning about scale. For persistence changes, trace the actual client writes through PostgreSQL, check query and payload growth, exercise rollback and competing writes, and verify tenant isolation using a restricted role. Keep SQL parameterized and in the API storage layer. Keep learning data encrypted and document metadata visible to the server. Separate measured results from performance assumptions.
+
+The [current account schema](apps/api/README.md#how-the-account-library-scales) uses four partitions for encrypted library rows and one versioned index. The launcher must restart to install schema changes. The first successful edit by a current client converts an older account. Update Studio, API and both extensions together.
+
+### Follow-up in the development checkout
+
+- **Account** is a page at `/account` or `#account` inside the extension. `/link` brings the pairing panel forward on phones. Hosted sign-in restores the requested account page. A display name is optional and lives in the encrypted payload. Backups, legacy import and the daily goal use the existing shared actions. Local Chromium links automatically and hosted codes expire after two minutes.
+- **Capture** checks access for the displayed word. Link or unlock from the card, then return to finish a pending save. Closing the card or changing the lookup cancels the pending intent. Retrying a lost save reply keeps an existing record. Removal is explicit. Hold Alt or Option for video caption interaction, or use the lookup shortcut with nothing selected. Native caption buttons disappear on release or blur.
+- **Streaks and medals** live in `Medals.tsx`, `Level.tsx` and core `progress.ts`. An optional timestamped streak target syncs independently of the daily goal. Medals are derived from best streak, total reviews and correct reviews. Changing targets awards no days or XP.
+- **Compatibility**. Rebuild the site and both extensions together. The strict payload schema in older builds predates display names and streak targets. Reload unpacked extensions and refresh existing reading tabs after rebuilding.
+
 ### What the user wants and what still bothers them
 
 The core experience is to save an English word while reading, open Studio on any device, remember the word without help, use it in a sentence, and see whether it sticks days later. Each visit should make the next useful action obvious. The user has repeatedly asked for a substantial redesign and a reason to come back every day. Passing automated tests does not establish that the experience feels good.
@@ -27,7 +40,7 @@ The core experience is to save an English word while reading, open Studio on any
 | User feedback | Response in the current checkout | What still needs validation |
 | --- | --- | --- |
 | The first screen felt like a website demo. The flow alternated between too many competing controls and a nearly empty page. | Today has an illustrated practice scene with Pip, a single main action, a playable recall clue, weekly stamps and direct game buttons. | Recheck the exact small-library case below, the empty screen, the caught-up state and a full week on desktop and phone. Make sure the word and practice remain the focus. |
-| Colors, layout, XP and streaks felt generic, disorganized and low effort. The goal editor looked like another cheap form. The user called this “edit streak.” | The goal editor now previews today’s progress in a ring with Pip, four illustrated paces, step buttons and exact keyboard entry. The streak is earned from activity. | The user has not approved the new picker. Check whether people understand what counts, how to adjust the goal and how to continue a streak. There is no manual streak editor or configurable streak challenge. |
+| Colors, layout, XP and streaks felt generic, disorganized and low effort. The goal editor looked like another cheap form. The user called this “edit streak.” | The goal editor now previews today’s progress in a ring with Pip, four illustrated paces, step buttons and exact keyboard entry. The streak is earned from activity. | The user has not approved the new picker. Check whether people understand what counts, how to adjust the goal and how to continue a streak. The challenge picker sets the target. Only activity can earn a day. |
 | The first bookshelf version put too much on Today, used a heavy slab font, showed XP as text in the header, blended Progress sections into the page and rotated words. The user liked the book idea, Daily recall and Sentence builder. | Four cards on Today, Figtree, level badges with ranks, white sections on a tinted page and books lying flat. | The user has not reviewed this version yet. |
 | Progress was noisy. After sections were collapsed the user said the app was hiding data people value. | The current version puts date selection, review activity, lifetime totals, first-try skills and missed words back in view. Details open on demand. | Keep the data useful and legible. A learner should be able to answer “Am I improving?”, “Which words do I remember later?” and “What should I do next?” Check with real learners before claiming a retention improvement. |
 | Wordbook was a repetitive, flat table. | Study cards are the default, with a compact list alternative, search, filters, word history, editing and practice. | Check large collections, long definitions, phrases, multiple tags, and small screens. The layout toggle is temporary UI state. |
@@ -53,8 +66,10 @@ The core experience is to save an English word while reading, open Studio on any
 | XP and ranks | `packages/core/src/xp.ts`, `rank.ts`, `Level.tsx`. XP pays for recall and long gaps. Levels take 100 XP, then 25 more each time. Eight ranks dress Pip and unlock no features. |
 | Progress | `Progress.tsx`, `Activity.tsx`, `Insights.tsx`, `shareWeek.ts`, `packages/core/src/insights.ts`. Weekly recap with a picture to save, study calendar, memory estimates, forecast, collection facts, personal bests, skills and ranks. |
 | Wordbook | `Wordbook.tsx`, `WordHistory.tsx`. Stack, shelf, card and list views share search, tags, filters and sorting. A word opens one page with its meaning, source, memory curve and practice days. |
-
 | Extension | `Popup.tsx`, `PopupSettings.tsx`, `Door.tsx`, `FloatingToolTip.tsx`, `WordDefinitionCard.tsx`. One popup screen for lookup and starting practice. Linking and unlocking happen in the popup, and a local build links itself. The in-page card offers a choice of meaning. Statistics, quizzes, editing, backups and the goal live only in the app. |
+| Captions | `captionService.ts`, `CaptionStrip.tsx`. YouTube draws captions without exposing a text track or times, so `LineClock` notes when each line appears during playback. A line first seen halfway after a seek has no known start and offers no replay. |
+| Recall on a page | `RecallCard.tsx`, `reviewSavedWord` in `wordService.ts`, `review_word` in `background.ts`. A due word asks for its meaning before the definition appears. It is stored as a flashcard session with an ID, so a retry after a lost reply counts once. |
+| Addresses | `route.ts`, `Link.tsx`. The website uses `/wordbook`, `/progress`, `/practice`, `/focus`, `/account` and `/link`. The copy inside the extension is a single file with no server, so it keeps the page after a `#`. Old `/#wordbook` links are upgraded. Sign-in still returns to `/#sync` or `/#sync-error`, which are messages and not pages. |
 | Shared look | `packages/mascot`. Pip, ranks and the level badge for the app and the popup. |
 
 The product is called **Gloss** everywhere people can see. `studio` survives only in paths, settings and older notes.
@@ -66,12 +81,12 @@ The product is called **Gloss** everywhere people can see. `studio` survives onl
 ### Git and verification at handoff
 
 - The redesign is on `main` and has not been pushed. Check `git log origin/main..HEAD` and `git status --short` before continuing. `docs/` and its links in the README belong to separate work.
-- Passes on 28 December 2026: typecheck, lint, unit tests in core, API, web and extension, 42 Studio browser tests with accessibility and security checks, two Chromium extension tests, the Firefox smoke test, 18 PostgreSQL integration tests including two devices sharing one account, and the bundle security check. Identity and dictionary providers were simulated.
-- Not yet verified: the new screens with real learners, long-term use of the XP rules, and hosted sign-in.
+- Passes on 28 December 2026: typecheck, lint, unit tests in core, API, web and extension, 46 app browser tests with accessibility and security checks, six Chromium extension tests, the Firefox smoke test, 18 PostgreSQL integration tests including two devices sharing one account, and the bundle security check. Identity and dictionary providers were simulated. The PostgreSQL fixture also covered a lost save reply, linking from a reading tab, profile changes and selecting the adjective for “cohesive” in a 390 × 440 dark viewport.
+- Not yet verified: captions on live YouTube, because it sends no caption text to automated browsers, the right-click menu in a real browser, the new screens with real learners, long-term use of the XP rules, and hosted sign-in.
 
 ### Next actions in order
 
-1. **Verify the working tree.** Follow [README.md](README.md) for Node and PostgreSQL prerequisites. From the root run `npm run typecheck`, `npm run lint`, `npm test` and `npm run test:e2e`. For packaged clients run `npm run build:test-extension`, `npm run test:extension`, `npm run test:firefox` and `npm run test:account`. Finish with `npm run build:local` and `npm run check:security` so the developer has local-account artifacts instead of test builds.
+1. **Verify the working tree.** Follow [README.md](README.md) for Node and PostgreSQL prerequisites. From the root run `npm run typecheck`, `npm run lint`, `npm test` and `npm run test:e2e`. For packaged clients run `npm run build:test-extension`, `npm run test:extension`, `npm run test:firefox` and `npm run test:account`. Finish with `npm run build:local` to restore local-account artifacts. This runs the security checks with the matching local origin. For a separate repeat use `GLOSS_LOCAL_BUILD=1 GLOSS_STUDIO_ORIGIN=http://localhost:5173 npm run check:security`.
 2. **Verify the local experience.** Use `npm run dev` and [localhost:5173](http://localhost:5173). If Vite is already running alone use `npm run dev:local-api`. Check `/v1/health` through Studio and port 8787. Both returned HTTP 200 during this session. The local launcher uses a private PostgreSQL cluster and offers Continue with local account. The health flag for Google auth can be false in this mode. An unavailable service should show an error and retry. Never silently switch users to a browser-only library.
 3. **Review the actual interaction with the user.** Start with Flashcards and Sentence builder, the goal and streak experience, and the data on Progress. Test keyboard, touch, reduced motion, long words and repeated tokens, error recovery, day rollover, empty and completed states and cross-device refresh. Check that the first answer, a useful retry and tomorrow’s reason to return are clear. Remaining product ideas include decks, bulk actions, richer lexical details, accent audio and passage import. These are backlog items.
 4. **Before a public release**, follow [the security checklist](SECURITY.md#before-release) and [API setup](apps/api/README.md). Run a clean dependency audit, configure HTTPS origins and packaged IDs, verify database roles, migrations, TLS and backup restoration, deploy and verify headers, test live OAuth, pairing, expiry, recovery, account switching and legacy migration. Verify provider consent, retention, quotas, privacy and store disclosures. No public deployment or final domain is confirmed.
