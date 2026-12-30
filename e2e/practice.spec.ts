@@ -1,6 +1,7 @@
 import { startPractice, type Drill } from '../packages/core/src/index.ts';
 import { samples } from '../apps/web/src/library.ts';
 import type { Page } from '@playwright/test';
+import { accessibilityIssues } from './accessibility.ts';
 import {
   button,
   click,
@@ -59,6 +60,7 @@ test('a first session includes every drill, recovers a missed word and keeps XP 
     await expect(feedback).toBeVisible();
     if (question.tip) await expect(feedback).toContainText(question.tip);
     if (index > 0) await expect(feedback).toContainText(index === 8 ? 'retry' : 'Correct');
+    if (index > 0) await expect(page.locator('.gains')).toContainText('XP');
     await fits(page);
     await click(page, index === questions.length - 1 ? 'See results' : 'Continue');
   }
@@ -69,8 +71,12 @@ test('a first session includes every drill, recovers a missed word and keeps XP 
   await fits(page);
   await click(page, 'Exit practice');
   await page.reload();
-  await expect(page.getByText('80 XP', { exact: true })).toBeVisible();
-  await expect(page.getByText('1-day streak', { exact: true })).toBeVisible();
+  const xp = (await localLibrary(page))!.stats.xp!;
+  expect(xp).toBeGreaterThan(80);
+  await expect(page.getByRole('banner').getByText(xp + ' XP', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Your level' }).getByText('1-day streak'),
+  ).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
     'value',
     '9',
@@ -85,7 +91,7 @@ test('a first session includes every drill, recovers a missed word and keeps XP 
   await page.reload();
   await navigate(page, 'Progress');
   await click(page, 'History');
-  await expect(page.getByRole('dialog')).toContainText('Partial');
+  await expect(page.getByRole('dialog')).toContainText('partial');
   await click(page, 'Close');
   await click(page, 'Practice missed words');
   await expect(page.getByRole('dialog')).toBeVisible();
@@ -105,8 +111,8 @@ test('flashcards and typing share progress and roll over at local midnight', asy
   await click(page, 'Reveal meaning');
   await page.getByRole('button', { name: /good/i }).click();
   await expect(page.getByRole('dialog')).toContainText('2 of 5');
-  await click(page, 'Close');
-  await expect(page.getByText('10 XP', { exact: true })).toBeVisible();
+  await click(page, 'Exit practice');
+  await expect(page.getByText('5 XP', { exact: true })).toBeVisible();
   await page.clock.setFixedTime(new Date('2026-03-08T00:01:00+05:45'));
   await page.reload();
   await expect(page.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
@@ -120,13 +126,18 @@ test('flashcards and typing share progress and roll over at local midnight', asy
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog').getByRole('status')).toContainText('Correct');
   await click(page, 'Exit practice');
-  await expect(page.getByText('2-day streak', { exact: true })).toBeVisible();
-  await expect(page.getByText('20 XP', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Your level' }).getByText('2-day streak'),
+  ).toBeVisible();
+  // 15 for typing it, and 5 for remembering it since yesterday or for a new word.
+  await expect(page.getByText(/^(20|25) XP$/)).toBeVisible();
   await page.clock.setFixedTime(new Date('2026-03-10T00:01:00+05:45'));
   await page.reload();
-  await expect(page.getByText('0-day streak', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Your level' }).getByText('0-day streak'),
+  ).toBeVisible();
   await navigate(page, 'Progress');
-  await expect(page.getByText('Best 2')).toBeVisible();
+  await expect(page.locator('.records')).toContainText('2 days');
 });
 
 test('sentence builder uses a real saved sentence including repeated tokens', async ({ page }) => {
@@ -157,37 +168,108 @@ test('sentence builder uses a real saved sentence including repeated tokens', as
   await expect(page.getByRole('dialog')).toContainText('Sentence builder');
 });
 
-test('a perfect session and the two remaining reviews unlock the next level exactly once', async ({
+test('a perfect session explains its XP, and the goal bonus is paid exactly once', async ({
   page,
 }) => {
   await openStudio(page);
   await click(page, 'Start daily session');
   const plan = startPractice(samples).questions;
+  const dialog = page.getByRole('dialog');
   for (const [i, question] of plan.entries()) {
     await answer(page, question);
-    await expect(page.getByRole('dialog').getByRole('status')).toContainText('+10 XP');
-    if (i >= 1) await expect(page.getByRole('status')).toContainText(i + 1 + ' in a row');
+    await expect(page.locator('.gains')).toContainText(/\+\d+ XP/);
+    if (i >= 2) await expect(page.locator('.gains')).toContainText(i + 1 + ' in a row');
     await click(page, i === plan.length - 1 ? 'See results' : 'Continue');
   }
-  await expect(page.getByRole('dialog')).toContainText('2 more reviews');
-  await expect(page.locator('.xp-total')).toContainText('+80');
+  await expect(dialog).toContainText('A perfect round');
+  await expect(dialog).toContainText('Level 2 unlocked!');
+  await expect(dialog).toContainText('2 more reviews');
+  const first = (await localLibrary(page))!.stats;
+  expect(first.xp).toBeGreaterThan(100);
+  await expect(page.locator('.xp-total')).toContainText('+' + first.xp);
   await click(page, 'Finish daily goal');
   for (let i = 0; i < 2; i++) {
     const prompt = await page.locator('.drill-prompt p').innerText();
     const word = samples.find((item) => item.definition === prompt)!;
     await page.getByLabel('Your answer').fill(word.word);
     await click(page, 'Check answer');
+    if (i === 1) await expect(page.locator('.gains')).toContainText('Daily goal 20');
     await click(page, i === 1 ? 'See results' : 'Continue');
   }
-  await expect(page.getByText('Level 2 unlocked!')).toBeVisible();
+  await expect(dialog).toContainText('Daily goal reached!');
   await click(page, 'Done');
-  await expect(page.getByRole('banner').getByText('100 XP', { exact: true })).toBeVisible();
+  await click(page, 'Typing recall');
+  await click(page, 'I don’t know');
+  await expect(page.locator('.gains')).toHaveCount(0);
+  await click(page, 'Exit practice');
+  const { xp, activity } = (await localLibrary(page))!.stats;
+  expect(activity!.at(-1)).toMatchObject({ reviews: 11, correct: 10, xp, goal: true });
+  await expect(page.getByRole('banner').getByText(xp + ' XP', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('banner')).toContainText('Level 2');
   await navigate(page, 'Progress');
-  await expect(page.getByRole('heading', { name: 'Level 2' })).toBeVisible();
-  await expect(page.getByText('2 of 4 earned')).toBeVisible();
-  await expect(page.getByText('10 reviews since Monday')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Level 2', exact: true })).toBeVisible();
+});
+
+test('Match pairs words with meanings, forgives a mismatch and keeps the time', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await openStudio(page);
+  await click(page, 'Add all five');
+  await click(page, 'Match');
+  const words = page.getByRole('group', { name: 'Words', exact: true });
+  const meanings = page.getByRole('group', { name: 'Meanings', exact: true });
+  await fits(page);
+  expect(await accessibilityIssues(page)).toEqual([]);
+  await words.getByRole('button', { name: 'lucid' }).click();
+  await meanings.getByRole('button', { name: samples[1].definition }).click();
+  await expect(page.getByRole('dialog').getByRole('status')).toContainText('Not a pair');
+  expect((await localLibrary(page))!.stats.totalReviews).toBe(0);
+  for (const { word, definition } of samples) {
+    await words.getByRole('button', { name: word }).click();
+    await meanings.getByRole('button', { name: definition }).click();
+  }
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('All matched');
+  await expect(dialog).toContainText('5 of 6 correct');
+  await expect(dialog).toContainText('Recovered');
+  await fits(page);
+  expect(await accessibilityIssues(page)).toEqual([]);
+  await click(page, 'Done');
+  expect((await localLibrary(page))!.stats).toMatchObject({ totalReviews: 6, correctReviews: 5 });
+  await click(page, 'History');
+  await expect(dialog).toContainText('Match');
+});
+
+test('sentence tiles can be dragged, typed and moved by keyboard, and sound can be muted', async ({
+  page,
+}) => {
+  await openStudio(page);
+  await click(page, 'Add all five');
+  await click(page, 'Sentence builder');
+  const line = page.getByRole('group', { name: 'Your sentence' });
+  const bank = page.getByRole('group', { name: 'Word bank' });
+  await page.keyboard.press('h');
+  await expect(line.getByRole('button')).toHaveText(['Her']);
+  const tile = bank.getByRole('button', { name: 'lucid', exact: true });
+  const from = (await tile.boundingBox())!;
+  const to = (await line.getByRole('button').boundingBox())!;
+  await page.mouse.move(from.x + 12, from.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 4, to.y + 14, { steps: 5 });
+  await page.mouse.up();
+  await expect(line.getByRole('button')).toHaveText(['lucid', 'Her']);
+  await line.getByRole('button', { name: 'lucid' }).press('ArrowRight');
+  await expect(line.getByRole('button')).toHaveText(['Her', 'lucid']);
+  await page.keyboard.press('Backspace');
+  await expect(line.getByRole('button')).toHaveText(['Her']);
+  const sounds = page.getByRole('button', { name: 'Practice sounds' });
+  await expect(sounds).toHaveAttribute('aria-pressed', 'true');
+  await sounds.click();
+  await expect(sounds).toHaveAttribute('aria-pressed', 'false');
+  expect((await localLibrary(page))!.stats.muted).toBe(true);
+  expect((await localLibrary(page))!.stats.totalReviews).toBe(0);
 });
 
 test('flashcards are fully keyboard operable and distinguish missed and recalled cards', async ({
@@ -205,20 +287,20 @@ test('flashcards are fully keyboard operable and distinguish missed and recalled
     await page.keyboard.press(i === 0 ? '1' : '3');
   }
   await expect(dialog).toContainText('Session complete');
-  await expect(dialog).toContainText('+40 XP');
+  // An honest “Again” pays the same as any other rating.
+  await expect(page.locator('.xp-total')).toContainText('+25');
+  await expect(page.locator('.deck-stats')).toContainText('1 again');
   await click(page, 'Done');
-  await expect(page.getByText('40 XP', { exact: true })).toBeVisible();
+  await expect(page.getByText('25 XP', { exact: true })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
     'value',
     '5',
   );
-  await click(page, 'Finish your goal · 5 reviews');
+  await click(page, 'Finish your goal');
   await expect(dialog).toContainText('Typing recall');
   await expect(page.getByLabel('Your answer')).toBeVisible();
   await click(page, 'Exit practice');
   await click(page, 'Sentence builder');
   await click(page, 'I don’t know');
-  await expect(dialog).not.toContainText('Choose tiles in order');
-  await expect(dialog.locator('.builder-definition')).not.toBeEmpty();
   await expect(dialog.getByRole('status')).toContainText('You’ll see this one again');
 });

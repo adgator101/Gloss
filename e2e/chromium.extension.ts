@@ -16,7 +16,7 @@ function extensionContext() {
 }
 
 test(
-  'Chromium MV3 shares progress with Studio and keeps sign-in in session storage',
+  'Chromium MV3 shares progress with the app and keeps sign-in in session storage',
   { timeout: 45_000 },
   async () => {
     const context = await extensionContext();
@@ -30,11 +30,11 @@ test(
       context.on('weberror', (event) => errors.push(event.error().message));
       await popup.setViewportSize({ width: 400, height: 600 });
       await popup.goto(`chrome-extension://${origin}/index.html`);
-      await popup.getByTitle('Open Gloss Studio', { exact: true }).waitFor();
-      await expect(popup.getByRole('button', { name: 'Explore Studio' })).toBeVisible();
+      await popup.getByTitle('Open Gloss', { exact: true }).waitFor();
+      await expect(popup.getByRole('heading', { name: 'Pick a word on any page' })).toBeVisible();
       expect(await accessibilityIssues(popup)).toEqual([]);
       const opened = context.waitForEvent('page');
-      await popup.getByTitle('Open Gloss Studio', { exact: true }).click();
+      await popup.getByTitle('Open Gloss', { exact: true }).click();
       const studio = await opened;
       await expect(studio.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
       await worker.evaluate(() =>
@@ -56,10 +56,10 @@ test(
       await studio.getByRole('button', { name: 'Start practice' }).click();
       await expect(studio.getByRole('heading', { name: 'crescent', exact: true })).toBeVisible();
       await expect(studio.locator('.word-focus mark')).toHaveText('crescent');
-      const launcher = popup.getByRole('region', { name: 'Practice in Studio' });
-      await expect(launcher.getByRole('heading')).toHaveText('crescent');
+      const launcher = popup.getByRole('region', { name: 'Practice', exact: true });
+      await expect(launcher.getByRole('heading')).toHaveText('1 new word');
       const launched = context.waitForEvent('page');
-      await launcher.getByRole('button', { name: 'Practice word' }).click();
+      await launcher.getByRole('button', { name: 'Start practice' }).click();
       const focused = await launched;
       await expect(focused.getByRole('heading', { name: 'crescent', exact: true })).toBeVisible();
       await expect(focused.getByRole('heading', { level: 1 })).toHaveText('Word 1 of 1');
@@ -91,27 +91,23 @@ test(
       );
       expect(allowed.ok).toBe(true);
 
+      await studio.locator('nav a[href="#today"]').click();
       await studio.getByRole('button', { name: 'Edit daily goal' }).click();
       await studio.getByLabel('Reviews per day').fill('15');
       await studio.getByRole('button', { name: 'Save goal' }).click();
       await popup.bringToFront();
-      await popup.getByRole('tab', { name: /^Study/ }).click();
-      await expect(popup.getByText(/15 reviews today/)).toBeVisible();
-      await expect(launcher).not.toContainText('crescent');
+      await expect(launcher).toContainText('0 of 15 reviews today');
       expect(await accessibilityIssues(popup)).toEqual([]);
-      const practicePage = context.waitForEvent('page');
-      await popup.getByRole('button', { name: 'Typing recall', exact: true }).click();
-      const typing = await practicePage;
+      const typing = await context.newPage();
+      await typing.goto(`chrome-extension://${origin}/studio/index.html#typing`);
       await typing.getByLabel('Your answer').fill('crescent');
       await typing.getByRole('button', { name: 'Check answer' }).click();
-      await expect(typing.getByRole('dialog').getByRole('status')).toContainText('+10 XP');
+      await expect(typing.getByRole('dialog').getByRole('status')).toContainText('+15 XP');
       await typing.getByRole('button', { name: 'See results' }).click();
       await typing.getByRole('button', { name: 'Done' }).click();
-      await expect(studio.getByRole('banner')).toContainText('10 XP');
+      await expect(studio.getByRole('banner')).toContainText('15 XP');
       await popup.bringToFront();
-      await popup.getByRole('tab', { name: 'Lookup', exact: true }).click();
-      await expect(launcher.getByRole('heading')).toHaveText('No reviews due');
-      await expect(launcher).not.toContainText('crescent');
+      await expect(launcher.getByRole('heading')).toHaveText('You’re caught up');
       const extra = context.waitForEvent('page');
       await launcher.getByRole('button', { name: 'Practice early' }).click();
       const early = await extra;
@@ -119,9 +115,8 @@ test(
       expect(early.url()).not.toContain('crescent');
       await early.close();
       await popup.bringToFront();
-      await popup.getByRole('tab', { name: 'Stats', exact: true }).click();
-      await expect(popup.getByText('10 XP', { exact: true })).toBeVisible();
-      await expect(popup.getByText(/15 reviews today/)).toBeVisible();
+      await expect(popup.getByRole('banner')).toContainText('15 XP');
+      await expect(launcher).toContainText('1 of 15 reviews today');
       const local = await worker.evaluate(() =>
         chrome.storage.local.get(['glossLearningStats', 'glossPracticeVault', 'savedWords']),
       );
@@ -132,71 +127,25 @@ test(
       });
       expect(local.glossPracticeVault).not.toContain('crescent');
 
-      // A correct popup quiz answer adds XP without rescheduling a future review.
+      // A word that has come due is counted but never printed.
       await worker.evaluate(async () => {
         const { savedWords } = await chrome.storage.local.get('savedWords');
         await chrome.storage.local.set({
-          savedWords: [
-            ...(savedWords as SavedWord[]),
-            {
-              word: 'sliver',
-              definition: 'A thin slice.',
-              phonetic: null,
-              partOfSpeech: 'noun',
-              savedAt: Date.now(),
-            },
-          ],
+          savedWords: (savedWords as SavedWord[]).map((word) => ({
+            ...word,
+            srs: { ...word.srs!, dueAt: Date.now() - 1000 },
+          })),
         });
       });
-      await popup.getByRole('tab', { name: /^Study/ }).click();
-      await popup.getByRole('tab', { name: 'Quiz' }).click();
-      await expect(popup.getByText('Choose the meaning')).toBeVisible();
-      const crescentFirst = await popup.getByText('crescent (noun)').isVisible();
-      await popup
-        .getByRole('button', { name: crescentFirst ? 'A curved shape.' : 'A thin slice.' })
-        .click();
-      await expect(popup.getByRole('status')).toContainText('+10 XP');
-      await popup.getByRole('button', { name: 'Next question' }).click();
-      await popup
-        .getByRole('button', { name: crescentFirst ? 'sliver' : 'crescent', exact: true })
-        .click();
-      await popup.getByRole('button', { name: 'See results' }).click();
-      await expect(popup.getByText('2/2 · +20 XP')).toBeVisible();
-      await expect(studio.getByRole('banner')).toContainText('30 XP');
-      const quiz = await worker.evaluate(() =>
-        chrome.storage.local.get(['glossLearningStats', 'savedWords']),
-      );
-      expect(quiz.glossLearningStats).toMatchObject({
-        totalReviews: 3,
-        correctReviews: 3,
-        todayReviews: 3,
-      });
-      const previous = (local.savedWords as SavedWord[])[0].srs?.dueAt;
-      expect(previous).toBeGreaterThan(Date.now());
-      expect(
-        (quiz.savedWords as SavedWord[]).find((word) => word.word === 'crescent')?.srs?.dueAt,
-      ).toBe(previous);
+      await expect(launcher.getByRole('heading')).toHaveText('1 word to recall');
+      await expect(popup.getByRole('main')).not.toContainText('crescent');
 
-      await popup.getByRole('tab', { name: /^Flashcards/ }).click();
-      await popup.getByRole('button', { name: 'Practice all (2)' }).click();
-      const flashcard = popup.getByRole('button', { name: /Click or press Space/ });
-      const first = await flashcard.innerText();
-      await popup.getByRole('button', { name: 'Show answer' }).click();
+      await popup.getByRole('button', { name: 'Settings' }).click();
       expect(await accessibilityIssues(popup)).toEqual([]);
-      await popup.getByRole('button', { name: 'Good On time · 3' }).click();
-      await expect(flashcard).not.toHaveText(first);
-      await popup.getByRole('button', { name: 'Show answer' }).click();
-      await popup.getByRole('button', { name: 'Again 10m · 1' }).click();
-      await expect(popup.getByText('You reviewed 2 words this session.')).toBeVisible();
-      await expect(studio.getByRole('banner')).toContainText('40 XP');
-      await expect(studio.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
-        'value',
-        '5',
-      );
-
-      await popup.getByRole('button', { name: 'Toggle color theme' }).click();
-      await popup.getByRole('tab', { name: 'Stats', exact: true }).click();
-      await expect(popup.getByRole('banner')).toContainText('40 XP');
+      await popup.getByText('Dark', { exact: true }).click();
+      await expect(popup.locator('.popup')).toHaveAttribute('data-theme', 'dark');
+      expect(await accessibilityIssues(popup)).toEqual([]);
+      await popup.getByRole('button', { name: 'Back', exact: true }).click();
       expect(await accessibilityIssues(popup)).toEqual([]);
 
       await worker.evaluate(() =>
@@ -229,7 +178,7 @@ test(
 );
 
 test(
-  'a selected word travels from a page to Studio, and private captures omit context',
+  'a selected word travels from a page to the app, and private captures omit context',
   { timeout: 30_000 },
   async () => {
     const context = await extensionContext();
@@ -285,12 +234,12 @@ test(
         await reader.getByText(word, { exact: true }).dblclick();
         const press = await tooltip(reader);
         await press('Explain selected text with Gloss');
-        await press('Save to Wordbook', false);
+        await press('Save word', false);
         await reader.evaluate(() =>
           document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', bubbles: true })),
         );
-        await press('Save to Wordbook');
-        await press('Remove from Wordbook', false);
+        await press('Save word');
+        await press('Remove', false);
         await press('Close');
         await studio.getByRole('button', { name: 'Practice ' + word }).click();
         await expect(studio.getByRole('heading', { name: word, exact: true })).toBeVisible();
@@ -307,10 +256,10 @@ test(
       );
       await studio.getByRole('button', { name: 'Close', exact: true }).click();
       await popup.bringToFront();
-      await popup.getByRole('tab', { name: 'Settings' }).click();
-      const capture = popup.getByRole('switch', { name: 'Save context sentence' });
+      await popup.getByRole('button', { name: 'Settings' }).click();
+      const capture = popup.getByRole('switch', { name: 'Save the sentence with the word' });
       await capture.click();
-      await expect(capture).toHaveAttribute('aria-checked', 'false');
+      await expect(capture).not.toBeChecked();
       await studio.locator('nav a[href="#today"]').click();
       await saveSelection('sliver');
       await expect(studio.locator('.word-focus .word-origin')).not.toContainText('Evening notes');
@@ -332,6 +281,79 @@ test(
           expect(privateWord).not.toHaveProperty(key);
         expect(records.find((item) => item.word === 'crescent')?.sourceTitle).toBe('Evening notes');
       }
+    } finally {
+      await context.close();
+    }
+  },
+);
+
+test(
+  'the second of two equal words keeps its own sentence and the chosen meaning',
+  { timeout: 30_000 },
+  async () => {
+    const context = await extensionContext();
+    try {
+      context.setDefaultTimeout(6_000);
+      const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+      await context.route('https://reader.example/**', (route) =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: `<!doctype html><title>Two bats</title><p style="margin:120px;font-size:24px">She
+            watched the bat take <em>flight</em>. He swung the <b id="second">bat</b> and hit the ball.</p>`,
+        }),
+      );
+      await worker.evaluate(() => {
+        globalThis.fetch = async () =>
+          Response.json([
+            {
+              word: 'bat',
+              meanings: [
+                {
+                  partOfSpeech: 'noun',
+                  definitions: [
+                    { definition: 'A flying mammal.' },
+                    { definition: 'A club for hitting a ball.' },
+                  ],
+                },
+              ],
+            },
+          ]);
+      });
+      const reader = await context.newPage();
+      await reader.goto('https://reader.example/bats?session=private');
+      await reader.locator('#gloss-extension-host').waitFor({ state: 'attached' });
+      await reader.locator('#second').dblclick();
+      const press = await tooltip(reader);
+      await press('Explain selected text with Gloss');
+      await press('Save word', false);
+      await press('A club for hitting a ball.', true, 'radio');
+      await press('Save word');
+      await press('Remove', false);
+      const saved = () =>
+        worker.evaluate(
+          async () =>
+            (await chrome.storage.local.get('savedWords')).savedWords as unknown as SavedWord[],
+        );
+      expect((await saved())[0]).toMatchObject({
+        word: 'bat',
+        definition: 'A club for hitting a ball.',
+        contextSentence: 'He swung the bat and hit the ball.',
+        sourceUrl: 'https://reader.example/bats',
+      });
+      // The right-click save asks the page for the same sentence.
+      const [tab] = await worker.evaluate(() =>
+        chrome.tabs.query({ url: 'https://reader.example/*' }).catch(() => []),
+      );
+      const reply = await worker.evaluate(async (id) => {
+        const tabs = await chrome.tabs.query({});
+        for (const target of id ? [{ id }] : tabs) {
+          const found = await chrome.tabs
+            .sendMessage(target.id!, { action: 'capture_context', text: 'bat' })
+            .catch(() => undefined);
+          if (found) return found;
+        }
+      }, tab?.id);
+      expect(reply.contextSentence).toBe('He swung the bat and hit the ball.');
     } finally {
       await context.close();
     }

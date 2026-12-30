@@ -1,5 +1,14 @@
 import { accessibilityIssues } from './accessibility.ts';
-import { click, expect, fits, localLibrary, navigate, openStudio, test } from './fixtures.ts';
+import {
+  click,
+  expect,
+  fits,
+  localLibrary,
+  navigate,
+  openStudio,
+  openWord,
+  test,
+} from './fixtures.ts';
 
 test('a saved word progresses from a reading to independent recall on a later day', async ({
   page,
@@ -32,7 +41,8 @@ test('a saved word progresses from a reading to independent recall on a later da
   await fits(page);
   expect(await accessibilityIssues(page)).toEqual([]);
   await focus.getByRole('button', { name: 'explanation', exact: true }).click();
-  await expect(result).toContainText('+10 XP');
+  await expect(result).toContainText('+13 XP');
+  await expect(result).toContainText('3 in a row');
   await expect(result).toContainText('“Lucid” describes a noun.');
   await expect(result).not.toContainText('Your streak has started');
   await click(page, 'Write your own');
@@ -50,8 +60,8 @@ test('a saved word progresses from a reading to independent recall on a later da
   await click(page, 'Compare');
   await click(page, 'Yes, finish');
   await fits(page);
-  await expect(focus).toContainText('Self-checked');
-  await expect(focus).toContainText('3 of 3 correct · +30 XP');
+  await expect(focus).toContainText('You wrote');
+  await expect(focus).toContainText('3 of 3 correct, +38 XP');
   await expect(focus.locator('time')).toHaveAttribute(
     'datetime',
     new Date('2026-03-08T11:00:00+05:45').toISOString(),
@@ -72,6 +82,7 @@ test('a saved word progresses from a reading to independent recall on a later da
   ).toBeUndefined();
   await navigate(page, 'Wordbook');
   const row = page.locator('.entry').filter({ hasText: 'lucid' });
+  await click(page, 'Card view');
   await expect(row.locator('[data-result=first]')).toHaveCount(3);
   await page.getByRole('button', { name: /^Need recall/ }).click();
   await expect(row).toHaveCount(0);
@@ -91,14 +102,15 @@ test('a saved word progresses from a reading to independent recall on a later da
   await click(page, 'Check word');
   await expect(result).toContainText('remembered it on another day');
   await expect(result).toContainText('2 days in a row');
+  await expect(result).toContainText('Remembered after 1 day');
   await expect(focus.locator('li[data-result=first]')).toHaveCount(4);
-  await expect(page.getByRole('banner')).toContainText('40 XP');
+  await expect(page.getByRole('banner')).toContainText('58 XP');
   await navigate(page, 'Progress');
   const later = page.locator('.progress-group').filter({ hasText: 'Remembered on another day' });
   await expect(page.locator('.skill-summary')).toContainText('From your last 2 sessions.');
   await expect(later).toContainText('1 of 5');
-  await expect(page.locator('.review-plan')).toContainText('You recalled 1 word');
-  await expect(page.locator('.review-plan time')).toHaveAttribute(
+  await expect(page.locator('.records')).toContainText('You recalled lucid');
+  await expect(page.locator('.forecast time')).toHaveAttribute(
     'datetime',
     new Date(
       (await localLibrary(page))!.savedWords.find((w) => w.word === 'lucid')!.srs!.dueAt,
@@ -134,8 +146,9 @@ test('a missed word earns XP on a retry and keeps the retry distinct after reloa
   await expect(focus.locator('li[data-result=first]')).toHaveCount(1);
   await navigate(page, 'Wordbook');
   await page.reload();
+  await click(page, 'List view');
   await expect(page.locator('.entry [data-result=retry]')).toHaveCount(1);
-  await expect(page.getByRole('banner')).toContainText('20 XP');
+  await expect(page.getByRole('banner')).toContainText('15 XP');
   await expect(page.getByRole('button', { name: /^Need recall/ })).toContainText('1');
   expect((await localLibrary(page))?.stats.totalReviews).toBe(3);
 });
@@ -153,7 +166,8 @@ test('a word edited in another tab cannot be graded against the old meaning', as
   const editor = await context.newPage();
   await openStudio(editor);
   await navigate(editor, 'Wordbook');
-  await editor.locator('.entry').filter({ hasText: 'lucid' }).click();
+  await openWord(editor, 'lucid');
+  await click(editor, 'Edit word');
   await editor.getByLabel('Definition').fill('Clear in thought and expression.');
   await click(editor, 'Save changes');
   await expect(editor.getByRole('dialog')).toHaveCount(0);
@@ -170,12 +184,12 @@ test('a word edited in another tab cannot be graded against the old meaning', as
 test('the first visit can save just the featured word and edit its source', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await openStudio(page);
-  await expect(page.getByText('Start a streak')).toBeVisible();
+  await expect(page.getByText('No streak yet')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add word' })).toBeInViewport();
   const extra = page.getByText('More practice', { exact: true });
   const typing = page.getByRole('button', { name: /^Typing recall/ });
   const sample = page.getByRole('button', { name: 'Save and practice lucid' });
-  await expect(typing).toBeHidden();
+  await expect(typing).toBeVisible();
   await expect(sample).toBeHidden();
   await extra.press('Enter');
   await expect(typing).toBeVisible();
@@ -236,6 +250,7 @@ test('a private draft can be reviewed, cancelled and explicitly saved for senten
   await click(page, 'See results');
   await click(page, 'Exit practice');
   await navigate(page, 'Wordbook');
+  await click(page, 'Card view');
   await expect(page.locator('.entry [data-result=first]')).toHaveCount(3);
 });
 
@@ -265,7 +280,7 @@ test('rebuilding a saved sentence on Today preserves the original after writing'
   }
   expect(await accessibilityIssues(page)).toEqual([]);
   await click(page, 'Check sentence');
-  await expect(focus.getByRole('status')).toContainText('+10 XP');
+  await expect(focus.getByRole('status')).toContainText('+18 XP');
   await click(page, 'Write your own');
   const draft = 'I love the coast in summer.';
   await focus.getByRole('textbox').fill(draft);
@@ -285,7 +300,8 @@ test('editing a chosen word keeps it in focus and shortcuts stay inside the exer
   await openStudio(page);
   await click(page, 'Add all five');
   await navigate(page, 'Wordbook');
-  await click(page, 'Practice glean');
+  await openWord(page, 'glean');
+  await click(page, 'Practice word');
   const focus = page.getByRole('region', { name: 'Word practice' });
   await expect(focus.locator('.headword')).toHaveText('glean');
   await click(page, 'Edit word');

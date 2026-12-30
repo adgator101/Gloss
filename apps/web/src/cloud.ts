@@ -69,7 +69,7 @@ async function api(op: string, data: unknown = {}): Promise<unknown> {
     return { configured: false };
   const value = await res.json();
   if (!res.ok)
-    throw new Error(typeof value?.error === 'string' ? value.error : 'Cannot reach Studio sync.');
+    throw new Error(typeof value?.error === 'string' ? value.error : 'Cannot reach Drive sync.');
   return value;
 }
 async function message<T>(request: ExtensionMessage): Promise<T> {
@@ -139,7 +139,7 @@ export async function inspect(ownerId: string): Promise<DriveSnapshot> {
   if (result.ownerId !== ownerId) throw new Error('Your account changed. Sign in again.');
   if (result.snapshot.format === 'legacy' && !embedded)
     throw new Error(
-      'Enable Drive encryption in the Gloss extension’s Studio first. Your existing file has been left unchanged.',
+      'Enable Drive encryption in Gloss from the extension first. Your existing file has been left unchanged.',
     );
   return result.snapshot;
 }

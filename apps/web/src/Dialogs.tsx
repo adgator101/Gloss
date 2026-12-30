@@ -6,19 +6,8 @@ import {
   type KeyboardEvent,
   type FormEvent,
 } from 'react';
-import { ArrowUpRight, Trash2, X } from 'lucide-react';
-import {
-  canBuildSentence,
-  formatInterval,
-  XP_PER_CORRECT,
-  isSafeHttpUrl,
-  reviewWordSRS,
-  sanitizeWord,
-  type SRSRating,
-  type SavedWord,
-} from '@gloss/core';
-
-import { Bolt, CardsArt, Medal, PuzzleArt } from './Artwork.tsx';
+import { ArrowUpRight, Trash2, X, Minus, Plus } from 'lucide-react';
+import { canBuildSentence, isSafeHttpUrl, sanitizeWord, type SavedWord } from '@gloss/core';
 
 export function Modal({
   title,
@@ -26,8 +15,12 @@ export function Modal({
   onClose,
   children,
   busy = false,
+  className = '',
+  cloth,
 }: {
   title: string;
+  className?: string;
+  cloth?: string;
   onKeyDown?: (event: KeyboardEvent<HTMLDialogElement>) => void;
   onClose: () => void;
   children: ReactNode;
@@ -37,11 +30,13 @@ export function Modal({
   useLayoutEffect(() => {
     const node = ref.current!;
     node.showModal();
+    node.querySelector<HTMLElement>('[data-initial]')?.focus({ preventScroll: true });
     return () => node.close();
   }, []);
   return (
     <dialog
-      className="studio-modal"
+      className={'studio-modal ' + className}
+      data-cloth={cloth}
       onKeyDown={onKeyDown}
       aria-label={title}
       ref={ref}
@@ -64,6 +59,117 @@ export function Modal({
       </header>
       {children}
     </dialog>
+  );
+}
+
+const paces = [
+  { total: 5, label: 'Light' },
+  { total: 10, label: 'Steady' },
+  { total: 15, label: 'Focused' },
+  { total: 20, label: 'Intense' },
+];
+export function GoalPicker({
+  current,
+  reviews,
+  save,
+  onClose,
+  busy,
+  error,
+}: SaveProps & { current: number; reviews: number; save: (goal: number) => void }) {
+  const [choice, choose] = useState(String(current));
+  const goal = Number(choice);
+  const valid = Number.isInteger(goal) && goal > 0 && goal <= 200;
+  const remaining = goal - reviews;
+  return (
+    <Modal title="Daily goal" busy={busy} onClose={onClose}>
+      <form
+        className="pick-pace"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (valid && !busy) save(goal);
+        }}
+      >
+        <div className="step-goal">
+          <button
+            type="button"
+            aria-label="One fewer review"
+            disabled={busy || goal <= 1}
+            onClick={() => choose(String(Math.max(1, goal - 1)))}
+          >
+            <Minus />
+          </button>
+          <label>
+            <svg viewBox="0 0 140 140" aria-hidden="true">
+              <circle cx="70" cy="70" r="61" fill="#fffefa" stroke="#1b1d3f26" strokeWidth="10" />
+              <circle
+                cx="70"
+                cy="70"
+                r="61"
+                fill="none"
+                stroke={'var(--ink)'}
+                strokeLinecap="round"
+                strokeWidth="10"
+                pathLength="100"
+                strokeDasharray="100"
+                strokeDashoffset={valid ? 100 - Math.min(100, (100 * reviews) / goal) : 100}
+                transform="rotate(-90 70 70)"
+              />
+            </svg>
+            <input
+              data-initial={!paces.some((p) => p.total === current) || undefined}
+              aria-label="Reviews per day"
+              type="number"
+              min="1"
+              max="200"
+              required
+              value={choice}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => choose(e.target.value)}
+              disabled={busy}
+            />
+            <span>{goal === 1 ? 'review' : 'reviews'} a day</span>
+          </label>
+          <button
+            type="button"
+            aria-label="One more review"
+            disabled={busy || goal >= 200}
+            onClick={() => choose(String(goal + 1))}
+          >
+            <Plus />
+          </button>
+        </div>
+        <p role="status">
+          {valid
+            ? remaining > 0
+              ? reviews + ' done today, ' + remaining + ' to go'
+              : 'You’ve already reached this goal today!'
+            : 'Pick a number from 1 to 200.'}
+        </p>
+        <div className="pace-options" role="group" aria-label="Daily pace">
+          {paces.map(({ total, label }) => (
+            <button
+              key={total}
+              type="button"
+              disabled={busy}
+              aria-pressed={goal === total}
+              data-initial={current === total || undefined}
+              onClick={() => choose(String(total))}
+            >
+              <strong>{total}</strong>
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <p className="goal-rule">
+          Every answer counts toward your goal. One lookup or review keeps your streak going.
+        </p>
+        {error && <p role="alert">{error}</p>}
+        <button type="submit" className="btn primary" disabled={busy || !valid}>
+          Save goal
+        </button>
+      </form>
+    </Modal>
   );
 }
 
@@ -98,7 +204,6 @@ export function SentenceSetup({
     <Modal title="Sentence builder" {...props}>
       <form className="editor" onSubmit={submit}>
         <div className="sentence-intro">
-          <PuzzleArt />
           <p>Write a sentence about something you know. Then rebuild it from shuffled words.</p>
         </div>
         {words.length > 1 && (
@@ -266,143 +371,6 @@ export function WordEditor({
           </button>
         </footer>
       </form>
-    </Modal>
-  );
-}
-
-export function Review({
-  queue,
-  now,
-  onRate,
-  ...props
-}: SaveProps & {
-  queue: SavedWord[];
-  now: number;
-  onRate: (word: SavedWord, rating: SRSRating) => Promise<boolean>;
-}) {
-  const [index, setIndex] = useState(0);
-  const [show, setShow] = useState(false);
-  const [earned, setEarned] = useState(0);
-  const reveal = useRef<HTMLButtonElement>(null);
-  const meaning = useRef<HTMLDivElement>(null);
-  const saving = useRef(false);
-  const item = queue[index];
-  const ratings = ['again', 'hard', 'good', 'easy'] as const;
-  useLayoutEffect(() => {
-    (show ? meaning.current : reveal.current)?.focus({ preventScroll: true });
-  }, [show, index]);
-
-  async function rate(rating: SRSRating) {
-    if (!item || saving.current || props.busy) return;
-    saving.current = true;
-    try {
-      if (await onRate(item, rating)) {
-        if (rating !== 'again') setEarned((value) => value + XP_PER_CORRECT);
-        setShow(false);
-        setIndex(index + 1);
-      }
-    } finally {
-      saving.current = false;
-    }
-  }
-
-  function shortcut(event: KeyboardEvent<HTMLDialogElement>) {
-    if (event.altKey || event.metaKey || event.ctrlKey || event.repeat || props.busy || !item)
-      return;
-    if (event.key === ' ' && !show) {
-      event.preventDefault();
-      setShow(true);
-    }
-    const rating = ratings[Number(event.key) - 1];
-    if (show && rating) {
-      event.preventDefault();
-      void rate(rating);
-    }
-  }
-
-  return (
-    <Modal title="Flashcards" {...props} onKeyDown={shortcut}>
-      <div className="review">
-        {item ? (
-          <>
-            <div className="review-count">
-              <p>
-                {index + 1} of {queue.length} words
-              </p>
-              <strong className="session-xp" key={earned}>
-                <Bolt />
-                {earned} XP
-              </strong>
-            </div>
-            <progress aria-label="Flashcards reviewed" max={queue.length} value={index} />
-            <div className="flash-face" key={index}>
-              <CardsArt />
-              <h3>{item.word}</h3>
-              <p>{[item.phonetic, item.partOfSpeech].filter(Boolean).join(' · ')}</p>
-              {show && (
-                <div ref={meaning} className="flash-meaning" tabIndex={-1}>
-                  <strong>{item.definition}</strong>
-                  {(item.contextSentence || item.example) && (
-                    <blockquote>{item.contextSentence || item.example}</blockquote>
-                  )}
-                </div>
-              )}
-            </div>
-            {props.error && <p role="alert">{props.error}</p>}
-            {show ? (
-              <>
-                <p>How well did you remember it?</p>
-                <div className="ratings">
-                  {ratings.map((rating, i) => (
-                    <button
-                      className="btn"
-                      disabled={props.busy}
-                      key={rating}
-                      onClick={() => void rate(rating)}
-                      aria-keyshortcuts={String(i + 1)}
-                    >
-                      {rating}
-                      <small>
-                        {item.srs && item.srs.dueAt > now && rating !== 'again'
-                          ? 'On time'
-                          : formatInterval(reviewWordSRS(item.srs, rating).interval)}
-                      </small>
-                    </button>
-                  ))}
-                </div>
-                <small className="shortcut-hint">Press 1–4 to rate this card</small>
-              </>
-            ) : (
-              <>
-                <button
-                  ref={reveal}
-                  className="btn primary"
-                  aria-keyshortcuts="Space"
-                  onClick={() => setShow(true)}
-                >
-                  Reveal meaning
-                </button>
-                <small className="shortcut-hint">Press Space to reveal</small>
-              </>
-            )}
-          </>
-        ) : (
-          <div className="review-complete">
-            <Medal />
-            <h3>Session complete</h3>
-            <strong className="session-xp">
-              <Bolt />+{earned} XP
-            </strong>
-            <p>
-              You reviewed {index} {index === 1 ? 'word' : 'words'}. Your next reviews are
-              scheduled.
-            </p>
-            <button className="btn primary" ref={reveal} onClick={props.onClose}>
-              Done
-            </button>
-          </div>
-        )}
-      </div>
     </Modal>
   );
 }

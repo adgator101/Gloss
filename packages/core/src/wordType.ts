@@ -165,7 +165,21 @@ export interface LearningStats {
   dailyGoal: number;
   goalUpdatedAt?: number;
   /** Local calendar days with a review or lookup. No words or answers. */
-  activity?: { day: string; reviews: number }[];
+  activity?: {
+    day: string;
+    reviews: number;
+    correct?: number;
+    xp?: number;
+    /** Time spent answering, in milliseconds. */
+    ms?: number;
+    lookups?: number;
+    /** The daily goal bonus was paid. */
+    goal?: boolean;
+  }[];
+  /** Missing in libraries saved before XP was recorded separately. */
+  xp?: number;
+  /** Practice sounds are on unless the learner turned them off. */
+  muted?: boolean;
   todayReviews: number;
   todayLookups: number;
   updatedAt?: number;
@@ -356,6 +370,8 @@ export type ExtensionMessage =
   | { action: 'trigger_explanation'; text?: string; triggerId?: number }
   | { action: 'claim_trigger'; triggerId: number }
   | { action: 'show_empty_hint' }
+  | { action: 'capture_context'; text: string }
+  | { action: 'save_notice'; word: string; ok: boolean; locked?: boolean }
   | {
       action: 'fetch_word';
       text: string;

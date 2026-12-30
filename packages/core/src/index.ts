@@ -11,5 +11,7 @@ export * from './drive.ts';
 export * from './syncEngine.ts';
 export * from './practiceLog.ts';
 export * from './practice.ts';
+export * from './xp.ts';
 export * from './progress.ts';
 export * from './wordProgress.ts';
+export * from './insights.ts';

@@ -1,53 +1,51 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { ArrowRight, Check, CheckCircle2, CircleX, LockKeyhole } from 'lucide-react';
 import {
-  ArrowRight,
-  BookOpen,
-  Check,
-  CheckCircle2,
-  CircleX,
-  Focus,
-  Keyboard,
-  Layers,
-  Link2,
-  LockKeyhole,
-  Puzzle,
-  RotateCcw,
-  WholeWord,
-  X,
-} from 'lucide-react';
-import {
+  attemptXp,
+  buildContextCloze,
   checkAnswer,
-  formatInterval,
-  getWordSRS,
-  activePracticeStats,
+  describeInterval,
+  practiceKey,
   type RevisitRow,
-  XP_PER_CORRECT,
   type learningProgress,
   type Drill,
   type PracticeRound,
   type PracticeSession,
   type SavedWord,
+  type XpLine,
 } from '@gloss/core';
 import { goalReviewWords, recordPractice, type Library } from './library.ts';
+import { Builder } from './Builder.tsx';
 import { Modal } from './Dialogs.tsx';
+import { GameFrame, Gains, type Mark } from './GameFrame.tsx';
+import { RecallField, Stars } from './Recall.tsx';
+import { Pip } from '../../../packages/mascot/src/Pip.tsx';
 import { RevisitList, RevisitRecap } from './Revisit.tsx';
+import { RoundSummary } from './RoundSummary.tsx';
+import { Speak } from './Speak.tsx';
 import { SpellingFeedback } from './SpellingFeedback.tsx';
-import { Bolt, Fire, Medal, TargetArt } from './Artwork.tsx';
-import './practice.css';
+import { play } from './sound.ts';
 
 type Progress = ReturnType<typeof learningProgress>;
 type Start = (mode: PracticeSession['mode'], pool?: SavedWord[]) => void;
 
-const modeTitle = { daily: 'Daily session', typing: 'Typing recall', builder: 'Sentence builder' };
+const modeTitle = {
+  daily: 'Daily session',
+  typing: 'Typing recall',
+  builder: 'Sentence builder',
+  cards: 'Flashcards',
+  match: 'Match',
+};
 
-const titles = {
-  meaning: { label: 'Meaning', title: 'What does this word mean?', Icon: BookOpen },
-  word: { label: 'Recognition', title: 'Which word fits this definition?', Icon: Focus },
-  context: { label: 'Recall', title: 'Which word fits?', Icon: WholeWord },
-  typing: { label: 'Typing recall', title: 'Which word is it?', Icon: Keyboard },
-  builder: { label: 'Sentence builder', title: 'Rebuild the sentence', Icon: Puzzle },
-  phrase: { label: 'Word pairs', title: 'Which word completes the phrase?', Icon: Link2 },
-  form: { label: 'Word forms', title: 'Choose the right form', Icon: Layers },
+const titles: Record<Drill['kind'], string> = {
+  meaning: 'What does this word mean?',
+  word: 'Which word fits this definition?',
+  context: 'Which word fits?',
+  typing: 'Which word is it?',
+  builder: 'Rebuild the sentence',
+  phrase: 'Which word completes the phrase?',
+  form: 'Choose the right form',
+  card: 'Do you remember it?',
 };
 
 interface RevisitProps {
@@ -70,7 +68,7 @@ export function PracticeHistory({
     <Modal title="Practice history" onClose={onClose}>
       <div className="session-history">
         <p>
-          <LockKeyhole /> Practice history is encrypted on this device.
+          <LockKeyhole /> Practice history is encrypted.
         </p>
         {error && <p role="alert">{error}</p>}
         {!sessions.length ? (
@@ -87,6 +85,7 @@ export function PracticeHistory({
             <ul>
               {sessions.map((session) => {
                 const right = session.attempts.filter((a) => a.correct).length;
+                const xp = session.attempts.reduce((sum, a) => sum + attemptXp(a), 0);
                 return (
                   <li key={session.id}>
                     <div>
@@ -96,7 +95,7 @@ export function PracticeHistory({
                         session.attempts.length < 8
                           ? 'Word practice'
                           : modeTitle[session.mode]}
-                        {!session.completedAt ? ' · Partial' : ''}
+                        {!session.completedAt ? ', partial' : ''}
                       </strong>
                       <small>
                         {new Date(session.startedAt).toLocaleString(undefined, {
@@ -107,7 +106,7 @@ export function PracticeHistory({
                     </div>
                     <span>
                       {right} / {session.attempts.length} correct
-                      <small>+{right * XP_PER_CORRECT} XP</small>
+                      <small>+{xp} XP</small>
                     </span>
                   </li>
                 );
@@ -120,141 +119,15 @@ export function PracticeHistory({
   );
 }
 
-function Summary({
-  session,
-  revisit,
-  onRevisit,
-  progress,
-  initialLevel,
-  words,
-  onClose,
-  start,
-}: RevisitProps & {
-  session: PracticeSession;
-  progress: Progress;
-  initialLevel: number;
-  words: SavedWord[];
-  onClose: () => void;
-  start: Start;
-}) {
-  const rows = activePracticeStats([session], words);
-  const misses = revisit.filter(
-    (row) => row.drills.length && rows.some((r) => r.item.word === row.item.word && r.misses),
-  );
-  const right = session.attempts.filter((a) => a.correct).length;
-  const first = session.attempts.filter((a) => !a.retry);
-  const recovered = session.attempts.filter((a) => a.correct && a.retry).length;
-  const mastered = rows.filter((r) => r.item.srs?.status === 'mastered').length;
-  const levelUp = progress.level > initialLevel;
-  const extra = goalReviewWords(words, progress.remaining);
-  return (
-    <div className="session-summary">
-      <div className="finish-mark" aria-hidden="true">
-        <Medal />
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-      </div>
-      <h2
-        tabIndex={-1}
-        ref={(node) => {
-          node?.focus({ preventScroll: true });
-        }}
-      >
-        Session complete
-      </h2>
-      <p>
-        {right} of {session.attempts.length} correct · {rows.length}{' '}
-        {rows.length === 1 ? 'word' : 'words'} practiced
-        {mastered > 0 && ` · ${mastered} mastered`}
-      </p>
-      <div className="score-line">
-        <div className="xp-total">
-          <strong>
-            <Bolt />+{right * XP_PER_CORRECT}
-          </strong>
-          XP earned
-        </div>
-        <div>
-          <strong>
-            <TargetArt />
-            {Math.round((first.filter((a) => a.correct).length * 100) / first.length)}%
-          </strong>
-          First try
-        </div>
-        <div>
-          <strong>
-            <Fire />
-            {progress.streak}
-          </strong>
-          Day streak
-        </div>
-      </div>
-      <div className="progress-note">
-        <strong>
-          {levelUp
-            ? `Level ${progress.level} unlocked!`
-            : progress.remaining
-              ? `${progress.remaining} more ${progress.remaining === 1 ? 'review' : 'reviews'} to reach your goal`
-              : 'Daily goal reached!'}
-        </strong>
-        <p>
-          {levelUp
-            ? `${progress.xp} XP earned so far`
-            : `${progress.xpToNext} XP to level ${progress.level + 1}`}
-          {!!recovered && ` · ${recovered} correct on retry`}
-        </p>
-      </div>
-      <ul className="session-results">
-        {rows.map((row) => (
-          <li key={row.word}>
-            {row.misses ? <RotateCcw aria-label="Missed" /> : <CheckCircle2 aria-label="Correct" />}
-            <strong>{row.word}</strong>
-            <span>
-              {row.misses
-                ? row.recovered === row.misses
-                  ? 'Recovered'
-                  : 'Revisit'
-                : getWordSRS(row.item).status}
-            </span>
-            <small>In {formatInterval(getWordSRS(row.item).interval)}</small>
-          </li>
-        ))}
-      </ul>
-      <div className="finish-actions">
-        {misses.length > 0 && (
-          <button className="btn" onClick={() => onRevisit(misses)}>
-            Practice missed words
-          </button>
-        )}
-        {extra.length > 0 && (
-          <button className="btn primary" onClick={() => start('typing', extra)}>
-            Finish daily goal <ArrowRight />
-          </button>
-        )}
-        <button className={extra.length ? 'btn' : 'btn primary'} onClick={onClose}>
-          Done
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function Prompt({ drill, answered }: { drill: Drill; answered: boolean }) {
-  const { label, title, Icon } = titles[drill.kind];
-  const wordPrompt = drill.kind === 'meaning' || drill.kind === 'builder';
+  const title = titles[drill.kind];
+  const wordPrompt = drill.kind === 'meaning';
   return (
     <>
-      <div className="drill-label">
-        <Icon />
-        {label}
-        {drill.retry && <span>Retry</span>}
-        {drill.source && <span>{drill.source === 'reading' ? 'Saved sentence' : 'Example'}</span>}
-      </div>
-      <h2>{title}</h2>
+      <h2 className="drill-title">
+        {title}
+        {drill.retry && <span>Second try</span>}
+      </h2>
       <div className={'drill-prompt' + (wordPrompt ? ' word-prompt' : '')}>
         <p>
           {drill.prompt.split('_____').map((part, i) => (
@@ -272,7 +145,7 @@ function Prompt({ drill, answered }: { drill: Drill; answered: boolean }) {
           ))}
         </p>
         {drill.hint && <small>{drill.hint}</small>}
-        {drill.partOfSpeech && !drill.hint && !['phrase', 'builder'].includes(drill.kind) && (
+        {drill.partOfSpeech && !drill.hint && drill.kind !== 'phrase' && (
           <em>{drill.partOfSpeech}</em>
         )}
       </div>
@@ -280,61 +153,25 @@ function Prompt({ drill, answered }: { drill: Drill; answered: boolean }) {
   );
 }
 
-export function Builder({
-  tiles,
-  picked,
-  setPicked,
-  disabled,
-}: {
-  tiles: string[];
-  picked: number[];
-  setPicked: (picked: number[]) => void;
-  disabled: boolean;
-}) {
-  return (
-    <div className="builder">
-      <div className="sentence-line" role="group" aria-label="Your sentence">
-        {!picked.length && <p>Choose tiles in order</p>}
-        {picked.map((i) => (
-          <button
-            type="button"
-            disabled={disabled}
-            key={i}
-            onClick={() => setPicked(picked.filter((n) => n !== i))}
-          >
-            {tiles[i]}
-          </button>
-        ))}
-      </div>
-      <div className="tile-bank" role="group" aria-label="Word bank">
-        {tiles.map((word, i) => (
-          <button
-            type="button"
-            key={i}
-            disabled={disabled || picked.includes(i)}
-            className={picked.includes(i) ? 'used' : ''}
-            onClick={() => setPicked([...picked, i])}
-          >
-            {word}
-          </button>
-        ))}
-      </div>
-      <button
-        className="reset-tiles"
-        type="button"
-        onClick={() => setPicked([])}
-        disabled={!picked.length || disabled}
-      >
-        <RotateCcw />
-        Start over
-      </button>
-    </div>
-  );
+// Tell the learner what they actually picked, not only that it was wrong.
+function mixUp(drill: Drill, choice: string, words: SavedWord[]) {
+  if (drill.kind === 'meaning') {
+    const other = words.find((w) => w.definition === choice);
+    return other && 'That is the meaning of “' + other.word + '”.';
+  }
+  if (drill.kind === 'word') {
+    const other = words.find((w) => w.word === choice);
+    return other && '“' + other.word + '” means: ' + other.definition;
+  }
 }
 
 interface Props extends RevisitProps {
   initial: PracticeRound;
+  initialGuess?: string;
+  initialGains?: XpLine[];
+  startingProgress?: Progress;
   targeted?: boolean;
+  challenge?: { earned: number; goal: number };
   progress: Progress;
   words: SavedWord[];
   start: Start;
@@ -344,6 +181,10 @@ interface Props extends RevisitProps {
 }
 
 export function Practice({
+  initialGuess,
+  initialGains,
+  startingProgress,
+  challenge,
   initial,
   targeted,
   revisit,
@@ -355,44 +196,63 @@ export function Practice({
   start,
   startError,
 }: Props) {
-  const [initialLevel] = useState(progress.level);
+  const [startProgress] = useState(startingProgress ?? progress);
   const [originalWords] = useState(words);
   const dialog = useRef<HTMLDialogElement>(null);
   const entry = useRef<HTMLInputElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const questionArea = useRef<HTMLElement>(null);
+  const shownAt = useRef(0);
+  const hinted = useRef(false);
   const [round, setRound] = useState(initial);
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(initialGuess ?? '');
   const [picked, setPicked] = useState<number[]>([]);
-  const [feedback, setFeedback] = useState<boolean>();
+  const [gains, setGains] = useState<XpLine[]>(initialGains ?? []);
+  const [latest, setLatest] = useState<XpLine[]>(initialGains ?? []);
+  const [feedback, setFeedback] = useState<boolean | undefined>(
+    initialGuess === undefined ? undefined : initial.session.attempts.at(-1)?.correct,
+  );
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const { session, questions } = round;
   const answered = feedback !== undefined;
   const count = session.attempts.length;
-  const earned = session.attempts.filter((a) => a.correct).length * XP_PER_CORRECT;
-  const combo = session.attempts.reduce((run, a) => (a.correct ? run + 1 : 0), 0);
+  const right = session.attempts.filter((a) => a.correct).length;
+  const earned = session.attempts.reduce((sum, a) => sum + attemptXp(a), 0);
+  const run = count - 1 - session.attempts.findLastIndex((a) => !a.correct || a.retry);
   const index = answered ? count - 1 : count;
   const drill = questions[index];
   const typing = drill?.kind === 'typing' || drill?.kind === 'context';
   const builder = drill?.kind === 'builder';
   const input = builder ? picked.map((i) => drill.choices[i]).join(' ') : selected;
-  const ready = builder ? picked.length === drill.choices.length : !!input.trim();
-  const title = targeted ? 'Missed words' : modeTitle[session.mode];
-  useLayoutEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
-    return () => node.close();
-  }, []);
+  const ready = builder
+    ? picked.length === drill.choices.length - (drill.decoys ?? 0)
+    : !!input.trim();
+  const title = challenge ? 'Daily recall' : targeted ? 'Missed words' : modeTitle[session.mode];
+  const theme = challenge
+    ? 'recall'
+    : session.mode === 'builder' || session.mode === 'typing'
+      ? session.mode
+      : 'daily';
+  const marks = questions.map((q, i): Mark => {
+    const attempt = session.attempts[i];
+    if (!attempt) return i === index ? 'now' : 'next';
+    return attempt.correct ? (q.retry ? 'retry' : 'right') : 'missed';
+  });
+
   useEffect(() => {
     if (answered) {
-      next.current?.focus();
-      next.current?.scrollIntoView({ block: 'nearest' });
-    } else {
-      dialog.current?.scrollTo(0, 0);
-      (entry.current ?? questionArea.current)?.focus({ preventScroll: true });
+      next.current?.focus({ preventScroll: true });
+      return;
     }
+    shownAt.current = performance.now();
+    hinted.current = false;
+    dialog.current?.scrollTo(0, 0);
+    const area = questionArea.current;
+    (entry.current ?? area?.querySelector<HTMLElement>('.builder') ?? area)?.focus({
+      preventScroll: true,
+    });
   }, [answered, index]);
 
   async function answer(value: string) {
@@ -403,11 +263,17 @@ export function Practice({
     try {
       const target = originalWords.find((item) => item.word === drill.word);
       if (!target) throw new Error('This word changed. Reopen practice to try again.');
-      const result = await recordPractice(round, value, target);
+      const result = await recordPractice(round, value, target, {
+        ms: performance.now() - shownAt.current,
+        hint: hinted.current,
+      });
       onUpdate(result.library, result.sessions);
-      if (typing) setSelected(value.trim());
+      if (typing || !value) setSelected(value.trim());
       setRound(result.round);
+      setLatest(result.xp);
+      setGains((lines) => [...lines, ...result.xp]);
       setFeedback(result.correct);
+      play(result.correct ? 'right' : 'wrong', result.correct && !drill.retry ? run + 1 : 1);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save your answer. Try again.');
     } finally {
@@ -435,6 +301,7 @@ export function Practice({
     const choice = drill.choices[Number(event.key) - 1];
     if (choice) {
       event.preventDefault();
+      play('tap');
       setSelected(choice);
     }
     if (event.key === 'Enter' && event.target === questionArea.current && ready) {
@@ -443,195 +310,262 @@ export function Practice({
     }
   }
 
+  const word = drill && words.find((w) => practiceKey(w.word) === practiceKey(drill.word));
+  const was = originalWords.find((w) => w.word === word?.word)?.srs?.interval ?? 0;
+  const interval = word?.srs?.interval ?? 0;
+  // Only the first answer about a word can move its review date.
+  const grew = feedback && !drill?.retry && interval > was;
+  const misses = revisit.filter(
+    (row) =>
+      row.drills.length &&
+      session.attempts.some((a) => !a.correct && practiceKey(a.word) === practiceKey(row.word)),
+  );
+  const extra = goalReviewWords(words, progress.remaining);
+
   return (
-    <dialog
-      className={targeted ? 'practice targeted' : 'practice'}
-      ref={dialog}
-      aria-label={title}
+    <GameFrame
+      dialog={dialog}
+      progress={progress}
+      title={title}
+      theme={theme}
+      marks={marks}
+      count={Math.min(index + 1, questions.length) + ' of ' + questions.length}
+      xp={earned}
+      run={run}
+      busy={busy}
+      onClose={onClose}
       onKeyDown={shortcuts}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) onClose();
-      }}
+      status={challenge && <Stars earned={challenge.earned + right} goal={challenge.goal} />}
     >
-      <div className="practice-inner">
-        <header className="practice-header">
-          <div>
-            <img src="./favicon.svg" alt="" width="32" height="32" />
-            {title}
-          </div>
-          <progress aria-label="Exercises completed" value={count} max={questions.length} />
-          <span>
-            {Math.min(index + 1, questions.length)} / {questions.length}
-          </span>
-          <strong className="session-xp" key={earned}>
-            <Bolt />
-            {earned} XP
-          </strong>
-          <button
-            type="button"
-            className="btn icon"
-            aria-label="Exit practice"
-            disabled={busy}
-            onClick={onClose}
-            title="Exit practice. Completed exercises are saved."
+      {drill ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (answered) advance();
+            else if (ready) void answer(input);
+          }}
+        >
+          <section
+            className="exercise"
+            data-kind={drill.kind}
+            data-result={answered ? (feedback ? 'right' : 'wrong') : undefined}
+            key={index}
+            ref={questionArea}
+            tabIndex={-1}
+            aria-label={'Exercise ' + (index + 1)}
           >
-            <X />
-          </button>
-        </header>
-        {drill ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (answered) advance();
-              else if (ready) void answer(input);
-            }}
-          >
-            <section
-              className={'exercise' + (answered ? (feedback ? ' is-right' : ' is-wrong') : '')}
-              key={index}
-              ref={questionArea}
-              tabIndex={-1}
-              aria-label={'Exercise ' + (index + 1)}
-            >
-              <Prompt drill={drill} answered={answered} />
-              {typing && answered ? null : typing ? (
-                <input
-                  className="recall-field"
-                  aria-label="Your answer"
-                  ref={entry}
-                  value={selected}
-                  onChange={(e) => setSelected(e.target.value)}
-                  placeholder={drill.kind === 'context' ? 'Missing word' : 'Type your answer'}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  spellCheck="false"
-                  disabled={busy || answered}
+            {typing ? (
+              <div className="game-clue">
+                <Pip
+                  key={String(feedback)}
+                  mood={answered ? (feedback ? 'happy' : 'retry') : selected ? 'thinking' : 'ready'}
                 />
-              ) : builder && answered && !picked.length ? (
-                <p className="builder-definition">
-                  {words.find((word) => word.word === drill.word)?.definition}
-                </p>
-              ) : builder ? (
+                <div>
+                  <h2 className="drill-title">
+                    {drill.kind === 'context' ? 'Fill the gap' : 'Which word is it?'}
+                    {drill.retry && <span>Second try</span>}
+                  </h2>
+                  <div className="drill-prompt">
+                    <p>{drill.prompt}</p>
+                    {drill.hint && <small>{drill.hint}</small>}
+                    {drill.partOfSpeech && !drill.hint && <em>{drill.partOfSpeech}</em>}
+                  </div>
+                </div>
+              </div>
+            ) : builder ? (
+              <div className="build-heading">
+                <h2 className="drill-title">
+                  Rebuild the sentence with “{drill.word}”{drill.retry && <span>Second try</span>}
+                </h2>
+                <p>{word && (buildContextCloze(word.word, word.definition) ?? word.definition)}</p>
+              </div>
+            ) : (
+              <Prompt drill={drill} answered={answered} />
+            )}
+            {typing ? (
+              <RecallField
+                label="Your answer"
+                entry={entry}
+                value={selected}
+                update={setSelected}
+                expected={drill.answer}
+                disabled={busy || answered}
+                feedback={feedback}
+                onHint={() => (hinted.current = true)}
+              />
+            ) : builder ? (
+              answered && feedback ? (
+                <div className="printed">
+                  <p>{drill.answer}</p>
+                  <div>
+                    <Speak text={drill.answer} label="Hear the sentence" />
+                    {drill.source === 'reading' && word?.sourceTitle && (
+                      <small>From {word.sourceTitle}</small>
+                    )}
+                  </div>
+                </div>
+              ) : (
                 <Builder
                   tiles={drill.choices}
                   picked={picked}
                   setPicked={setPicked}
                   disabled={busy || answered}
+                  decoys={drill.decoys}
+                  answer={answered ? drill.answer : undefined}
                 />
-              ) : (
-                <div className="choices">
-                  {drill.choices.map((choice, i) => (
-                    <button
-                      type="button"
-                      key={choice}
-                      aria-keyshortcuts={String(i + 1)}
-                      aria-pressed={choice === selected}
-                      onClick={() => setSelected(choice)}
-                      disabled={busy || answered}
-                      className={
-                        answered
-                          ? checkAnswer(drill, choice)
-                            ? 'right'
-                            : choice === selected
-                              ? 'wrong'
-                              : ''
-                          : ''
-                      }
-                    >
-                      <kbd>{i + 1}</kbd>
-                      <span>{choice}</span>
-                      {answered && checkAnswer(drill, choice) && <Check />}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {error && <p role="alert">{error}</p>}
-            </section>
-            <footer
-              className={'answer-strip' + (answered ? (feedback ? ' success' : ' missed') : '')}
-            >
-              <div>
-                {answered ? (
-                  <div className="answer-note" role="status">
-                    {feedback ? <CheckCircle2 /> : <CircleX />}
-                    <div>
-                      <strong>
-                        {feedback
-                          ? drill.retry
-                            ? 'Got it on the retry'
-                            : 'Correct'
-                          : drill.retry
-                            ? 'Keep practicing'
-                            : 'You’ll see this one again'}
-                        {feedback && (
-                          <span className="earned-xp">
-                            <Bolt />+{XP_PER_CORRECT} XP
-                          </span>
-                        )}
-                        {feedback && combo >= 2 && <span className="combo">{combo} in a row!</span>}
-                      </strong>
-                      {typing && !feedback && selected ? (
-                        <SpellingFeedback typed={selected} expected={drill.answer} />
-                      ) : (
-                        <p>{drill.answer}</p>
-                      )}
-                      {drill.tip && <p>{drill.tip}</p>}
-                    </div>
-                  </div>
-                ) : (
+              )
+            ) : (
+              <div className="choices" data-short={drill.choices.every((c) => c.length < 24)}>
+                {drill.choices.map((choice, i) => (
                   <button
-                    className="skip"
                     type="button"
-                    disabled={busy}
+                    key={choice}
+                    aria-keyshortcuts={String(i + 1)}
+                    aria-pressed={choice === selected}
                     onClick={() => {
-                      void answer('');
+                      play('tap');
+                      setSelected(choice);
                     }}
+                    disabled={busy || answered}
+                    data-judge={
+                      answered
+                        ? checkAnswer(drill, choice)
+                          ? 'right'
+                          : choice === selected
+                            ? 'wrong'
+                            : undefined
+                        : undefined
+                    }
                   >
-                    I don’t know
+                    <kbd>{i + 1}</kbd>
+                    <span>{choice}</span>
+                    {answered && checkAnswer(drill, choice) && <Check />}
                   </button>
-                )}
-                <button
-                  ref={next}
-                  type="submit"
-                  className="btn primary"
-                  disabled={busy || (!answered && !ready)}
-                >
-                  {busy
-                    ? 'Saving…'
-                    : answered
-                      ? session.completedAt
-                        ? 'See results'
-                        : 'Continue'
-                      : 'Check answer'}
-                  {answered && <ArrowRight />}
-                </button>
+                ))}
               </div>
-            </footer>
-          </form>
-        ) : targeted ? (
-          <RevisitRecap
-            session={session}
-            words={words}
-            revisit={revisit}
-            onRevisit={onRevisit}
-            onClose={onClose}
-          />
-        ) : (
-          <Summary
-            revisit={revisit}
-            onRevisit={onRevisit}
-            words={words}
-            progress={progress}
-            initialLevel={initialLevel}
-            session={session}
-            onClose={onClose}
-            start={start}
-          />
-        )}
-        {!drill && startError && <p role="alert">{startError}</p>}
-      </div>
-    </dialog>
+            )}
+            {error && <p role="alert">{error}</p>}
+          </section>
+          <footer
+            className="answer-strip"
+            data-result={answered ? (feedback ? 'right' : 'wrong') : undefined}
+          >
+            <div>
+              {answered ? (
+                <div className="answer-note" role="status">
+                  {feedback ? <CheckCircle2 /> : <CircleX />}
+                  <div>
+                    <strong>
+                      {feedback
+                        ? drill.retry
+                          ? 'Got it on the retry'
+                          : challenge
+                            ? 'You recalled it!'
+                            : builder
+                              ? 'Correct sentence!'
+                              : 'Correct'
+                        : drill.retry
+                          ? 'Keep practicing'
+                          : 'You’ll see this one again'}
+                    </strong>
+                    {typing && !feedback && selected ? (
+                      <SpellingFeedback typed={selected} expected={drill.answer} />
+                    ) : (
+                      (!feedback || (!builder && !typing)) && <p>{drill.answer}</p>
+                    )}
+                    {!feedback && mixUp(drill, selected, words) && (
+                      <p className="mix-up">{mixUp(drill, selected, words)}</p>
+                    )}
+                    {challenge && feedback && progress.todayReviewed === 1 && (
+                      <p className="game-milestone">
+                        {progress.streak > 1
+                          ? progress.streak + ' days in a row!'
+                          : 'You started a streak!'}
+                      </p>
+                    )}
+                    {drill.tip && <p>{drill.tip}</p>}
+                    {grew && (
+                      <p className="grew">
+                        {drill.word} is now good for {describeInterval(interval)}
+                        {was >= 1 && ', up from ' + describeInterval(was)}.
+                      </p>
+                    )}
+                  </div>
+                  <Gains lines={latest} />
+                </div>
+              ) : (
+                <button
+                  className="skip"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    void answer('');
+                  }}
+                >
+                  I don’t know
+                </button>
+              )}
+              <button
+                ref={next}
+                type="submit"
+                className="btn primary"
+                disabled={busy || (!answered && !ready)}
+              >
+                {busy
+                  ? 'Saving…'
+                  : answered
+                    ? session.completedAt
+                      ? 'See results'
+                      : 'Continue'
+                    : 'Check answer'}
+                {answered && <ArrowRight />}
+              </button>
+            </div>
+          </footer>
+        </form>
+      ) : targeted ? (
+        <RevisitRecap
+          session={session}
+          words={words}
+          revisit={revisit}
+          onRevisit={onRevisit}
+          onClose={onClose}
+        />
+      ) : (
+        <RoundSummary
+          title={
+            challenge
+              ? challenge.earned + right >= challenge.goal
+                ? 'Daily recall complete!'
+                : 'Good practice. Keep going!'
+              : session.attempts.every((a) => a.correct) && count >= 5
+                ? 'A perfect round'
+                : 'Session complete'
+          }
+          session={session}
+          before={originalWords}
+          words={words}
+          gains={gains}
+          progress={progress}
+          start={startProgress}
+          note={challenge && <Stars earned={right + challenge.earned} goal={challenge.goal} />}
+        >
+          {misses.length > 0 && (
+            <button className="btn" onClick={() => onRevisit(misses)}>
+              Practice missed words
+            </button>
+          )}
+          {extra.length > 0 && (
+            <button className="btn" onClick={() => start('typing', extra)}>
+              Finish daily goal
+            </button>
+          )}
+          <button className="btn primary" onClick={onClose}>
+            Done
+          </button>
+        </RoundSummary>
+      )}
+      {!drill && startError && <p role="alert">{startError}</p>}
+    </GameFrame>
   );
 }

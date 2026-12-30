@@ -1,21 +1,9 @@
 import type { LearningStats } from './wordType.ts';
+import { levelProgress, statsXp } from './xp.ts';
 
-export const XP_PER_CORRECT = 10;
-export const XP_PER_LEVEL = 100;
-export const ACTIVITY_WINDOW = 14;
-
-export function levelProgress(correct: number) {
-  // Reuse the existing counter so reviews from older libraries count, and
-  // importing the same backup cannot award the same XP twice.
-  const xp = correct * XP_PER_CORRECT;
-  const xpInLevel = xp % XP_PER_LEVEL;
-  return {
-    xp,
-    level: 1 + Math.floor(xp / XP_PER_LEVEL),
-    xpInLevel,
-    xpToNext: XP_PER_LEVEL - xpInLevel,
-  };
-}
+// Keep a little over a year, so the calendar always covers 53 full weeks.
+export const ACTIVITY_WINDOW = 371;
+export type ActivityDay = NonNullable<LearningStats['activity']>[number];
 
 // Days are local calendar dates. Do arithmetic on date labels so 23- and
 // 25-hour days still count as one step in a streak.
@@ -27,8 +15,8 @@ export function studyDay(timestamp: number) {
 }
 
 const dayMs = 86_400_000;
-const dayIndex = (key: string) => Date.parse(key + 'T00:00:00Z') / dayMs;
-const dayLabel = (index: number) => new Date(index * dayMs).toISOString().slice(0, 10);
+export const dayIndex = (key: string) => Date.parse(key + 'T00:00:00Z') / dayMs;
+export const dayLabel = (index: number) => new Date(index * dayMs).toISOString().slice(0, 10);
 
 function lastActive(stats: LearningStats) {
   const { lastLookupDate, lastStudyDate } = stats;
@@ -43,36 +31,41 @@ export function streakAt(stats: LearningStats, day: string) {
   return delta === 0 || delta === 1 ? stats.streakDays : 0;
 }
 
-export function mergeActivity(...sources: LearningStats[]) {
-  const days = new Map<string, number>();
+// Copies of one library share most of their days. Keep the larger count of each
+// measure instead of adding them, so a merge never awards a day twice.
+function mergeDay(a: ActivityDay | undefined, b: ActivityDay): ActivityDay {
+  if (!a) return b;
+  const day: ActivityDay = { day: b.day, reviews: Math.max(a.reviews, b.reviews) };
+  for (const key of ['correct', 'xp', 'ms', 'lookups'] as const) {
+    const value = Math.max(a[key] ?? 0, b[key] ?? 0);
+    if (value) day[key] = value;
+  }
+  if (a.goal || b.goal) day.goal = true;
+  return day;
+}
+
+export function mergeActivity(...sources: LearningStats[]): ActivityDay[] {
+  const days = new Map<string, ActivityDay>();
+  const add = (row: ActivityDay) => days.set(row.day, mergeDay(days.get(row.day), row));
   for (const stats of sources) {
-    for (const { day, reviews } of stats.activity ?? []) {
-      days.set(day, Math.max(days.get(day) ?? 0, reviews));
-    }
+    for (const row of stats.activity ?? []) add(row);
     // Older records have two known dates and a contiguous active streak.
     // Only assign review counts to dates with a recorded number.
-    if (stats.lastStudyDate) {
-      days.set(
-        stats.lastStudyDate,
-        Math.max(days.get(stats.lastStudyDate) ?? 0, stats.todayReviews),
-      );
-    }
-    if (stats.lastLookupDate && !days.has(stats.lastLookupDate)) days.set(stats.lastLookupDate, 0);
+    if (stats.lastStudyDate) add({ day: stats.lastStudyDate, reviews: stats.todayReviews });
+    if (stats.lastLookupDate) add({ day: stats.lastLookupDate, reviews: 0 });
     const last = lastActive(stats);
     if (!last) continue;
     const end = dayIndex(last);
     if (!Number.isFinite(end)) continue;
-    for (let i = 0; i < Math.min(stats.streakDays, ACTIVITY_WINDOW); i++) {
-      const day = dayLabel(end - i);
-      if (!days.has(day)) days.set(day, 0);
-    }
+    for (let i = 0; i < Math.min(stats.streakDays, ACTIVITY_WINDOW); i++)
+      add({ day: dayLabel(end - i), reviews: 0 });
   }
   const keys = [...days.keys()].sort();
   const newest = keys.at(-1);
   if (!newest) return [];
   return keys
     .filter((day) => dayIndex(newest) - dayIndex(day) < ACTIVITY_WINDOW)
-    .map((day) => ({ day, reviews: days.get(day)! }));
+    .map((day) => days.get(day)!);
 }
 
 export function mergedStreak(
@@ -97,20 +90,38 @@ export function mergedStreak(
   return length;
 }
 
-export function recordActivity(stats: LearningStats, day: string, reviews: number) {
+export function recordActivity(
+  stats: LearningStats,
+  day: string,
+  gained: Partial<Omit<ActivityDay, 'day'>>,
+) {
   const last = lastActive(stats);
   const delta = last ? dayIndex(day) - dayIndex(last) : Infinity;
   const streakDays =
     delta === 0 ? Math.max(1, stats.streakDays) : delta === 1 ? stats.streakDays + 1 : 1;
-  const activity = mergeActivity(stats)
-    .filter((row) => row.day !== day && dayIndex(day) - dayIndex(row.day) < ACTIVITY_WINDOW)
-    .slice(1 - ACTIVITY_WINDOW);
-  activity.push({ day, reviews });
+  const known = mergeActivity(stats);
+  const today: ActivityDay = { ...(known.find((row) => row.day === day) ?? { day, reviews: 0 }) };
+  for (const key of ['reviews', 'correct', 'xp', 'ms', 'lookups'] as const) {
+    const value = (today[key] ?? 0) + (gained[key] ?? 0);
+    if (value || key === 'reviews') today[key] = value;
+  }
+  if (gained.goal) today.goal = true;
+  const activity = known.filter(
+    (row) => row.day !== day && dayIndex(day) - dayIndex(row.day) < ACTIVITY_WINDOW,
+  );
+  activity.push(today);
   return {
-    activity,
+    activity: activity.slice(-ACTIVITY_WINDOW),
     streakDays,
     longestStreakDays: Math.max(stats.longestStreakDays, streakDays),
   };
+}
+
+// The bonus is paid once a day, even if the goal changes after reaching it.
+export function reachesGoal(stats: LearningStats, now: number) {
+  const day = studyDay(now);
+  const done = stats.lastStudyDate === day ? stats.todayReviews : 0;
+  return done + 1 >= stats.dailyGoal && !stats.activity?.some((row) => row.day === day && row.goal);
 }
 
 export function learningProgress(stats: LearningStats, now: number = Date.now()) {
@@ -125,7 +136,7 @@ export function learningProgress(stats: LearningStats, now: number = Date.now())
   });
   const todayReviewed = stats.lastStudyDate === today ? stats.todayReviews : 0;
   return {
-    ...levelProgress(stats.correctReviews),
+    ...levelProgress(statsXp(stats)),
     streak: streakAt(stats, today),
     todayReviewed,
     remaining: Math.max(0, stats.dailyGoal - todayReviewed),

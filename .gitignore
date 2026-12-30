@@ -4,6 +4,7 @@ node_modules
 # Build & release output
 dist
 dist-firefox
+dist-regression
 dist-ssr
 build
 release

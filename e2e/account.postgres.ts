@@ -76,11 +76,6 @@ export async function browserAccount(store: ApiStore) {
     expect((await library())?.version).toBe(1);
     await click(studio, 'Link extension');
     const code = await studio.getByLabel('Linking code').inputValue();
-    const bundled = await context.newPage();
-    await bundled.goto(origin + '/studio/index.html');
-    await bundled.getByLabel('Linking code').fill(code);
-    await click(bundled, 'Link extension');
-    await unlock(bundled);
     await context.route('https://reader.example/**', (route) =>
       route.fulfill({
         contentType: 'text/html',
@@ -109,16 +104,29 @@ export async function browserAccount(store: ApiStore) {
     await reader.getByText('crescent', { exact: true }).dblclick();
     const press = await tooltip(reader);
     await press('Explain selected text with Gloss');
-    await press('Save to Wordbook');
-    await press('Remove from Wordbook', false);
+    // Saving before this browser is linked must not lose the word.
+    await press('Save word');
+    await press('Unlock to save', false);
+    expect((await library())?.version).toBe(1);
+    const bundled = await context.newPage();
+    await bundled.goto(origin + '/studio/index.html');
+    await bundled.getByLabel('Linking code').fill(code);
+    await click(bundled, 'Link extension');
+    await unlock(bundled);
+    await reader.bringToFront();
+    await reader.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await press('Remove', false);
+    // A second return to the tab has nothing left to repeat.
+    const once = (await library())!.version;
+    await reader.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await press('Remove', false);
+    expect((await library())!.version).toBe(once);
     const captured = await library();
     expect(captured!.version).toBeGreaterThan(1);
     expect(captured!.envelope).not.toMatch(/crescent|curved shape|reader.example|river snowy/);
     const popup = await context.newPage();
     await popup.goto(origin + '/index.html');
-    await expect(popup.getByRole('region', { name: 'Practice in Studio' })).toContainText(
-      'crescent',
-    );
+    await expect(popup.getByRole('region', { name: 'Recent words' })).toContainText('crescent');
     expect(await worker.evaluate(() => chrome.storage.local.get(null))).toEqual({});
     await studio.bringToFront();
     await studio.reload();
@@ -128,6 +136,13 @@ export async function browserAccount(store: ApiStore) {
     await studio.getByRole('button', { name: 'A curved shape.' }).click();
     await expect(studio.getByRole('banner')).toContainText('90 XP to go');
     expect(await studio.evaluate(() => localStorage.length)).toBe(0);
+    expect(await studio.evaluate(async () => await indexedDB.databases())).toEqual([]);
+    await studio.reload();
+    await unlock(studio);
+    await click(studio, 'Play now');
+    await studio.getByRole('textbox', { name: 'Your answer' }).fill('crescent');
+    await click(studio, 'Check answer');
+    await expect(studio.getByRole('dialog').getByRole('status')).toContainText('+15 XP');
     expect(await studio.evaluate(async () => await indexedDB.databases())).toEqual([]);
     const practiced = await library();
     expect(practiced!.version).toBeGreaterThan(captured!.version);
@@ -142,7 +157,10 @@ export async function browserAccount(store: ApiStore) {
     await click(other, 'Unlock');
     await expect(other.getByRole('alert')).toContainText('Could not unlock');
     await unlock(other);
-    await expect(other.getByRole('banner')).toContainText('90 XP to go');
+    await expect(other.getByRole('banner')).toContainText('75 XP to go');
+    await expect(other.getByRole('region', { name: 'Daily recall' })).toContainText(
+      'Come back tomorrow',
+    );
     await expect(other.getByText('crescent', { exact: true }).first()).toBeVisible();
     await other.route('**/v1/library', (route) =>
       route.request().method() === 'PUT' ? route.abort() : route.continue(),
@@ -169,7 +187,33 @@ export async function browserAccount(store: ApiStore) {
     // A previous browser user may have left words behind. Only the confirmed
     // import may combine these with the current encrypted account.
     await bundled.reload();
-    await expect(bundled.getByRole('banner')).toContainText('90 XP to go');
+    await expect(bundled.getByRole('banner')).toContainText('75 XP to go');
+    // Both standalone games must write to the same encrypted account. The
+    // other client should see four reviews but just three logged exercises.
+    const games = bundled.getByRole('region', { name: 'Practice games' });
+    await games.getByRole('button', { name: /^Flashcards/ }).click();
+    await click(bundled, 'Reveal meaning');
+    await bundled.getByRole('button', { name: /^Good/i }).click();
+    await expect(bundled.getByRole('dialog')).toContainText('Session complete');
+    await click(bundled, 'Done');
+    await games.getByRole('button', { name: /^Sentence builder/ }).click();
+    const bank = bundled.getByRole('group', { name: 'Word bank' });
+    for (const tile of ['A', 'crescent', 'moon', 'rose.']) {
+      await bank.getByRole('button', { name: tile, exact: true }).click();
+    }
+    await click(bundled, 'Check answer');
+    await expect(bundled.getByRole('dialog').getByRole('status')).toContainText('+15 XP');
+    await click(bundled, 'Exit practice');
+    expect((await library())?.version).toBe(practiced!.version + 2);
+    await studio.goto(base + '/#progress');
+    await studio.reload();
+    await unlock(studio);
+    await expect(studio.locator('.day-detail dl')).toContainText('Reviews4Correct100%XP45');
+    await expect(studio.locator('.day-words')).toContainText('3/3 correct');
+    await expect(studio.locator('.lifetime')).toContainText('45');
+    await expect(studio.locator('.lifetime')).toContainText('100%');
+    expect(await studio.evaluate(() => localStorage.length)).toBe(0);
+    expect(await studio.evaluate(async () => await indexedDB.databases())).toEqual([]);
     await worker.evaluate(() =>
       chrome.storage.local.set({
         savedWords: [
@@ -195,8 +239,8 @@ export async function browserAccount(store: ApiStore) {
     await studio.goto(base + '/#wordbook');
     await studio.reload();
     await unlock(studio);
-    await expect(studio.getByRole('button', { name: 'Practice lantern' })).toBeVisible();
-    await expect(studio.getByRole('button', { name: 'Practice crescent' })).toBeVisible();
+    await expect(studio.getByRole('button', { name: 'lantern' })).toBeVisible();
+    await expect(studio.getByRole('button', { name: 'crescent' })).toBeVisible();
     await click(bundled, 'Sign out');
     await expect(bundled.getByLabel('Linking code')).toBeVisible();
     expect(await worker.evaluate(() => chrome.storage.session.get('glossAccount'))).toEqual({});

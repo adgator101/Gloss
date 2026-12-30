@@ -295,7 +295,7 @@ async function performSync(options?: {
     if (!ownerId) throw new DriveError('Sign in with Google first.', 'unauthenticated');
     const binding = await getVaultBinding();
     if (!binding?.key || binding.ownerId !== ownerId)
-      throw new DriveError('Unlock encrypted sync in Studio.', 'locked');
+      throw new DriveError('Unlock encrypted sync in Gloss.', 'locked');
     const remote = await readDrive(accessToken, ownerId, true);
     let finalFileId = remote.version.split(':')[0];
     if (remote.format === 'new') finalFileId = '';

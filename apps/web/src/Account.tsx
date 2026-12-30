@@ -9,6 +9,7 @@ import {
   unlockAccount,
   logoutAccount,
   linkExtension,
+  localBuild,
   studioOrigin,
   SignedOut,
   ACCOUNT_CHANGE,
@@ -47,7 +48,15 @@ export function AccountGate({ children }: { children: ReactNode }) {
         reset();
     };
 
-    void inspectAccount()
+    const inspect = () =>
+      inspectAccount().catch(async (err) => {
+        if (!embedded || !localBuild || !(err instanceof SignedOut)) throw err;
+        await linkExtension().catch(() => {
+          throw err;
+        });
+        return inspectAccount();
+      });
+    void inspect()
       .then((state) => {
         if (live) apply(state);
       })
@@ -167,7 +176,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
                 rel="noopener noreferrer"
                 href={studioOrigin + '/'}
               >
-                Open Gloss Studio
+                Get a code
               </a>
               <label>
                 Linking code
@@ -280,7 +289,8 @@ export function AccountControl({
   busy: boolean;
 }) {
   const profile = useContext(User);
-  const [visible, setVisible] = useState(false);
+  // The extension sends people here for a linking code.
+  const [visible, setVisible] = useState(() => !embedded && location.hash === '#link');
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState('');
   const [code, setCode] = useState('');

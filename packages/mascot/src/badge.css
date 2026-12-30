@@ -1,0 +1,36 @@
+[data-rank='0'] {
+  --rank: #4b5673;
+}
+[data-rank='1'] {
+  --rank: #0c7d56;
+}
+[data-rank='2'] {
+  --rank: #2f55e0;
+}
+[data-rank='3'] {
+  --rank: #a13d93;
+}
+[data-rank='4'] {
+  --rank: #cf3a20;
+}
+[data-rank='5'] {
+  --rank: #0a7285;
+}
+[data-rank='6'] {
+  --rank: #4a37a8;
+}
+[data-rank='7'] {
+  --rank: #8f6200;
+}
+.level-badge {
+  flex: none;
+  display: block;
+}
+.level-badge text {
+  fill: white;
+  font-size: 23px;
+  font-weight: 800;
+}
+.level-ring {
+  transition: stroke-dashoffset 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+}

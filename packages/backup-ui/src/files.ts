@@ -19,7 +19,7 @@ export async function readImportFile(file: File) {
   return { encrypted: false as const, ...parsed };
 }
 
-export function downloadFile(filename: string, content: string, type = 'application/json') {
+export function downloadFile(filename: string, content: BlobPart, type = 'application/json') {
   const link = document.createElement('a');
   const url = URL.createObjectURL(new Blob([content], { type }));
   link.href = url;

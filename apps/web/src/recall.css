@@ -1,0 +1,185 @@
+.recall-stars {
+  display: flex;
+  gap: 4px;
+}
+.recall-stars svg {
+  width: 24px;
+  height: 24px;
+  color: var(--ink);
+  stroke-width: 1.8;
+}
+.recall-stars .lit {
+  fill: var(--gold);
+}
+[data-theme='recall'] .recall-stars .lit,
+.summary .recall-stars .lit {
+  fill: var(--ink);
+}
+.game-clue {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  margin-bottom: 24px;
+}
+.game-clue .pip {
+  width: clamp(104px, 15vw, 168px);
+}
+.game-clue .drill-prompt {
+  margin-bottom: 0;
+}
+.recall-play {
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+}
+.spell-board {
+  position: relative;
+  min-width: 0;
+}
+input.recall-field {
+  display: block;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 16px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+  font-size: 22px;
+}
+.spell-board.slotted input.recall-field {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: text;
+}
+.letter-tray {
+  display: flex;
+  gap: clamp(3px, 1cqw, 8px);
+  pointer-events: none;
+}
+.letter {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 1 64px;
+  min-width: 0;
+  max-width: calc(100cqw / var(--letters, 6));
+  aspect-ratio: 0.87;
+  max-height: 74px;
+  min-height: 40px;
+  border: 2px solid #8a90ab;
+  border-bottom: 5px solid #8a90ab;
+  border-radius: clamp(5px, 1.6cqw, 9px);
+  background: white;
+  color: var(--ink);
+  font-size: clamp(17px, 7cqw, 36px);
+  font-weight: 800;
+  text-transform: uppercase;
+  pointer-events: auto;
+  cursor: text;
+  user-select: none;
+}
+.practice .letter {
+  border-color: var(--ink);
+}
+.letter-tray:has(.letter:nth-child(9)) .letter {
+  font-size: clamp(15px, 5.6cqw, 32px);
+}
+.letter-tray:has(.letter:nth-child(11)) .letter {
+  font-size: clamp(14px, 4.7cqw, 30px);
+}
+.letter.filled {
+  border-color: var(--ink);
+}
+.slotted:focus-within .letter:is(.current, .selected),
+.slotted:focus-within .letter-tray:not(:has(.current)) .letter:last-child {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+.practice[data-theme='typing'] .slotted:focus-within .letter:is(.current, .selected) {
+  outline-color: var(--gold);
+}
+.slotted:focus-within .letter.current:not(.filled)::before {
+  content: '';
+  position: absolute;
+  width: 3px;
+  height: 46%;
+  background: var(--ink);
+}
+.judged .letter {
+  cursor: auto;
+}
+.judged .letter.matched {
+  background: var(--good);
+  border-color: #054a33;
+  color: white;
+}
+.judged .letter.changed {
+  background: var(--rust-soft);
+  border-color: var(--rust);
+  color: var(--rust);
+}
+.spell-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 48px;
+  margin-top: 8px;
+}
+.spell-tools button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-weight: 700;
+}
+.spell-tools button:hover {
+  text-decoration: underline;
+}
+.spell-tools svg {
+  width: 18px;
+  height: 18px;
+}
+@media (max-width: 640px) {
+  .game-clue {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .game-clue .pip {
+    width: 84px;
+  }
+  .recall-stars svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .letter.filled > span {
+    animation: pip-pop 0.16s ease-out;
+  }
+  .judged .letter {
+    animation: pip-pop 0.24s ease-out both;
+  }
+  .judged .letter:nth-child(2) {
+    animation-delay: 0.04s;
+  }
+  .judged .letter:nth-child(3) {
+    animation-delay: 0.08s;
+  }
+  .judged .letter:nth-child(4) {
+    animation-delay: 0.12s;
+  }
+  .judged .letter:nth-child(n + 5) {
+    animation-delay: 0.16s;
+  }
+}

@@ -1,4 +1,4 @@
-import { accounts } from '../../../../packages/account/src/account.ts';
+import { accounts, SignedOut } from '../../../../packages/account/src/account.ts';
 import {
   clearDictionaryCache,
   fetchWordDetailed,
@@ -129,7 +129,7 @@ function scheduleAutoSync(): void {
   }, AUTO_SYNC_DEBOUNCE_MS);
 }
 
-// All capture surfaces (including subtitles and Studio) write to the same storage.
+// All capture surfaces (including subtitles and the app) write to the same storage.
 chrome.storage.onChanged?.addListener((changes, area) => {
   if (area !== 'local') return;
   for (const key of ['savedWords', 'glossLearningStats', 'glossHistoryClearedAt']) {
@@ -171,11 +171,25 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === CONTEXT_MENU_SAVE_ID) {
     const raw = info.selectionText?.trim();
     if (!raw) return;
+    const tabId = tab.id;
+    const options = { frameId: info.frameId ?? 0 };
+    // The page knows which sentence was selected and shows the result.
+    const notify = (notice: { word: string; ok: boolean; locked?: boolean }) =>
+      void chrome.tabs
+        .sendMessage(tabId, { action: 'save_notice', ...notice }, options)
+        .catch(() => {});
     void (async () => {
       try {
+        const context: { contextSentence?: string; mediaTime?: number } | undefined =
+          await chrome.tabs
+            .sendMessage(tabId, { action: 'capture_context', text: raw }, options)
+            .catch(() => undefined);
         const { preferredAccent } = await wordService.getSettings();
         const result = await fetchWordDetailed(raw, undefined, { preferredAccent });
-        if (!Array.isArray(result.data) || result.data.length === 0) return;
+        if (!Array.isArray(result.data) || result.data.length === 0) {
+          notify({ word: raw, ok: false });
+          return;
+        }
         const entry = result.data[0];
         const saved = await wordService.getSavedWords();
         const key = entry.word.trim().toLowerCase();
@@ -184,9 +198,13 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
           await wordService.toggleSavedWord(entry, {
             sourceUrl: info.pageUrl || tab.url,
             sourceTitle: tab.title,
+            contextSentence: context?.contextSentence,
+            mediaTime: context?.mediaTime,
+            keep: true,
           });
           scheduleAutoSync();
         }
+        notify({ word: entry.word, ok: true });
         await wordService.saveSearchToHistory(entry.word || raw, {
           sourceUrl: info.pageUrl || tab.url,
           sourceTitle: tab.title,
@@ -195,7 +213,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
         });
         if (!accounts) await incrementLookupStat();
       } catch (err) {
-        console.error('Gloss quick-save failed:', err);
+        notify({ word: raw, ok: false, locked: err instanceof SignedOut });
       }
     })();
   }
@@ -271,12 +289,20 @@ if (accounts)
     if (sender.id !== chrome.runtime.id || !sender.tab || !sender.url || !isSafeHttpUrl(sender.url))
       return false;
     const sourceUrl = sender.url;
-    if (!['account_toggle', 'account_status', 'account_display'].includes(request?.action))
+    if (
+      !['account_toggle', 'account_status', 'account_display', 'account_open'].includes(
+        request?.action,
+      )
+    )
       return false;
     void (async () => {
       if (request.action === 'account_display') {
         const { glossDisplay } = await chrome.storage.session.get('glossDisplay');
         return { settings: glossDisplay };
+      }
+      if (request.action === 'account_open') {
+        await chrome.tabs.create({ url: chrome.runtime.getURL('studio/index.html') });
+        return {};
       }
       const word = request.entry?.word;
       if (typeof word !== 'string' || !word.trim() || word.length > 200)
@@ -291,14 +317,14 @@ if (accounts)
         sourceUrl,
         sourceTitle: sender.tab?.title,
         contextSentence: request.contextSentence,
+        mediaTime: typeof request.mediaTime === 'number' ? request.mediaTime : undefined,
+        keep: request.keep === true,
       });
       return { saved };
     })().then(respond, (err) =>
       respond({
-        error:
-          err instanceof Error && err.message
-            ? err.message
-            : 'Link or unlock your account in Gloss Studio to save words.',
+        locked: err instanceof SignedOut,
+        error: err instanceof Error && err.message ? err.message : 'Could not save this word.',
       }),
     );
     return true;
@@ -511,7 +537,7 @@ chrome.runtime.onMessage.addListener(
         } catch {
           await signOutGoogle();
           throw new Error(
-            'Signed out, but could not remove the local sync key. Lock sync in Studio or clear local data after backing up.',
+            'Signed out, but could not remove the local sync key. Lock sync in Gloss or clear local data after backing up.',
           );
         }
         return signOutGoogle();

@@ -8,6 +8,7 @@ import {
   localLibrary,
   navigate,
   openStudio,
+  openWord,
   test,
 } from './fixtures.ts';
 
@@ -48,6 +49,7 @@ test('the production preview enforces same-origin resources and renders untruste
   await field(page, 'tags').fill('work, story');
   await click(page, 'Save word');
   await navigate(page, 'Wordbook');
+  await click(page, 'Card view');
   await expect(page.locator('.meaning')).toHaveText(definition);
   await expect(page.locator('.meaning img')).toHaveCount(0);
   await page.getByLabel('Search words').fill('notebook');
@@ -55,7 +57,10 @@ test('the production preview enforces same-origin resources and renders untruste
   await expect(page.locator('.entry')).toHaveCount(1);
   await page.getByLabel('Search words').fill('nothing here');
   await click(page, 'Clear filters');
-  await page.locator('.entry').click();
+  await openWord(page, 'vivid');
+  await expect(page.locator('.word-meaning')).toHaveText(definition);
+  await expect(page.locator('.word-page img')).toHaveCount(0);
+  await click(page, 'Edit word');
   await expect(field(page, 'notes')).toHaveValue('Private notebook');
   await click(page, 'Close');
   expect(requests).toEqual([]);
@@ -90,7 +95,7 @@ test('portable backup encrypts history and progress and rejects a wrong passphra
   await click(page, 'Reveal meaning');
   await page.getByRole('button', { name: /good/i }).click();
   await expect(page.getByRole('dialog')).toContainText('2 of 4');
-  await click(page, 'Close');
+  await click(page, 'Exit practice');
   await navigate(page, 'Wordbook');
   await click(page, 'Export');
   await click(page, 'Encrypted backup');
@@ -120,15 +125,16 @@ test('portable backup encrypts history and progress and rejects a wrong passphra
   expect(await localLibrary(other)).toBeUndefined();
   await field(other, 'secret').fill(pass);
   await click(other, 'Unlock and import');
-  await expect(other.getByText('Recent words')).toBeVisible();
+  await expect(other.getByRole('region', { name: 'Review schedule' })).toBeVisible();
+  expect((await localLibrary(other))?.savedWords).toHaveLength(5);
   await click(other, 'History');
-  await expect(other.getByRole('dialog')).toContainText('Partial');
+  await expect(other.getByRole('dialog')).toContainText('partial');
   await click(other, 'Close');
   await importFile();
   await field(other, 'secret').fill(pass);
   await click(other, 'Unlock and import');
   await expect(other.getByRole('dialog')).toHaveCount(0);
-  await expect(other.getByText('10 XP', { exact: true })).toBeVisible();
+  await expect(other.getByText('5 XP', { exact: true })).toBeVisible();
   await navigate(other, 'Wordbook');
   await expect(other.locator('.entry')).toHaveCount(5);
 });
@@ -204,11 +210,13 @@ test('encrypted Drive sync handles wrong keys, cross-profile recovery, edits, re
   await click(other, 'Close');
   await navigate(other, 'Wordbook');
   await expect(other.locator('.entry')).toHaveCount(5);
-  await other.locator('.entry').first().click();
+  await other.locator('.entry button').first().click();
+  await click(other, 'Edit word');
   await field(other, 'notes').fill('Personal diary');
   await click(other, 'Save changes');
   await expect.poll(() => writes.length).toBe(2);
-  await other.locator('.entry').last().click();
+  await other.locator('.entry button').last().click();
+  await click(other, 'Edit word');
   await click(other, 'Remove');
   await click(other, 'Confirm removal');
   await expect.poll(() => writes.length).toBe(3);
@@ -223,7 +231,8 @@ test('encrypted Drive sync handles wrong keys, cross-profile recovery, edits, re
   await expect(page.locator('.entry')).toHaveCount(4);
   await page.getByLabel('Search words').fill('Personal diary');
   await expect(page.locator('.entry')).toHaveCount(1);
-  await page.locator('.entry').click();
+  await page.locator('.entry button').click();
+  await click(page, 'Edit word');
   await expect(field(page, 'notes')).toHaveValue('Personal diary');
   await fits(page);
   expect(writes).toHaveLength(3);

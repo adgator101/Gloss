@@ -1,78 +1,116 @@
-import { ArrowRight, Check, ChevronRight, Flame, Import, Pencil, Plus, Zap } from 'lucide-react';
-import { focusWord, getWordSRS, studyDay, XP_PER_LEVEL, type SavedWord } from '@gloss/core';
+import { useState } from 'react';
+import { ArrowRight, Import, Plus } from 'lucide-react';
+import {
+  focusWord,
+  getWordSRS,
+  startPractice,
+  studyDay,
+  type PracticeRound,
+  type SavedWord,
+} from '@gloss/core';
+import { Games, type GameActions } from './Games.tsx';
+import { Goal } from './Goal.tsx';
+import { LevelCard } from './Level.tsx';
+import { dailyRecall } from './dailyRecall.ts';
+import { RecallField, Stars } from './Recall.tsx';
+import { Pip } from '../../../packages/mascot/src/Pip.tsx';
 import { embedded, goalReviewWords } from './library.ts';
 import type { useWordProgress } from './useWordProgress.ts';
-import type { DashboardProps } from './Dashboard.tsx';
-import { Sentence } from './Focus.tsx';
+import type { DashboardProps } from './MorePractice.tsx';
+import { FlatBook } from './Shelf.tsx';
+import { isDue } from './books.ts';
+import './today.css';
 
-export function StudyStats({
-  stats,
-  progress,
-  editGoal,
-}: Pick<DashboardProps, 'stats' | 'progress' | 'editGoal'>) {
-  const { todayReviewed, level, xp, xpInLevel, streak } = progress;
+type OpenGame = (
+  round: PracticeRound,
+  stars: { earned: number; goal: number },
+  guess: string,
+) => void;
+function Puzzle({
+  board,
+  round,
+  busy,
+  play,
+  intro,
+}: {
+  intro: boolean;
+  board: ReturnType<typeof dailyRecall>;
+  round?: PracticeRound;
+  busy: boolean;
+  play: OpenGame;
+}) {
+  const [guess, setGuess] = useState('');
+  const { earned, goal } = board;
+  const first = round?.questions[0];
   return (
-    <div className="study-stats">
-      <a className="study-score" href="#progress" title="View your progress">
-        <span>
-          <Flame aria-hidden="true" />
-          {stats.longestStreakDays ? streak + '-day streak' : 'Start a streak'}
-        </span>
-        <span>
-          <Zap aria-hidden="true" />
-          {xp.toLocaleString()} XP
-        </span>
-      </a>
-      <div className="study-meters">
-        <div className="goal-label">
-          <span>Daily goal</span>
-          <span>
-            {todayReviewed} / {stats.dailyGoal}
-            <button aria-label="Edit daily goal" title="Edit daily goal" onClick={editGoal}>
-              <Pencil aria-hidden="true" />
-            </button>
-          </span>
-        </div>
-        <progress
-          aria-label="Daily review goal"
-          value={Math.min(todayReviewed, stats.dailyGoal)}
-          max={stats.dailyGoal}
-        />
-        <a className="level-label" href="#progress">
-          Level {level} <span>{XP_PER_LEVEL - xpInLevel} XP to go</span>
-        </a>
+    <section className="card puzzle" aria-label="Daily recall">
+      <div className="puzzle-title">
+        <h2>Daily recall</h2>
+        <Stars earned={earned} goal={goal} />
       </div>
+      {round && first ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!busy)
+              play(
+                { ...round, session: { ...round.session, startedAt: Date.now() } },
+                { earned, goal },
+                guess.trim(),
+              );
+          }}
+        >
+          <p className="puzzle-clue">
+            {intro ? 'Can you type your new word from memory?' : first.prompt}
+          </p>
+          <div className="puzzle-row">
+            {!intro && (
+              <RecallField
+                compact
+                expected={first.answer}
+                label="Daily guess"
+                value={guess}
+                update={setGuess}
+                disabled={busy}
+              />
+            )}
+            <button type="submit" className="btn" disabled={busy}>
+              {guess.trim() ? 'Check answer' : earned ? 'Continue recall' : 'Play now'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="all-stars">
+          <Pip mood="happy" />
+          <p>
+            {goal === 1 ? 'Word recalled!' : 'All ' + goal + ' recalled!'} Come back tomorrow for
+            new clues.
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// One small pile instead of the whole collection. Books with their pages out
+// are waiting to be recalled, so their words never reach the page.
+function Pile({ due, others, happy }: { due: number; others: SavedWord[]; happy: boolean }) {
+  const waiting = Math.min(3, due);
+  return (
+    <div className="pile" aria-hidden="true">
+      <Pip mood={happy ? 'happy' : 'ready'} />
+      {Array.from({ length: waiting }, (_, i) => (
+        <span key={i} className="flat-pages" />
+      ))}
+      {others.slice(0, 4 - waiting).map((item) => (
+        <FlatBook key={item.word} item={item} />
+      ))}
     </div>
   );
 }
 
-function Cards() {
-  return (
-    <svg
-      className="index-cards"
-      aria-hidden="true"
-      viewBox="0 0 100 88"
-      fill="none"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <g transform="rotate(-16 44 48)" stroke="#2d544b">
-        <rect x="13" y="14" width="58" height="61" rx="6" fill="#99c6ac" />
-        <path d="M22 22h29M22 29h23" stroke="#467961" />
-      </g>
-      <g transform="rotate(8 54 45)" stroke="#294b41">
-        <rect x="26" y="23" width="63" height="54" rx="6" fill="#fffdf5" />
-        <path d="M37 39h28M37 48h41M37 57h32M37 66h18" stroke="#93afa1" />
-        <path d="M37 39h28" strokeWidth="4" />
-        <path d="M72 23v19l6-5 5 5V23Z" fill="#f2b347" />
-      </g>
-      <path d="M79 12V4m8 11 5-6m-2 13 7-1" stroke="#ae611f" strokeWidth="2.5" />
-    </svg>
-  );
-}
-
-interface Props extends DashboardProps {
+interface Props extends DashboardProps, GameActions {
+  play: OpenGame;
   now: number;
   activity: ReturnType<typeof useWordProgress>;
   addWord: () => void;
@@ -80,154 +118,192 @@ interface Props extends DashboardProps {
   onPick: (word: SavedWord) => void;
 }
 
-export function Today({
-  words,
-  now,
-  busy,
-  activity,
-  progress,
-  addWord,
-  importWords,
-  onPick,
-  start,
-}: Props) {
+export function Today(props: Props) {
+  const {
+    words,
+    now,
+    busy,
+    activity,
+    progress,
+    stats,
+    editGoal,
+    addWord,
+    importWords,
+    onPick,
+    play,
+    start,
+  } = props;
   const next = focusWord(words, now);
+  const disabled = busy || !activity.sessions;
+  const heading = (
+    <p className="today-date">
+      <span role="heading" aria-level={1}>
+        Today
+      </span>{' '}
+      {new Date(now).toLocaleDateString(undefined, {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+      })}
+    </p>
+  );
+  const goal = <Goal {...{ stats, progress, busy }} edit={editGoal} />;
+  const level = <LevelCard {...{ stats, progress, now }} />;
   if (!next)
     return (
-      <section className="empty-desk">
-        <Cards />
-        <h2>Add your first word</h2>
-        <p>
-          {embedded
-            ? 'Save a word while you read, or add one here. Its sentence will be part of your practice.'
-            : 'Add a word you want to remember or import your wordbook from the extension.'}
-        </p>
-        <div>
-          <button className="btn primary" onClick={addWord} disabled={busy}>
-            <Plus />
-            Add word
-          </button>
-          <button className="link-btn" disabled={busy} onClick={importWords}>
-            <Import />
-            Import
-          </button>
-        </div>
-      </section>
+      <div className="today first-visit">
+        <section className="card hero" aria-label="Your first word">
+          <div className="hero-copy">
+            {heading}
+            <h2>Save your first word</h2>
+            <p>
+              {embedded
+                ? 'Pick one while you read, or add it here. Every word becomes a book that grows as you practice.'
+                : 'Every word becomes a book that grows as you practice.'}
+            </p>
+            <div className="hero-actions">
+              <button className="btn primary" onClick={addWord} disabled={busy}>
+                <Plus />
+                Add word
+              </button>
+              <button className="btn" disabled={busy} onClick={importWords}>
+                <Import />
+                Import
+              </button>
+            </div>
+            <button
+              className="play-starters"
+              disabled={disabled}
+              onClick={() => start('typing', [], true)}
+            >
+              Save 3 starter words and play <ArrowRight />
+            </button>
+            {goal}
+          </div>
+          <Pile due={0} others={[]} happy={false} />
+        </section>
+        {level}
+        <Games {...props} />
+      </div>
     );
 
   const fresh = words
     .filter((w) => getWordSRS(w, now).status === 'new')
     .sort((a, b) => b.savedAt - a.savedAt);
-  const due = words.filter((w) => {
-    const srs = getWordSRS(w, now);
-    return srs.status !== 'new' && srs.dueAt <= now;
-  }).length;
+  const due = words.filter((w) => isDue(w, now)).length;
   const count = fresh.length + due;
   const today = studyDay(now);
-  const practiced = words
-    .filter(
-      (w) => w.srs?.lastReviewedAt && studyDay(w.srs.lastReviewedAt) === today && w.srs.dueAt > now,
-    )
-    .sort((a, b) => b.srs!.lastReviewedAt! - a.srs!.lastReviewedAt!);
-  // Keep the answers to scheduled recall out of Today, including the recent list.
-  const recent = count ? fresh : practiced;
+  const latest = (w: SavedWord) => w.srs?.lastReviewedAt ?? w.savedAt;
+  const settled = words
+    .filter((w) => w.srs?.lastReviewedAt && w.srs.dueAt > now)
+    .sort((a, b) => latest(b) - latest(a));
+  const practiced = settled.filter((w) => studyDay(latest(w)) === today).length;
+  const challenge = dailyRecall(words, activity.sessions ?? [], now);
+  const round =
+    activity.sessions && challenge.remaining.length
+      ? startPractice(challenge.remaining, 'typing', activity.sessions, now)
+      : undefined;
+  // Never surface due words or the daily clue's answer.
+  // Keep a new capture reachable even when the rest of the library is tiny.
+  const intro = words.length === 1 && fresh.length === 1;
+  const clue = intro ? undefined : round?.questions[0].word;
+  const hidden = new Set(intro ? [] : challenge.remaining);
+  let recent = [...fresh, ...settled].filter((w) => !hidden.has(w));
+  // With nothing else to show, a word is safe unless it is the open clue.
+  if (!recent.length) recent = [...fresh, ...settled].filter((w) => w.word !== clue).slice(0, 1);
   const extra = !count && progress.todayReviewed ? goalReviewWords(words, progress.remaining) : [];
-  const disabled = busy || !activity.sessions;
   const date = new Date(getWordSRS(next, now).dueAt);
   return (
     <>
       {activity.error && <p role="alert">{activity.error}</p>}
-      <section className="queue" aria-label="Review schedule">
-        {count ? (
-          <>
-            <Cards />
-            <div>
-              <h2>{count === 1 ? '1 word ready' : count + ' words ready'}</h2>
-              <p>
-                {due
-                  ? due + ' to review' + (fresh.length ? ' · ' + fresh.length + ' new' : '')
-                  : 'New in your wordbook'}
-              </p>
+      <div className="today">
+        <section className="card hero" aria-label="Review schedule">
+          <div className="hero-copy">
+            {heading}
+            <h2>
+              {due
+                ? due + (due === 1 ? ' word to recall' : ' words to recall')
+                : count
+                  ? count + (count === 1 ? ' new word' : ' new words')
+                  : 'You’re caught up'}
+            </h2>
+            <p>
+              {due ? (
+                fresh.length ? (
+                  'Then ' + fresh.length + (fresh.length === 1 ? ' new word.' : ' new words.')
+                ) : (
+                  'Before they fade.'
+                )
+              ) : count ? (
+                'Learn ' + (count === 1 ? 'it' : 'them') + ' today, recall tomorrow.'
+              ) : (
+                <>
+                  {practiced > 0 &&
+                    practiced + (practiced === 1 ? ' word' : ' words') + ' practiced today. '}
+                  Next review{' '}
+                  <time dateTime={date.toISOString()}>
+                    {studyDay(date.getTime()) === today
+                      ? 'today'
+                      : date.toLocaleDateString(undefined, {
+                          weekday: 'short',
+                          month: 'short',
+                          day: 'numeric',
+                        })}{' '}
+                    at {date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
+                  </time>
+                  .
+                </>
+              )}
+            </p>
+            <div className="hero-actions">
+              <button className="btn primary" disabled={disabled} onClick={() => onPick(next)}>
+                {count ? 'Start practice' : 'Practice early'}
+                <ArrowRight />
+              </button>
+              {extra.length > 0 && (
+                <button className="btn" disabled={disabled} onClick={() => start('typing', extra)}>
+                  Finish your goal
+                </button>
+              )}
             </div>
-            <button className="btn primary" disabled={disabled} onClick={() => onPick(next)}>
-              Start practice <ArrowRight />
-            </button>
-          </>
-        ) : (
+            {goal}
+          </div>
+          <Pile due={due} others={recent} happy={!progress.remaining} />
+        </section>
+        {level}
+        {activity.sessions && (
+          <Puzzle
+            intro={intro}
+            key={JSON.stringify([
+              today,
+              round?.questions[0].word,
+              round?.questions[0].prompt,
+              challenge.remaining.map((w) => w.savedAt),
+            ])}
+            board={challenge}
+            round={round}
+            busy={busy}
+            play={play}
+          />
+        )}
+        <Games {...props} />
+      </div>
+      <p className="recent-words">
+        {recent.length > 0 && (
           <>
-            <Check className="queue-check" />
-            <div>
-              <h2>You’re caught up.</h2>
-              <p>
-                Next review{' '}
-                <time dateTime={date.toISOString()}>
-                  {studyDay(date.getTime()) === today
-                    ? 'today'
-                    : date.toLocaleDateString(undefined, {
-                        weekday: 'short',
-                        month: 'short',
-                        day: 'numeric',
-                      })}{' '}
-                  at {date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
-                </time>
-              </p>
-            </div>
-            <button className="btn" disabled={disabled} onClick={() => onPick(next)}>
-              Practice early
-            </button>
+            <span>Recent words</span>
+            {recent.slice(0, 4).map((item) => (
+              <button key={item.word} disabled={disabled} onClick={() => onPick(item)}>
+                <span className="sr-only">Practice </span>
+                {item.word}
+              </button>
+            ))}
           </>
         )}
-      </section>
-      {recent.length > 0 && (
-        <section className="queue-words">
-          <div className="queue-heading">
-            <h2>
-              {count
-                ? 'Recent words'
-                : 'Practiced today · ' +
-                  practiced.length +
-                  (practiced.length === 1 ? ' word' : ' words')}
-            </h2>
-            <a href="#wordbook">
-              Wordbook <ChevronRight />
-            </a>
-          </div>
-          <ul>
-            {recent.slice(0, 6).map((item) => {
-              const sentence = item.contextSentence || item.example;
-              return (
-                <li key={item.word}>
-                  <button className="queue-word" disabled={disabled} onClick={() => onPick(item)}>
-                    <span className="entry-word">
-                      <strong>
-                        <span className="sr-only">Practice </span>
-                        {item.word}
-                      </strong>
-                      <em>{item.partOfSpeech}</em>
-                    </span>
-                    {sentence ? (
-                      <Sentence inline word={item.word} text={sentence} />
-                    ) : (
-                      <span className="queue-definition">{item.definition}</span>
-                    )}
-                    <ArrowRight aria-hidden="true" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
-      {extra.length > 0 && (
-        <button
-          className="link-btn goal-extra"
-          disabled={disabled}
-          onClick={() => start('typing', extra)}
-        >
-          Finish your goal · {progress.remaining} {progress.remaining === 1 ? 'review' : 'reviews'}{' '}
-          <ArrowRight />
+        <button className="add-word" onClick={addWord} disabled={busy}>
+          <Plus aria-hidden="true" /> Add word
         </button>
-      )}
+      </p>
     </>
   );
 }

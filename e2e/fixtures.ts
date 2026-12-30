@@ -40,20 +40,11 @@ export const test = base.extend<{ second: BrowserContext }>({
 });
 
 export const button = (page: Page, name: string) =>
-  ['Flashcards', 'Typing recall', 'Sentence builder'].includes(name)
+  ['Flashcards', 'Typing recall', 'Sentence builder', 'Match'].includes(name)
     ? page.getByRole('button', { name: new RegExp('^' + name + '( |$)') })
     : page.getByRole('button', { name, exact: true });
 export async function click(page: Page, name: string) {
-  if (
-    [
-      'Flashcards',
-      'Typing recall',
-      'Sentence builder',
-      'Add all five',
-      'Save and practice lucid',
-      'Start daily session',
-    ].includes(name)
-  ) {
+  if (['Add all five', 'Save and practice lucid', 'Start daily session'].includes(name)) {
     const more = page.locator('details.lesson-tools');
     await more.waitFor();
     if (!(await more.evaluate((element) => element.hasAttribute('open'))))
@@ -61,6 +52,9 @@ export async function click(page: Page, name: string) {
   }
   await button(page, name).click();
 }
+// Books, cards and rows all open the same page about one word.
+export const openWord = (page: Page, word: string) =>
+  page.getByRole('button', { name: new RegExp('^' + word + '(,| |$)') }).click();
 export const field = (page: Page, name: string) => page.locator(`[name="${name}"]`);
 
 export async function navigate(page: Page, name: 'Today' | 'Wordbook' | 'Progress') {

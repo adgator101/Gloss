@@ -1,0 +1,70 @@
+.games {
+  display: flex;
+  flex-direction: column;
+}
+.games h2 {
+  margin-bottom: 8px;
+}
+.games > button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-height: 62px;
+  margin-inline: -12px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  text-align: left;
+}
+.games > button:hover:not(:disabled) {
+  background: var(--soft);
+}
+.games > button:disabled {
+  color: var(--muted);
+}
+.games > button > svg:first-child {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--tint);
+  color: var(--tone);
+}
+.games > button:disabled > svg:first-child {
+  background: var(--soft);
+  color: var(--muted);
+}
+.games > button > svg:last-child {
+  margin-left: auto;
+  width: 20px;
+  color: var(--muted);
+}
+.games strong,
+.games small {
+  display: block;
+  line-height: 1.3;
+}
+.games strong {
+  font-weight: 700;
+  font-size: 17px;
+}
+.games small {
+  color: var(--muted);
+}
+[data-game='builder'] {
+  --tone: var(--noun);
+  --tint: #e2e9ff;
+}
+[data-game='match'] {
+  --tone: var(--adjective);
+  --tint: #d9f1e6;
+}
+[data-game='cards'] {
+  --tone: var(--verb);
+  --tint: #ffe5de;
+}
+[data-game='typing'] {
+  --tone: #87317b;
+  --tint: #f6e2f3;
+}

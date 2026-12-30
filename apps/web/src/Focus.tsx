@@ -1,5 +1,7 @@
+import { RecallField } from './Recall.tsx';
+import { Pip } from '../../../packages/mascot/src/Pip.tsx';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, BookOpen, Check, Clock3, PencilLine, RotateCcw, Volume2 } from 'lucide-react';
+import { ArrowRight, BookOpen, Check, Clock3, PencilLine, RotateCcw } from 'lucide-react';
 import {
   buildContextCloze,
   drillSkill,
@@ -7,15 +9,20 @@ import {
   practiceKey,
   startWordPractice,
   studyDay,
-  XP_PER_CORRECT,
+  attemptXp,
   type Drill,
   type learningProgress,
   type PracticeRound,
   type PracticeSession,
   type SavedWord,
   type WordProgress,
+  type XpLine,
 } from '@gloss/core';
-import { Builder } from './Practice.tsx';
+import { Builder } from './Builder.tsx';
+import { Gains } from './GameFrame.tsx';
+import { Speak } from './Speak.tsx';
+import { clothFor } from './books.ts';
+import { play } from './sound.ts';
 import { WordSteps } from './WordSkills.tsx';
 import { SpellingFeedback } from './SpellingFeedback.tsx';
 import type { useWordProgress } from './useWordProgress.ts';
@@ -31,7 +38,12 @@ interface FocusProps {
   activity: ReturnType<typeof useWordProgress>;
   edit: (item: SavedWord) => void;
   addSentence: (item: SavedWord, draft?: string, finishedWord?: PracticeSession) => void;
-  onAnswer: (round: PracticeRound, answer: string, item: SavedWord) => Promise<PracticeRound>;
+  onAnswer: (
+    round: PracticeRound,
+    answer: string,
+    item: SavedWord,
+    evidence: { ms: number; hint: boolean },
+  ) => Promise<{ round: PracticeRound; xp: XpLine[] }>;
   onPick: (item: SavedWord) => void;
 }
 
@@ -66,38 +78,6 @@ export function Sentence({
   );
 }
 
-// Do not hand a saved word to a network speech service.
-function LocalAudio({ word }: { word: string }) {
-  const [voice, setVoice] = useState<SpeechSynthesisVoice>();
-  useEffect(() => {
-    if (!('speechSynthesis' in window)) return;
-    const refresh = () =>
-      setVoice(speechSynthesis.getVoices().find((v) => v.localService && /^en\b/i.test(v.lang)));
-    refresh();
-    speechSynthesis.addEventListener('voiceschanged', refresh);
-    return () => speechSynthesis.removeEventListener('voiceschanged', refresh);
-  }, []);
-  if (!voice) return null;
-  return (
-    <button
-      className="local-audio"
-      type="button"
-      aria-label="Hear pronunciation"
-      title="Listen on this device"
-      onClick={() => {
-        const speech = new SpeechSynthesisUtterance(word);
-        speech.voice = voice;
-        speech.lang = voice.lang;
-        speech.rate = 0.9;
-        speechSynthesis.cancel();
-        speechSynthesis.speak(speech);
-      }}
-    >
-      <Volume2 />
-    </button>
-  );
-}
-
 function Headword({ item }: { item: SavedWord }) {
   const length = Array.from(item.word).length;
   return (
@@ -108,7 +88,7 @@ function Headword({ item }: { item: SavedWord }) {
       <div className="word-sound">
         {item.partOfSpeech && <em>{item.partOfSpeech}</em>}
         {item.phonetic && <span>{item.phonetic}</span>}
-        <LocalAudio word={item.word} />
+        <Speak text={item.word} label="Hear pronunciation" />
       </div>
     </>
   );
@@ -156,6 +136,7 @@ const outcome: Record<Drill['kind'], string> = {
   phrase: 'You chose the right phrase.',
   form: 'You chose the right form.',
   builder: 'You rebuilt the sentence.',
+  card: 'You remembered it.',
 };
 
 function milestone(previous: FocusProps['progress'], current: FocusProps['progress']) {
@@ -166,7 +147,7 @@ function milestone(previous: FocusProps['progress'], current: FocusProps['progre
       (current.streak === 1 ? 'Your streak has started' : current.streak + ' days in a row'),
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join('. ');
 }
 
 function Feedback({
@@ -177,6 +158,7 @@ function Feedback({
   achievement,
   children,
   typed,
+  xp,
 }: {
   item: SavedWord;
   drill: Drill;
@@ -185,6 +167,7 @@ function Feedback({
   achievement: string;
   children: ReactNode;
   typed?: string;
+  xp: XpLine[];
 }) {
   const line = drill.prompt.includes('_____')
     ? drill.prompt.replaceAll('_____', () => drill.answer)
@@ -202,7 +185,15 @@ function Feedback({
       </div>
       <div className="focus-question">
         <div role="status" className={'focus-response' + (correct ? '' : ' missed')}>
-          {correct ? <Check /> : <RotateCcw />}
+          {drillSkill(drill.kind) === 'recall' ? (
+            <span className="feedback-buddy">
+              <Pip mood={correct ? 'happy' : 'retry'} />
+            </span>
+          ) : correct ? (
+            <Check />
+          ) : (
+            <RotateCcw />
+          )}
           <div>
             <h3>
               {correct
@@ -214,11 +205,11 @@ function Feedback({
                 : drill.retry
                   ? 'Keep practicing this one.'
                   : 'You’ll try this one again.'}
-              {correct && <span>+{XP_PER_CORRECT} XP</span>}
             </h3>
             {typed && <SpellingFeedback typed={typed} expected={item.word} />}
             <p>{drill.tip ?? item.definition}</p>
             {achievement && <p className="focus-milestone">{achievement}</p>}
+            <Gains lines={xp} />
           </div>
         </div>
         {children}
@@ -246,20 +237,23 @@ function Exercise({
   disabled: boolean;
   review: boolean;
   edit: () => void;
-  submit: (answer: string) => void;
+  submit: (answer: string, hint: boolean) => void;
 }) {
+  const [hint, setHint] = useState(false);
   const [value, setValue] = useState('');
   const [picked, setPicked] = useState<number[]>([]);
   const building = drill.kind === 'builder';
   const recall = drillSkill(drill.kind) === 'recall';
   const meaning = drill.kind === 'meaning';
-  const ready = building ? picked.length === drill.choices.length : !!value.trim();
+  const ready = building
+    ? picked.length === drill.choices.length - (drill.decoys ?? 0)
+    : !!value.trim();
   return (
     <form
       className="lesson-body"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready) submit(building ? picked.map((i) => drill.choices[i]).join(' ') : value);
+        if (ready) submit(building ? picked.map((i) => drill.choices[i]).join(' ') : value, hint);
       }}
     >
       <div className="lesson-prompt">
@@ -288,20 +282,20 @@ function Exercise({
       </div>
       <div className="focus-question">
         {recall ? (
-          <label>
-            Type the saved word
-            <input
+          <div className="focus-recall">
+            <div className="recall-intro">
+              <Pip mood={value ? 'thinking' : 'ready'} />
+              <h3>Type the saved word</h3>
+            </div>
+            <RecallField
+              label="Type the saved word"
+              expected={drill.answer}
               value={value}
-              onChange={(e) => setValue(e.target.value)}
+              update={setValue}
               disabled={disabled}
-              placeholder="Your word or phrase"
-              maxLength={200}
-              spellCheck={false}
-              autoComplete="off"
-              autoCapitalize="off"
-              autoCorrect="off"
+              onHint={() => setHint(true)}
             />
-          </label>
+          </div>
         ) : building ? (
           <>
             <h3>Rebuild the sentence</h3>
@@ -321,7 +315,7 @@ function Exercise({
                   key={choice}
                   type="button"
                   aria-keyshortcuts={String(i + 1)}
-                  onClick={() => submit(choice)}
+                  onClick={() => submit(choice, false)}
                   disabled={disabled}
                 >
                   <kbd aria-hidden="true">{i + 1}</kbd>
@@ -338,7 +332,12 @@ function Exercise({
               {building ? 'Check sentence' : 'Check word'} <ArrowRight />
             </button>
           )}
-          <button type="button" className="link-btn" disabled={disabled} onClick={() => submit('')}>
+          <button
+            type="button"
+            className="link-btn"
+            disabled={disabled}
+            onClick={() => submit('', hint)}
+          >
             Show me the answer
           </button>
         </div>
@@ -438,7 +437,11 @@ function Writing({
 
 type StudyProps = FocusProps & { skills: WordProgress };
 
-type Stage = 'exercise' | 'write' | 'done' | { before: FocusProps['progress']; typed?: string };
+type Stage =
+  | 'exercise'
+  | 'write'
+  | 'done'
+  | { before: FocusProps['progress']; xp: XpLine[]; typed?: string };
 
 function FocusRound({
   word,
@@ -461,6 +464,7 @@ function FocusRound({
   const [line, setLine] = useState<string>();
   const [error, setError] = useState('');
   const saving = useRef(false);
+  const shownAt = useRef(0);
   const article = useRef<HTMLElement>(null);
   const { questions, session } = round;
   const index = session.attempts.length;
@@ -491,23 +495,32 @@ function FocusRound({
       return;
     }
     const target = el.querySelector<HTMLElement>(
-      'input,textarea,.focus-options button,.tile-bank button,.focus-actions .primary',
+      'input,textarea,.focus-options button,.builder,.focus-actions .primary',
     );
     (target ?? el).focus({ preventScroll: true });
     if (index) el.scrollIntoView({ block: 'nearest' });
   }, [index, stage, focused]);
 
+  useEffect(() => {
+    if (stage === 'exercise') shownAt.current = performance.now();
+  }, [stage, index]);
+
   const correctCount = session.attempts.filter((a) => a.correct).length;
-  async function submit(value: string) {
+  async function submit(value: string, hint = false) {
     if (saving.current || busy || stage !== 'exercise') return;
     saving.current = true;
     setError('');
     try {
       const current = index ? round : { ...round, session: { ...session, startedAt: Date.now() } };
-      const updated = await onAnswer(current, value, word);
+      const { round: updated, xp } = await onAnswer(current, value, word, {
+        ms: performance.now() - shownAt.current,
+        hint,
+      });
+      play(updated.session.attempts[index].correct ? 'right' : 'wrong');
       setRound(updated);
       setStage({
         before: progress,
+        xp,
         typed:
           !updated.session.attempts[index].correct && drillSkill(next.kind) === 'recall'
             ? value.trim()
@@ -521,7 +534,7 @@ function FocusRound({
   }
 
   return (
-    <section className="word-focus" aria-label="Word practice">
+    <section className="word-focus" aria-label="Word practice" data-cloth={clothFor(word)}>
       <article
         tabIndex={-1}
         ref={article}
@@ -563,6 +576,7 @@ function FocusRound({
             later={!!later && index === 1 && skills.later === 'first'}
             achievement={milestone(stage.before, progress)}
             typed={stage.typed}
+            xp={stage.xp}
           >
             <div className="focus-actions">
               {next ? (
@@ -616,7 +630,7 @@ function FocusRound({
                       <Sentence text={(word.contextSentence || word.example)!} word={word.word} />
                     </>
                   )}
-                  <h3>You wrote · Self-checked</h3>
+                  <h3>You wrote</h3>
                   <Sentence text={line} word={word.word} />
                 </div>
               )}
@@ -630,8 +644,8 @@ function FocusRound({
                 </button>
               )}
               <p className="word-earned">
-                <Check /> {correctCount} of {session.attempts.length} correct · +
-                {correctCount * XP_PER_CORRECT} XP
+                <Check /> {correctCount} of {session.attempts.length} correct, +
+                {session.attempts.reduce((sum, a) => sum + attemptXp(a), 0)} XP
               </p>
               {word.srs && (
                 <div className="focus-schedule">
@@ -641,7 +655,7 @@ function FocusRound({
                       'Ready for review'
                     ) : (
                       <>
-                        Next review ·{' '}
+                        Next review{' '}
                         <time dateTime={new Date(word.srs.dueAt).toISOString()}>
                           {new Date(word.srs.dueAt).toLocaleString(undefined, {
                             weekday: 'short',

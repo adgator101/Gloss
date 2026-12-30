@@ -6,6 +6,7 @@ import {
 } from './practiceLog.ts';
 import { studyDay } from './progress.ts';
 import { getWordSRS } from './srsService.ts';
+import { attemptXp } from './xp.ts';
 import type { SavedWord } from './wordType.ts';
 
 export const wordSkills = ['meaning', 'recall', 'usage', 'later'] as const;
@@ -18,11 +19,12 @@ export interface WordPracticeDay {
   skills: WordProgress;
   attempts: number;
   correct: number;
+  xp: number;
 }
 
 export function drillSkill(kind: DrillKind): Exclude<WordSkill, 'later'> {
   if (kind === 'meaning' || kind === 'word') return 'meaning';
-  if (kind === 'typing' || kind === 'context') return 'recall';
+  if (kind === 'typing' || kind === 'context' || kind === 'card') return 'recall';
   return 'usage';
 }
 
@@ -42,9 +44,9 @@ export function wordActivity(words: SavedWord[], sessions: PracticeSession[], no
   const skills = new Map<string, WordProgress>();
   const history = new Map<string, WordPracticeDay[]>();
   const learned = new Set<string>();
-  const ordered = sessions.toSorted(
-    (a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id),
-  );
+  const ordered = sessions
+    .filter((session) => session.mode !== 'cards')
+    .toSorted((a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id));
   // A retry still needs an independent success. Count missed skills only
   // within the recommendation window, while using older days for retention.
   // Keep the actual drill so a missed word form can be practiced as a word
@@ -63,12 +65,20 @@ export function wordActivity(words: SavedWord[], sessions: PracticeSession[], no
       let entry = days.at(-1);
       const firstToday = entry?.day !== day;
       if (!entry || firstToday) {
-        entry = { day, lastSessionAt: session.startedAt, skills: {}, attempts: 0, correct: 0 };
+        entry = {
+          day,
+          lastSessionAt: session.startedAt,
+          skills: {},
+          attempts: 0,
+          correct: 0,
+          xp: 0,
+        };
         days.push(entry);
         history.set(key, days);
       }
       entry.lastSessionAt = session.startedAt;
       entry.attempts++;
+      entry.xp += attemptXp(attempt);
       const skill = drillSkill(attempt.kind);
       const result = !attempt.correct ? 'miss' : attempt.retry ? 'retry' : 'first';
       state[skill] = result;

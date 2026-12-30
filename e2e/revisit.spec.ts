@@ -8,6 +8,7 @@ import {
   localLibrary,
   navigate,
   openStudio,
+  openWord,
   test,
 } from './fixtures.ts';
 
@@ -52,12 +53,12 @@ test('the follow-up only tests missed recall and a later-day miss waits for a ne
   const list = page.locator('.focus-list');
   await expect(list).toContainText('1 exercise');
   await expect(list).toContainText('Type from memory');
-  await expect(list).toContainText('Try tomorrow');
+  await expect(list).toContainText('try tomorrow');
   await fits(page);
   expect(await accessibilityIssues(page)).toEqual([]);
   await click(page, 'Practice missed words');
   const review = page.getByRole('dialog', { name: 'Missed words' });
-  await expect(review).toContainText('1 / 1');
+  await expect(review).toContainText('1 of 1');
   await expect(review).not.toContainText(/harbour/i);
   await expect(review.getByRole('textbox')).toBeFocused();
   expect(await localLibrary(page)).toEqual(before);
@@ -65,14 +66,15 @@ test('the follow-up only tests missed recall and a later-day miss waits for a ne
   expect(await accessibilityIssues(page)).toEqual([]);
   await review.getByRole('textbox').fill('harbour');
   await page.keyboard.press('Enter');
-  await expect(review.getByRole('status')).toContainText('+10 XP');
+  // It was already typed correctly today, so this is extra practice.
+  await expect(review.locator('.gains')).toContainText('+3 XP');
   await click(page, 'See results');
   await expect(review).toContainText('1 of 1 on the first try');
   await expect(review).toContainText('Come back tomorrow');
   await fits(page);
   expect(await accessibilityIssues(page)).toEqual([]);
   await click(page, 'Done');
-  await expect(list).toContainText('Try tomorrow');
+  await expect(list).toContainText('try tomorrow');
   await expect(button(page, 'Practice missed words')).toHaveCount(0);
   const after = await localLibrary(page);
   expect(after!.stats.totalReviews).toBe(before!.stats.totalReviews + 1);
@@ -112,12 +114,12 @@ test('session results lead directly back to the missed drill and give a retry ju
   await click(page, 'See results');
   await click(page, 'Practice missed words');
   const review = page.getByRole('dialog', { name: 'Missed words' });
-  await expect(review).toContainText('1 / 1');
+  await expect(review).toContainText('1 of 1');
   await expect(review).toContainText(meaning);
   await click(page, 'I don’t know');
   await click(page, 'Continue');
-  await expect(review).toContainText('2 / 2');
-  await expect(review).toContainText('Retry');
+  await expect(review).toContainText('2 of 2');
+  await expect(review).toContainText('Second try');
   await review.getByRole('textbox').fill('harbour');
   await click(page, 'Check answer');
   await click(page, 'See results');
@@ -125,9 +127,9 @@ test('session results lead directly back to the missed drill and give a retry ju
   await expect(review).toContainText('Recall on retry');
   await click(page, 'Done');
   await navigate(page, 'Wordbook');
-  await click(page, 'History for harbour');
+  await openWord(page, 'harbour');
   await click(page, 'Practice recall');
-  await expect(review).toContainText('1 / 1');
+  await expect(review).toContainText('1 of 1');
   await page.keyboard.press('Escape');
   await expect(review).toHaveCount(0);
   expect((await localLibrary(page))!.stats.totalReviews).toBe(4);
@@ -151,16 +153,17 @@ test('a missed phrase reopens as a phrase and an edit in another tab prevents st
   await focus.getByRole('button', { name: 'explanation', exact: true }).click();
   await expect(focus.getByRole('status')).toContainText('retry');
   await navigate(page, 'Wordbook');
-  await click(page, 'History for lucid');
+  await openWord(page, 'lucid');
   await click(page, 'Use in context');
   const review = page.getByRole('dialog', { name: 'Missed words' });
   await expect(review).toContainText('Which word completes the phrase?');
-  await expect(review).toContainText('1 / 1');
+  await expect(review).toContainText('1 of 1');
   const before = await localLibrary(page);
   const editor = await context.newPage();
   await openStudio(editor);
   await navigate(editor, 'Wordbook');
-  await editor.locator('.entry').filter({ hasText: 'lucid' }).click();
+  await openWord(editor, 'lucid');
+  await click(editor, 'Edit word');
   await editor.getByLabel('Definition').fill('Clearly expressed.');
   await click(editor, 'Save changes');
   await expect(editor.getByRole('dialog')).toHaveCount(0);

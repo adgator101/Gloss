@@ -1,4 +1,5 @@
-import { recordActivity, streakAt, studyDay } from './progress.ts';
+import { reachesGoal, recordActivity, streakAt, studyDay } from './progress.ts';
+import { GOAL_XP, statsXp, XP_PER_CORRECT } from './xp.ts';
 import type {
   LearningStats,
   QuizQuestion,
@@ -212,6 +213,16 @@ export function formatInterval(days: number): string {
   return `${years}y`;
 }
 
+// The same interval in words, for sentences rather than buttons.
+export function describeInterval(days: number): string {
+  const count = (value: number, unit: string) => value + ' ' + unit + (value === 1 ? '' : 's');
+  if (!Number.isFinite(days) || days < 0.5) return days > 0.04 ? 'a few hours' : '10 minutes';
+  if (days < 14) return count(Math.max(1, Math.round(days)), 'day');
+  if (days < 60) return count(Math.round(days / 7), 'week');
+  if (days < 700) return count(Math.round(days / 30.4), 'month');
+  return count(Math.round(days / 365), 'year');
+}
+
 export function pickDistinctOptions(
   correct: string,
   candidates: string[],
@@ -298,17 +309,23 @@ export function updateStatsAfterReview(
   stats: LearningStats,
   rating: SRSRating,
   now: number = Date.now(),
+  // The popup has no session, so its answers use the flat rate.
+  gained: { xp?: number; ms?: number } = {},
 ): LearningStats {
   const todayKey = studyDay(now);
   const todayReviews =
     stats.lastStudyDate === todayKey ? Math.max(0, stats.todayReviews ?? 0) + 1 : 1;
   const todayLookups = stats.lastLookupDate === todayKey ? Math.max(0, stats.todayLookups ?? 0) : 0;
+  const correct = rating === 'again' ? 0 : 1;
+  const goal = reachesGoal(stats, now);
+  const xp = (gained.xp ?? correct * XP_PER_CORRECT) + (goal ? GOAL_XP : 0);
 
   return {
     ...stats,
+    xp: statsXp(stats) + xp,
     totalReviews: Math.max(0, stats.totalReviews ?? 0) + 1,
-    correctReviews: Math.max(0, stats.correctReviews ?? 0) + (rating === 'again' ? 0 : 1),
-    ...recordActivity(stats, todayKey, todayReviews),
+    correctReviews: Math.max(0, stats.correctReviews ?? 0) + correct,
+    ...recordActivity(stats, todayKey, { reviews: 1, correct, xp, ms: gained.ms, goal }),
     lastStudyDate: todayKey,
     todayReviews,
     todayLookups,
@@ -328,7 +345,7 @@ export function updateStatsAfterLookup(
   return {
     ...stats,
     totalLookups: Math.max(0, stats.totalLookups ?? 0) + 1,
-    ...recordActivity(stats, todayKey, todayReviews),
+    ...recordActivity(stats, todayKey, { lookups: 1 }),
     lastLookupDate: todayKey,
     todayReviews,
     todayLookups,

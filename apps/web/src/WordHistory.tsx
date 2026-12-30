@@ -1,20 +1,25 @@
 import { useState } from 'react';
-import { ArrowRight, ChevronLeft, ChevronRight, History, Check, RotateCcw, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Check, RotateCcw, X } from 'lucide-react';
 import {
   MAX_PRACTICE_SESSIONS,
-  XP_PER_CORRECT,
   drillSkill,
   getWordSRS,
+  sourceLink,
+  memoryCurve,
   practiceKey,
+  recallChance,
   studyDay,
+  wordStage,
   type SavedWord,
   type RevisitRow,
   type WordPracticeDay,
+  type WordReview,
 } from '@gloss/core';
 import { Modal } from './Dialogs.tsx';
 import { Sentence } from './Focus.tsx';
+import { clothFor } from './books.ts';
+import { Speak } from './Speak.tsx';
 import type { useWordProgress } from './useWordProgress.ts';
-import './wordHistory.css';
 
 type Activity = ReturnType<typeof useWordProgress>;
 
@@ -82,7 +87,7 @@ export function RecentPractice({
     <section className="recent-practice" aria-label="Recent practice">
       <div className="recent-date">
         <span>
-          Recent practice · <time dateTime={last.day}>{dateLabel(last, now)}</time>
+          Practiced <time dateTime={last.day}>{dateLabel(last, now)}</time>
         </span>
         {group.length > 1 && (
           <div>
@@ -106,7 +111,7 @@ export function RecentPractice({
         <p>{reflection(days)}</p>
       </div>
       <button className="link-btn" onClick={() => onHistory(item)} disabled={busy}>
-        <History /> View word history
+        See how it’s going
       </button>
     </section>
   );
@@ -120,13 +125,13 @@ const outcomes = {
 };
 
 function PracticeDay({ entry, now }: { entry: WordPracticeDay; now: number }) {
-  const { skills, day, correct, attempts } = entry;
+  const { skills, day, correct, attempts, xp } = entry;
   return (
     <li>
       <div className="day-line">
         <time dateTime={day}>{dateLabel(entry, now)}</time>
         <span>
-          {correct} of {attempts} correct · +{correct * XP_PER_CORRECT} XP
+          {correct} of {attempts} correct, +{xp} XP
         </span>
       </div>
       <dl>
@@ -156,6 +161,85 @@ function PracticeDay({ entry, now }: { entry: WordPracticeDay; now: number }) {
   );
 }
 
+const stageNames = {
+  new: 'New on the shelf',
+  learning: 'Still learning',
+  growing: 'Growing',
+  strong: 'Strong',
+  mastered: 'Mastered',
+};
+
+const day = (time: number, year = false) =>
+  new Date(time).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(year ? { year: 'numeric' } : {}),
+  });
+
+// Falls between reviews, jumps back at each one. The dashed part is ahead.
+function Curve({
+  item,
+  reviews: all,
+  now,
+}: {
+  item: SavedWord;
+  reviews: WordReview[];
+  now: number;
+}) {
+  // The recent past is what shows whether it’s holding.
+  const reviews = all.filter((r) => !r.retry).slice(-12);
+  const points = memoryCurve(item, reviews, now);
+  if (points.length < 2) return null;
+  const [w, h] = [560, 120];
+  const first = points[0].at;
+  const span = Math.max(1, points.at(-1)!.at - first);
+  const x = (at: number) => 8 + ((at - first) * (w - 16)) / span;
+  const y = (chance: number) => 10 + ((h - 20) * (1 - Math.max(0.4, chance))) / 0.6;
+  const path = (part: typeof points) =>
+    part
+      .map((p, i) => (i ? 'L' : 'M') + x(p.at).toFixed(1) + ' ' + y(p.chance).toFixed(1))
+      .join('');
+  const past = points.filter((p) => p.at <= now);
+  const ahead = points.filter((p) => p.at >= (past.at(-1)?.at ?? first));
+  return (
+    <figure className="curve">
+      <svg
+        viewBox={`0 0 ${w} ${h}`}
+        role="img"
+        aria-label={'Estimated memory of ' + item.word + ' since ' + day(first)}
+      >
+        <path d={`M0 ${y(0.9)}H${w}`} stroke="var(--line)" strokeWidth="1.5" />
+        <path d={path(past)} fill="none" stroke="var(--cloth)" strokeWidth="3" />
+        <path
+          d={path(ahead)}
+          fill="none"
+          stroke="var(--cloth)"
+          strokeWidth="2.5"
+          strokeDasharray="3 6"
+        />
+        {reviews.map((r, i) => (
+          <circle
+            key={i}
+            cx={x(r.at)}
+            cy={y(1)}
+            r="5"
+            fill={r.correct ? 'var(--cloth)' : 'white'}
+            stroke="var(--cloth)"
+            strokeWidth="2.5"
+          >
+            <title>{day(r.at) + (r.correct ? ', remembered' : ', missed')}</title>
+          </circle>
+        ))}
+      </svg>
+      <figcaption>
+        <span>{day(first)}</span>
+        <span>How well it’s holding, by estimate</span>
+        <span>{day(points.at(-1)!.at)}</span>
+      </figcaption>
+    </figure>
+  );
+}
+
 export function WordHistory({
   item,
   activity,
@@ -163,6 +247,7 @@ export function WordHistory({
   onClose,
   onPick,
   onRevisit,
+  onEdit,
   addSentence,
 }: {
   item?: SavedWord;
@@ -170,13 +255,14 @@ export function WordHistory({
   now: number;
   onClose: () => void;
   onPick: (item: SavedWord) => void;
+  onEdit: (item: SavedWord) => void;
   onRevisit: (rows: RevisitRow[]) => void;
   addSentence: (item: SavedWord) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   if (!item || !activity.sessions)
     return (
-      <Modal title="Word history" onClose={onClose}>
+      <Modal title="Word" onClose={onClose}>
         <p role="status">
           {!item
             ? 'This word is no longer in your wordbook.'
@@ -185,7 +271,9 @@ export function WordHistory({
       </Modal>
     );
 
-  const days = activity.history.get(practiceKey(item.word)) ?? [];
+  const key = practiceKey(item.word);
+  const days = activity.history.get(key) ?? [];
+  const reviews = activity.reviews.get(key) ?? [];
   const row = activity.revisit.find((entry) => entry.item.word === item.word);
   const practiceLabels = {
     meaning: 'Practice meaning',
@@ -195,19 +283,65 @@ export function WordHistory({
   const sentence = item.contextSentence || item.example;
   const { status, dueAt } = getWordSRS(item, now);
   const early = status !== 'new' && dueAt > now;
-  const xp = days.reduce((total, day) => total + day.correct * XP_PER_CORRECT, 0);
+  const xp = reviews.reduce((total, review) => total + review.xp, 0);
+  const chance = recallChance(item.srs, now);
+  const typed = reviews.filter((r) => r.ms && (r.kind === 'typing' || r.kind === 'context'));
+  const longest = Math.max(0, ...reviews.filter((r) => r.correct).map((r) => r.days ?? 0));
+  const source = sourceLink(item);
+  const facts = [
+    chance !== undefined && ['Likely to recall', Math.round(chance * 100) + '%'],
+    reviews.length > 0 && [
+      'Practiced',
+      reviews.length + (reviews.length === 1 ? ' time' : ' times'),
+    ],
+    longest > 0 && ['Longest gap', longest + (longest === 1 ? ' day' : ' days')],
+    typed.length > 0 && [
+      'Fastest',
+      (Math.min(...typed.map((r) => r.ms!)) / 1000).toFixed(1) + ' s',
+    ],
+    xp > 0 && ['Earned', xp + ' XP'],
+  ].filter((fact) => !!fact);
 
   return (
-    <Modal title="Word history" onClose={onClose}>
+    <Modal title={item.word} onClose={onClose} className="word-page" cloth={clothFor(item)}>
       <div className="word-history">
-        <h3>{item.word}</h3>
-        <p>{item.definition}</p>
+        <p className="word-kind">
+          <span>{[item.partOfSpeech, item.phonetic].filter(Boolean).join('  ') || 'Word'}</span>
+          <Speak text={item.word} label="Hear pronunciation" />
+          <b>{stageNames[wordStage(item)]}</b>
+        </p>
+        <p className="word-meaning">{item.definition}</p>
         {sentence && <Sentence word={item.word} text={sentence} />}
+        <p className="word-found">
+          Saved {day(item.savedAt, true)}
+          {source && (
+            <>
+              {' '}
+              from{' '}
+              <a href={source.href} target="_blank" rel="noopener noreferrer">
+                {item.sourceTitle || new URL(source.href).hostname}
+                {source.time && ' at ' + source.time}
+              </a>
+            </>
+          )}
+        </p>
+        {item.notes && <p className="word-notes">{item.notes}</p>}
+        {facts.length > 0 && (
+          <dl className="word-facts">
+            {facts.map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        <Curve item={item} reviews={reviews} now={now} />
         {days.length ? (
           <>
-            <h4>
-              {days.length} {days.length === 1 ? 'practice day' : 'practice days'} · {xp} XP
-            </h4>
+            <h3>
+              {days.length} {days.length === 1 ? 'practice day' : 'practice days'}
+            </h3>
             <ol aria-label="Practice days">
               {days
                 .slice(expanded ? 0 : -3)
@@ -226,14 +360,15 @@ export function WordHistory({
               </button>
             )}
             <small>
-              Latest result per skill each day, from up to {MAX_PRACTICE_SESSIONS} recent Studio
-              sessions.
+              Latest result per skill each day, from up to {MAX_PRACTICE_SESSIONS} recent sessions.
             </small>
           </>
         ) : (
-          <p className="no-history">
-            No recorded exercises for this word yet. Practice it to see your results here.
-          </p>
+          !reviews.length && (
+            <p className="no-history">
+              No practice yet. Try it once and its memory curve starts here.
+            </p>
+          )
         )}
         <footer>
           <div>
@@ -255,20 +390,22 @@ export function WordHistory({
               </>
             )}
           </div>
+          <button className="btn" onClick={() => onEdit(item)}>
+            Edit word
+          </button>
           {row?.drills.length ? (
             <button className="btn primary" onClick={() => onRevisit([row])}>
               {row.drills.length === 1
                 ? practiceLabels[drillSkill(row.drills[0])]
-                : 'Practice missed skills'}{' '}
-              <ArrowRight />
+                : 'Practice missed skills'}
             </button>
           ) : row?.needsSentence ? (
             <button className="btn primary" onClick={() => addSentence(item)}>
-              Add a sentence <ArrowRight />
+              Add a sentence
             </button>
           ) : (
             <button className="btn primary" onClick={() => onPick(item)}>
-              {early ? 'Practice early' : 'Practice word'} <ArrowRight />
+              {early ? 'Practice early' : 'Practice word'}
             </button>
           )}
         </footer>

@@ -142,6 +142,7 @@ test('word history combines sessions by local day without carrying over skills o
       lastSessionAt: before,
       attempts: 3,
       correct: 2,
+      xp: 20,
       skills: { meaning: 'first', recall: 'retry' },
     },
     {
@@ -149,6 +150,7 @@ test('word history combines sessions by local day without carrying over skills o
       lastSessionAt: after + 500,
       attempts: 4,
       correct: 3,
+      xp: 30,
       skills: { recall: 'first', later: 'miss', usage: 'first' },
     },
   ]);

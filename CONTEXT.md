@@ -16,6 +16,67 @@ This file is the **single source of truth** for designers, developers, and AI as
 
 The [account flow](README.md#where-words-and-progress-live) supersedes local-first and Drive designs in the beta and historical phase notes. Studio and the extension use one PostgreSQL-backed encrypted library. The local launcher and release prerequisites are documented in [the API setup](apps/api/README.md). Phase 3 remains skipped.
 
+## Start here — Studio handoff, 28 December 2026
+
+**Read this section before continuing.** It records the development checkout at handoff. The phase descriptions below also contain old designs, beta behavior and proposed features. The latest work has not been deployed or approved by the user. The immediate design scope is **Gloss Studio** in `apps/web`, including the same Studio bundled in the extension. Leave the landing site and popup design alone unless explicitly asked.
+
+### What the user wants and what still bothers them
+
+The core experience is to save an English word while reading, open Studio on any device, remember the word without help, use it in a sentence, and see whether it sticks days later. Each visit should make the next useful action obvious. The user has repeatedly asked for a substantial redesign and a reason to come back every day. Passing automated tests does not establish that the experience feels good.
+
+| User feedback | Response in the current checkout | What still needs validation |
+| --- | --- | --- |
+| The first screen felt like a website demo. The flow alternated between too many competing controls and a nearly empty page. | Today has an illustrated practice scene with Pip, a single main action, a playable recall clue, weekly stamps and direct game buttons. | Recheck the exact small-library case below, the empty screen, the caught-up state and a full week on desktop and phone. Make sure the word and practice remain the focus. |
+| Colors, layout, XP and streaks felt generic, disorganized and low effort. The goal editor looked like another cheap form. The user called this “edit streak.” | The goal editor now previews today’s progress in a ring with Pip, four illustrated paces, step buttons and exact keyboard entry. The streak is earned from activity. | The user has not approved the new picker. Check whether people understand what counts, how to adjust the goal and how to continue a streak. There is no manual streak editor or configurable streak challenge. |
+| The first bookshelf version put too much on Today, used a heavy slab font, showed XP as text in the header, blended Progress sections into the page and rotated words. The user liked the book idea, Daily recall and Sentence builder. | Four cards on Today, Figtree, level badges with ranks, white sections on a tinted page and books lying flat. | The user has not reviewed this version yet. |
+| Progress was noisy. After sections were collapsed the user said the app was hiding data people value. | The current version puts date selection, review activity, lifetime totals, first-try skills and missed words back in view. Details open on demand. | Keep the data useful and legible. A learner should be able to answer “Am I improving?”, “Which words do I remember later?” and “What should I do next?” Check with real learners before claiming a retention improvement. |
+| Wordbook was a repetitive, flat table. | Study cards are the default, with a compact list alternative, search, filters, word history, editing and practice. | Check large collections, long definitions, phrases, multiple tags, and small screens. The layout toggle is temporary UI state. |
+| Flashcards and Sentence builder deserve their own experiences. The user explicitly reminded us after they were postponed. | Both now launch directly on Today and have dedicated full-screen play experiences. They share the underlying schedule and XP. | **Keep both prominent.** Test discoverability, repeated play, feedback, completion and recovery after mistakes for each. They use dialogs within Studio and have no independent URLs or deck management. |
+| Avoid heavy use of AI-generated imagery. Commit work regularly, run browser and security tests, and fix failures. | Artwork uses local SVG and CSS, with reduced-motion support. See commit and test status below. | Continue with small reviewable commits. Keep security fixes separate from visual work. |
+
+**Reproduction case from the screenshots.** Use five saved words such as lucid, glean, nuance, deft and linger. Make three due, all five previously missed, seven reviews today, a goal of ten, zero XP and a one-day streak. The old Today view hid scheduled answers and could lose the entire recent list. Preserve answer protection while keeping useful actions visible. Check the goal picker, Progress and Wordbook with the same library. Compare both 320–390 px phones and a laptop. Use a disposable test account.
+
+### Implemented before this redesign
+
+- **Stack and accounts.** TypeScript monorepo, React and Vite Studio, Chromium and Firefox MV3 clients, shared learning and encryption code in `packages/core`, account client in `packages/account`, Node API and PostgreSQL in `apps/api`. PostgreSQL is the system of record. `psql` is its command-line client. Hosted Studio creates or unlocks the encrypted wordbook and links the extension with a single-use code. Each device authenticates and unlocks the same library.
+- **Persistence.** The account API stores a versioned encrypted library at `/v1/library`. It covers words, sources, notes, schedules, practice, XP, streaks, goals, lookups and preferences. Saves require server confirmation. Conflicting versions require refresh. Account builds have no localStorage or IndexedDB fallback for the learning library. Confirmed legacy import, encrypted backups, session credentials and isolated offline regression builds are distinct cases. Historical Drive and local-only descriptions below do not describe the current account path.
+- **Learning.** Capture and edit words with optional reading context, tags and notes. Practice meaning, typed recall, contextual gaps, sentence reconstruction, forms and phrases. Focus supports short sets, review scheduling, retries and a recap. Writing a private draft earns no XP and saving it as context is explicit. Word history and targeted missed-word practice use the encrypted exercise log.
+- **Security.** Earlier fixes include account-bound uploads, trusted tooltip input, sanitized capture URLs, verified production database TLS, restricted runtime roles, forced row-level security, quotas, pagination and server revisions. See [SECURITY.md](SECURITY.md) for findings, commit references, threat boundaries and release checks. Phase 4 also has API foundations for dictionary, phraseology, sentence feedback and speech assessment. Live providers and production operation remain unverified.
+
+### Latest Studio implementation and where to look
+
+| Area | Source and behavior |
+| --- | --- |
+| Today | `Today.tsx`, `today.css`, `Goal.tsx`, `Level.tsx`, `Games.tsx`, `dailyRecall.ts`. Exactly four cards: what to do, your level, Daily recall and Play. The pile shows due words only as page edges, so no answer reaches the page. |
+| Books | `Shelf.tsx`, `books.ts`, `shelf.css`. A word is a book: length for the review interval, thickness for practice, colour for part of speech. Books lie flat so words read horizontally. Standing spines are an optional Wordbook view. |
+| Games | `GameFrame.tsx`, `Builder.tsx`, `Match.tsx`, `Cards.tsx`, `Practice.tsx`, `RoundSummary.tsx`, `sound.ts`. Shared header with a live level meter, itemized XP after every answer, tiles that drag, tap or type, a timed matching round, cards that can be thrown, and books that grow in the results. |
+| XP and ranks | `packages/core/src/xp.ts`, `rank.ts`, `Level.tsx`. XP pays for recall and long gaps. Levels take 100 XP, then 25 more each time. Eight ranks dress Pip and unlock no features. |
+| Progress | `Progress.tsx`, `Activity.tsx`, `Insights.tsx`, `shareWeek.ts`, `packages/core/src/insights.ts`. Weekly recap with a picture to save, study calendar, memory estimates, forecast, collection facts, personal bests, skills and ranks. |
+| Wordbook | `Wordbook.tsx`, `WordHistory.tsx`. Stack, shelf, card and list views share search, tags, filters and sorting. A word opens one page with its meaning, source, memory curve and practice days. |
+
+| Extension | `Popup.tsx`, `PopupSettings.tsx`, `Door.tsx`, `FloatingToolTip.tsx`, `WordDefinitionCard.tsx`. One popup screen for lookup and starting practice. Linking and unlocking happen in the popup, and a local build links itself. The in-page card offers a choice of meaning. Statistics, quizzes, editing, backups and the goal live only in the app. |
+| Shared look | `packages/mascot`. Pip, ranks and the level badge for the app and the popup. |
+
+The product is called **Gloss** everywhere people can see. `studio` survives only in paths, settings and older notes.
+
+**Visual rules from user review.** Figtree everywhere, with Besley only for the Daily recall clue and Sentence builder. White sections on a tinted page. Few things per page, one main action. No rotated words by default.
+
+**Scoring and data limits.** See [README.md](README.md#today-wordbook-and-progress) for the XP table. Attempts record time, response time, days since the last review, hints, ratings and XP. The log keeps 250 sessions and the daily ledger 371 days. Flashcards are logged but never count as a tested skill. Libraries without recorded XP start from ten per correct answer. Older attempts and days have no times or XP, so treat a missing value as unknown, not zero. Memory percentages are uncalibrated estimates.
+
+### Git and verification at handoff
+
+- The redesign is on `main` and has not been pushed. Check `git log origin/main..HEAD` and `git status --short` before continuing. `docs/` and its links in the README belong to separate work.
+- Passes on 28 December 2026: typecheck, lint, unit tests in core, API, web and extension, 42 Studio browser tests with accessibility and security checks, two Chromium extension tests, the Firefox smoke test, 18 PostgreSQL integration tests including two devices sharing one account, and the bundle security check. Identity and dictionary providers were simulated.
+- Not yet verified: the new screens with real learners, long-term use of the XP rules, and hosted sign-in.
+
+### Next actions in order
+
+1. **Verify the working tree.** Follow [README.md](README.md) for Node and PostgreSQL prerequisites. From the root run `npm run typecheck`, `npm run lint`, `npm test` and `npm run test:e2e`. For packaged clients run `npm run build:test-extension`, `npm run test:extension`, `npm run test:firefox` and `npm run test:account`. Finish with `npm run build:local` and `npm run check:security` so the developer has local-account artifacts instead of test builds.
+2. **Verify the local experience.** Use `npm run dev` and [localhost:5173](http://localhost:5173). If Vite is already running alone use `npm run dev:local-api`. Check `/v1/health` through Studio and port 8787. Both returned HTTP 200 during this session. The local launcher uses a private PostgreSQL cluster and offers Continue with local account. The health flag for Google auth can be false in this mode. An unavailable service should show an error and retry. Never silently switch users to a browser-only library.
+3. **Review the actual interaction with the user.** Start with Flashcards and Sentence builder, the goal and streak experience, and the data on Progress. Test keyboard, touch, reduced motion, long words and repeated tokens, error recovery, day rollover, empty and completed states and cross-device refresh. Check that the first answer, a useful retry and tomorrow’s reason to return are clear. Remaining product ideas include decks, bulk actions, richer lexical details, accent audio and passage import. These are backlog items.
+4. **Before a public release**, follow [the security checklist](SECURITY.md#before-release) and [API setup](apps/api/README.md). Run a clean dependency audit, configure HTTPS origins and packaged IDs, verify database roles, migrations, TLS and backup restoration, deploy and verify headers, test live OAuth, pairing, expiry, recovery, account switching and legacy migration. Verify provider consent, retention, quotas, privacy and store disclosures. No public deployment or final domain is confirmed.
+5. **Roadmap.** Phase 3 was explicitly skipped. Phase 4 foundations exist, with provider integration and live release validation outstanding. Phase 5 PWA, passkeys, optional reminders and store launch remain planned. Offline study would require a separate decision about the account-only persistence rule. Keep public claims aligned with shipped features.
+
 ## 1. The Problem & Product Vision
 
 ### The Core Problem
@@ -214,8 +275,8 @@ word-explainer/
 
 **Development status (unreleased)**
 
-- **Today** shows the practice queue and sentences from recent captures. **Start practice** opens one word at a time, with due reviews before new captures. Scheduled answers stay out of the list. An empty library offers **Add word** and **Import**. **More practice** holds additional modes, sample words and the word of the day. See the [learning design notes](LEARNING.md).
-- **Wordbook** shows definitions and results for practiced skills. **Progress** shows goals, recent practice, weekly reviews, milestones and words to revisit. The popup shares progress with bundled Studio. Fonts and icons ship locally.
+- **Today** shows the practice queue and sentences from recent captures. **Start practice** opens one word at a time, with due reviews before new captures. Scheduled answers stay out of the list. An empty library offers **Add word** and **Import**. **Daily recall** accepts the first guess on Today. **Flashcards** and **Sentence builder** open directly from Today. **More practice** holds additional modes, sample words and the word of the day. See the [learning design notes](LEARNING.md).
+- **Wordbook** shows definitions and skill results in card and list views. **Progress** shows the goal, level, streak, 7 or 14 days of interactive review activity, lifetime counters, first-try skills, milestones and words to revisit. The popup shares progress with bundled Studio. Fonts and icons ship locally.
 - The bundled Studio opens from the popup and shares captured words, edits and review statistics with the extension. Standalone Studio stores its own IndexedDB library. Both support search, tags, mastery filters, manual entry, context, notes, source links, file import and export.
 - Both clients support optional encrypted Drive sync with a local key, passphrase and recovery key. Migrate readable beta files in the extension. Standalone Studio uses a same-origin OAuth code + PKCE route and short-lived secure sessions. See [setup](README.md) and [security boundaries](SECURITY.md).
 - Automated tests exercise simulated Google responses. Live cross-client OAuth and Drive verification remains a release task. Remaining UI work includes decks, bulk actions, expanded lexical details, accent audio and passage import.

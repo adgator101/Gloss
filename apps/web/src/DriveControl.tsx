@@ -200,7 +200,7 @@ export function DriveControl({ onChange, paused, saved }: Props) {
                 </strong>
                 <p>
                   {embedded
-                    ? 'Studio and the popup share your words on this device.'
+                    ? 'The app and the popup share your words on this device.'
                     : 'Your wordbook is stored in this browser.'}
                 </p>
               </div>
@@ -209,11 +209,11 @@ export function DriveControl({ onChange, paused, saved }: Props) {
             {status && !status.configured && (
               <>
                 <p>
-                  Google sign-in is unavailable on this installation. Open Studio from the Gloss
-                  extension to work directly with captured words, or import a backup here.
+                  Google sign-in is unavailable on this installation. Open Gloss from the extension
+                  to work directly with captured words, or import a backup here.
                 </p>
                 <p>
-                  For self-hosted Studio, configure the Google web client and session key described
+                  For a self-hosted copy, configure the Google web client and session key described
                   in the project README.
                 </p>
               </>
@@ -356,7 +356,7 @@ export function DriveControl({ onChange, paused, saved }: Props) {
                       {synced ? 'Last synced ' + new Date(synced).toLocaleString() + '. ' : ''}
                       {embedded
                         ? 'Manage automatic uploads in the extension’s Settings.'
-                        : 'Changes sync automatically while Studio is open and signed in.'}{' '}
+                        : 'Changes sync automatically while Gloss is open and signed in.'}{' '}
                       Locking pauses cloud transfers and removes the local sync key.
                     </p>
                     <button

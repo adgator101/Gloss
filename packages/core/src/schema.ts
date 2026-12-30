@@ -58,9 +58,21 @@ export const statsSchema = z
     goalUpdatedAt: z.optional(timestamp),
     activity: z.optional(
       z
-        .array(z.strictObject({ day: z.iso.date(), reviews: count }))
+        .array(
+          z.strictObject({
+            day: z.iso.date(),
+            reviews: count,
+            correct: z.optional(count),
+            xp: z.optional(count),
+            ms: z.optional(count),
+            lookups: z.optional(count),
+            goal: z.optional(z.boolean()),
+          }),
+        )
         .check(z.maxLength(ACTIVITY_WINDOW)),
     ),
+    xp: z.optional(count),
+    muted: z.optional(z.boolean()),
     lastStudyDate: z.optional(z.iso.date()),
     lastLookupDate: z.optional(z.iso.date()),
     updatedAt: z.optional(timestamp),

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, MutableRefObject, PointerEvent as ReactPointerEvent } from 'react';
-import { GripHorizontal, Pin, PinOff } from 'lucide-react';
+import { Pin, X } from 'lucide-react';
+import { PipFace } from './PipFace';
 import type { SelectionCoords } from '../FloatingToolTip';
 import { isTtsAvailable, speakText, stopSpeaking } from '../services/ttsService';
 import { getAudioUrl, playAudioInContext } from '../services/wordService';
@@ -19,7 +20,7 @@ const MAX_TOOLTIP_WIDTH = 372;
 const EDGE_PADDING = 12;
 const CARET_OFFSET = 13;
 const CARET_MIN_EDGE = 24;
-const DRAG_BAR_HEIGHT = 28;
+const DRAG_BAR_HEIGHT = 40;
 
 interface DragPos {
   left: number;
@@ -33,6 +34,7 @@ interface TooltipUIProps {
   queriedWord?: string;
   errorMessage?: string | null;
   saveError?: string | null;
+  onUnlock?: () => void;
   selectionCoords: SelectionCoords | null;
   isSaved?: boolean;
   isPinned?: boolean;
@@ -43,25 +45,17 @@ interface TooltipUIProps {
   compactMode?: boolean;
   showSynonymsCount?: number;
   contextSentence?: string;
-  sourceUrl?: string;
-  sourceLabel?: string;
-  isCached?: boolean;
   suggestions?: string[];
   pronounceActionRef?: MutableRefObject<(() => void) | null>;
   onTogglePin?: () => void;
   onGoBack?: () => void;
   onLookupWord?: (word: string) => void;
-  onBypassCache?: (word: string) => void;
   onToggleSave?: (entry: DictionaryEntry) => void;
+  onChoose?: (entry: DictionaryEntry) => void;
   onClose: () => void;
 }
 
-function clampPosition(
-  left: number,
-  top: number,
-  width: number,
-  height: number,
-): DragPos {
+function clampPosition(left: number, top: number, width: number, height: number): DragPos {
   const maxLeft = Math.max(EDGE_PADDING, window.innerWidth - width - EDGE_PADDING);
   const maxTop = Math.max(EDGE_PADDING, window.innerHeight - height - EDGE_PADDING);
   return {
@@ -73,7 +67,9 @@ function clampPosition(
 function stopBackgroundAudio(): void {
   try {
     if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
-      chrome.runtime.sendMessage({ action: 'stop_audio' } satisfies ExtensionMessage).catch(() => {});
+      chrome.runtime
+        .sendMessage({ action: 'stop_audio' } satisfies ExtensionMessage)
+        .catch(() => {});
     }
   } catch {
     // Ignore invalidated extension context.
@@ -99,6 +95,7 @@ const TooltipUI = ({
   queriedWord,
   errorMessage,
   saveError,
+  onUnlock,
   selectionCoords,
   isSaved,
   isPinned = false,
@@ -109,16 +106,13 @@ const TooltipUI = ({
   compactMode = false,
   showSynonymsCount,
   contextSentence,
-  sourceUrl,
-  sourceLabel,
-  isCached,
   suggestions,
   pronounceActionRef,
   onTogglePin,
   onGoBack,
   onLookupWord,
-  onBypassCache,
   onToggleSave,
+  onChoose,
   onClose,
 }: TooltipUIProps) => {
   const [playingAudioUrl, setPlayingAudioUrl] = useState<string | null>(null);
@@ -319,7 +313,15 @@ const TooltipUI = ({
     return () => {
       pronounceActionRef.current = null;
     };
-  }, [currentEntry, isLoading, playAudio, preferredAccent, pronounceActionRef, speakWithTts, ttsFallback]);
+  }, [
+    currentEntry,
+    isLoading,
+    playAudio,
+    preferredAccent,
+    pronounceActionRef,
+    speakWithTts,
+    ttsFallback,
+  ]);
 
   const handleClose = useCallback(() => {
     stopAllAudio();
@@ -420,7 +422,10 @@ const TooltipUI = ({
     transform = 'translate(0, 0)';
     maxBodyHeight = Math.max(
       140,
-      Math.min(compactMode ? 300 : 360, viewportHeight - dragPos.top - EDGE_PADDING - 78 - DRAG_BAR_HEIGHT),
+      Math.min(
+        compactMode ? 300 : 360,
+        viewportHeight - dragPos.top - EDGE_PADDING - 78 - DRAG_BAR_HEIGHT,
+      ),
     );
   } else if (selectionCoords) {
     showCaret = true;
@@ -446,7 +451,10 @@ const TooltipUI = ({
       transform = 'translate(0, 0)';
       maxBodyHeight = Math.max(
         140,
-        Math.min(compactMode ? 300 : 360, viewportHeight - clampedTop - EDGE_PADDING - 78 - DRAG_BAR_HEIGHT),
+        Math.min(
+          compactMode ? 300 : 360,
+          viewportHeight - clampedTop - EDGE_PADDING - 78 - DRAG_BAR_HEIGHT,
+        ),
       );
     } else {
       const clampedY = Math.min(viewportHeight - EDGE_PADDING, selectionCoords.y - CARET_OFFSET);
@@ -459,7 +467,7 @@ const TooltipUI = ({
     }
   }
 
-  const baseFontSize = fontSize === 'sm' ? 12.5 : fontSize === 'lg' ? 15.5 : 14;
+  const baseFontSize = fontSize === 'sm' ? 14 : fontSize === 'lg' ? 17.5 : 15.5;
 
   const wrapperStyle: CSSProperties = {
     position: 'fixed',
@@ -485,9 +493,10 @@ const TooltipUI = ({
     border: `1px solid ${isPinned ? tokens.accentBorder : tokens.border}`,
     overflow: 'hidden',
     animation: dragPos ? undefined : 'gloss-pop 0.16s cubic-bezier(0.16, 1, 0.3, 1)',
-    transformOrigin: selectionCoords && !dragPos
-      ? `${caretLeft}px ${placeBelow ? 'top' : 'bottom'}`
-      : 'center center',
+    transformOrigin:
+      selectionCoords && !dragPos
+        ? `${caretLeft}px ${placeBelow ? 'top' : 'bottom'}`
+        : 'center center',
   };
 
   const caretStyle: CSSProperties = {
@@ -507,7 +516,7 @@ const TooltipUI = ({
     alignItems: 'center',
     justifyContent: 'space-between',
     height: DRAG_BAR_HEIGHT,
-    padding: compactMode ? '0 8px' : '0 10px',
+    padding: compactMode ? '0 8px' : '0 6px 0 12px',
     background: tokens.surfaceAlt,
     borderBottom: `1px solid ${tokens.borderSubtle}`,
     cursor: isDragging ? 'grabbing' : 'grab',
@@ -519,11 +528,11 @@ const TooltipUI = ({
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    height: 20,
-    padding: '0 6px',
-    borderRadius: 6,
-    border: isPinned ? `1px solid ${tokens.accentBorder}` : '1px solid transparent',
+    width: 32,
+    height: 32,
+    padding: 0,
+    borderRadius: 8,
+    border: 'none',
     background: isPinned ? tokens.accentSoft : 'transparent',
     color: isPinned ? tokens.accentText : tokens.textMuted,
     fontSize: 10.5,
@@ -564,7 +573,10 @@ const TooltipUI = ({
 
       {showCaret && (
         <svg viewBox="0 0 16 8" style={caretStyle} aria-hidden="true">
-          <path d="M0 8 L7.1 0.9 Q8 0 8.9 0.9 L16 8 Z" fill={placeBelow ? tokens.surfaceAlt : tokens.surface} />
+          <path
+            d="M0 8 L7.1 0.9 Q8 0 8.9 0.9 L16 8 Z"
+            fill={placeBelow ? tokens.surfaceAlt : tokens.surface}
+          />
           <path
             d="M0 8 L7.1 0.9 Q8 0 8.9 0.9 L16 8"
             fill="none"
@@ -588,29 +600,38 @@ const TooltipUI = ({
               display: 'inline-flex',
               alignItems: 'center',
               gap: 5,
-              fontSize: 10.5,
-              fontWeight: 600,
-              letterSpacing: '0.02em',
-              color: tokens.textMuted,
+              fontSize: 14,
+              fontWeight: 700,
+              color: tokens.text,
             }}
           >
-            <GripHorizontal size={13} aria-hidden="true" />
-            <span>{dragPos ? 'Moved' : 'Gloss'}</span>
+            <PipFace size={24} />
+            <span>Gloss</span>
           </span>
 
-          {onTogglePin && (
+          <span style={{ display: 'inline-flex', gap: 2 }}>
+            {onTogglePin && (
+              <button
+                type="button"
+                onClick={onTogglePin}
+                aria-pressed={isPinned}
+                aria-label="Keep this card open"
+                title={isPinned ? 'Close on an outside click' : 'Keep open while reading'}
+                style={pinButtonStyle}
+              >
+                <Pin size={16} fill={isPinned ? 'currentColor' : 'none'} />
+              </button>
+            )}
             <button
               type="button"
-              onClick={onTogglePin}
-              aria-pressed={isPinned}
-              aria-label={isPinned ? 'Unpin definition card' : 'Pin definition card open'}
-              title={isPinned ? 'Unpin (closes on outside click)' : 'Pin open while reading'}
-              style={pinButtonStyle}
+              onClick={handleClose}
+              aria-label="Close"
+              title="Close (Esc)"
+              style={{ ...pinButtonStyle, background: 'transparent', color: tokens.textMuted }}
             >
-              {isPinned ? <Pin size={11} /> : <PinOff size={11} />}
-              <span>{isPinned ? 'Pinned' : 'Pin'}</span>
+              <X size={18} />
             </button>
-          )}
+          </span>
         </div>
 
         <WordDefinitionCard
@@ -621,26 +642,21 @@ const TooltipUI = ({
           errorMessage={errorMessage}
           audioError={audioError}
           saveError={saveError}
+          onUnlock={onUnlock}
           isSaved={isSaved}
           canGoBack={canGoBack}
           onGoBack={onGoBack}
           onLookupWord={onLookupWord}
-          onBypassCache={onBypassCache}
           onToggleSave={onToggleSave}
-          onClose={handleClose}
+          onChoose={onChoose}
           playAudio={playAudio}
           onSpeakTts={ttsFallback ? (word) => speakWithTts(word) : undefined}
           playingAudio={isPlayingAnyAudio}
           maxBodyHeight={maxBodyHeight}
           preferredAccent={preferredAccent}
-          ttsFallback={ttsFallback}
           fontSize={fontSize}
-          compactMode={compactMode}
-          showSynonymsCount={showSynonymsCount}
+          synonyms={showSynonymsCount}
           contextSentence={contextSentence}
-          sourceUrl={sourceUrl}
-          sourceLabel={sourceLabel}
-          isCached={isCached}
           suggestions={suggestions}
         />
       </div>

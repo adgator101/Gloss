@@ -74,9 +74,36 @@ const config = loadConfig({
 });
 config.allowedOrigins.add('http://127.0.0.1:4391');
 const handle = createApiHandler(config, store);
+// The unpacked extension on this computer skips the linking code. Pages cannot
+// send an extension origin, and the passphrase is still needed to read a word.
+async function linkLocally(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  const { origin } = req.headers;
+  const known = /^(chrome|moz)-extension:/.test(origin) && config.allowedOrigins.has(origin);
+  if (
+    req.method !== 'POST' ||
+    !known ||
+    req.headers.cookie ||
+    req.headers['content-type'] !== 'application/json'
+  ) {
+    res.writeHead(403);
+    res.end();
+    return;
+  }
+  const user = await store.upsertGoogleUser('local-workstation', 'local@gloss.test');
+  const token = randomBytes(32).toString('base64url');
+  await store.createSession(
+    user.id,
+    createHash('sha256').update(token).digest(),
+    Date.now() + 86400000,
+  );
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ token }));
+}
 const api = createServer(async (req, res) => {
   try {
     if (req.url === '/v1/auth/me') res.setHeader('X-Gloss-Development', 'private-postgres');
+    if (req.url === '/v1/local/link') return await linkLocally(req, res);
     if (req.url !== '/v1/local/session') return await handle(req, res);
     res.setHeader('Cache-Control', 'no-store');
     if (
@@ -162,7 +189,7 @@ try {
     await web.listen();
   }
   console.log(
-    'Local Studio at ' +
+    'Gloss is running at ' +
       origin +
       ' (private PostgreSQL in ' +
       dir +

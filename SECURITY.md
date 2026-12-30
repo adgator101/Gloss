@@ -15,9 +15,15 @@ The **Encrypted backup** option creates a separate `.gloss.enc.json` file with a
 - The apps do not retain the passphrase or recovery key. A downloaded recovery key is a plaintext file. Losing both credentials makes the encrypted backup inaccessible.
 - File imports are limited to 16 MiB. The encrypted account request must also fit in 16 MiB. Explicit imports can restore removed words.
 
+## Linking and capture
+
+Browsers isolate an extension from the website, so each has its own session and unlocks separately. A hosted account links with a single-use code. Only the development launcher offers `/v1/local/link`, and only to extension origins on its allow-list. It returns a session, never a key, so the passphrase is still required to read a word. The deployable API has no such route.
+
+Saved page addresses drop their query and fragment. The exception is YouTube, where the address is rebuilt from a validated 11-character video ID and a number of seconds. Links back to an article add the saved sentence as a text fragment, which browsers do not send to the site. An interrupted save stays in the memory of its tab until Gloss is unlocked.
+
 ## Practice history
 
-Studio retains up to 100 sessions, including focused word practice, mixed daily sessions, typing and sentence builder. Records include session IDs, timestamps, exercise types, target words, correctness and retry flags. Studio derives per-word skills and weak-word counts from these records in memory. It discards typed answers and tile selections when you move on. The practice engine runs locally. The optional pronunciation button in focused practice uses only English voices the browser identifies as local.
+Studio retains up to 250 sessions, including focused word practice, mixed daily sessions, typing, sentence builder, matching rounds and flashcards. Records include session IDs, timestamps, exercise types, target words, correctness, retry and hint flags, flashcard ratings, XP, response times and the number of days since the previous review. A separate daily ledger keeps up to 371 days of totals for reviews, correct answers, XP, lookups and time spent, with no words. All of it stays inside the encrypted library and is only analysed on the device. **Save as a picture** draws the weekly recap locally. The file is not encrypted and contains saved words. Studio derives per-word skills and weak-word counts from these records in memory. It discards typed answers and tile selections when you move on. The practice engine runs locally. The optional pronunciation button in focused practice uses only English voices the browser identifies as local.
 
 The word timeline and daily XP breakdown use those same records in memory. Opening a word’s history leaves the word out of the URL and makes no changes to the stored library. Saving a previously removed word excludes attempts from before its new save time from the timeline and recommendations. Older encrypted sessions can still contain its spelling until they leave the retained history.
 

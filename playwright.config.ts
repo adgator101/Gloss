@@ -21,7 +21,7 @@ export default defineConfig({
     launchOptions: { executablePath, chromiumSandbox: !process.env.CI },
   },
   webServer: {
-    command: `npm run preview --workspace @gloss/web -- --host 127.0.0.1 --port ${port} --strictPort`,
+    command: `npm run preview --workspace @gloss/web -- --bypass-lock --outDir dist-regression --host 127.0.0.1 --port ${port} --strictPort`,
     url: baseURL,
     reuseExistingServer: false,
   },
