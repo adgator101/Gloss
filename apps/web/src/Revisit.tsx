@@ -38,11 +38,10 @@ export function RevisitList({
 }) {
   const count = revisitTargets(rows).length;
   const [expanded, setExpanded] = useState(false);
-  const preview = compact && count > 0 && rows.length > 2;
-  const limit = preview ? 4 : 6;
+  const limit = compact ? 5 : 6;
   const ordered = rows.toSorted((a, b) => Number(!a.drills.length) - Number(!b.drills.length));
   return (
-    <div className={'revisit-list' + (preview && !expanded ? ' preview' : '')}>
+    <div className="revisit-list">
       <ul>
         {(expanded ? ordered : ordered.slice(0, limit)).map((row) => (
           <li key={row.item.word}>
@@ -64,28 +63,31 @@ export function RevisitList({
               </p>
             </div>
             <div className="revisit-skills">
-              {row.drills.map((kind) => (
-                <p key={kind}>{skills[kind]}</p>
-              ))}
+              {compact && row.drills.length > 1 ? (
+                <details>
+                  <summary>
+                    {skills[row.drills[0]]} <span>+{row.drills.length - 1}</span>
+                  </summary>
+                  {row.drills.slice(1).map((kind) => (
+                    <p key={kind}>{skills[kind]}</p>
+                  ))}
+                </details>
+              ) : (
+                row.drills.map((kind) => <p key={kind}>{skills[kind]}</p>)
+              )}
               {row.waiting && <p>Later recall: try tomorrow</p>}
               {row.needsSentence && <p>Add a sentence in Wordbook</p>}
             </div>
           </li>
         ))}
       </ul>
-      {(preview || ordered.length > limit) && (
+      {ordered.length > limit && (
         <button
           className="link-btn"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >
-          {preview
-            ? expanded
-              ? 'Hide details'
-              : 'See all ' + rows.length + ' words'
-            : expanded
-              ? 'Show fewer words'
-              : 'Show all ' + ordered.length + ' words'}
+          {expanded ? 'Show fewer words' : 'See all ' + ordered.length + ' words'}
         </button>
       )}
       {count > 0 && (

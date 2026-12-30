@@ -76,6 +76,9 @@ async function exportImage(a: Page) {
       },
     });
   });
+  await a.evaluate(() => {
+    Reflect.deleteProperty(window, 'showSaveFilePicker');
+  });
   await click(a, 'Open Today recap');
   await click(a, 'Week');
   await click(a, 'Month');

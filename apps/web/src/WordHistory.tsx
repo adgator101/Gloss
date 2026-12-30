@@ -84,10 +84,13 @@ export function RecentPractice({
   const index = selected % group.length;
   const { item, last, days } = group[index];
   return (
-    <section className="recent-practice" aria-label="Recent practice">
+    <section className="card recent-practice" aria-label="Recent practice">
       <div className="recent-date">
         <span>
-          Practiced <time dateTime={last.day}>{dateLabel(last, now)}</time>
+          Practiced{' '}
+          <time dateTime={last.day}>
+            {last.day === studyDay(now) ? 'today' : dateLabel(last, now)}
+          </time>
         </span>
         {group.length > 1 && (
           <div>

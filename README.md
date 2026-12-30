@@ -83,6 +83,8 @@ Today offers a card when you reach your goal. At the start of a week or month it
 
 Open **Friends** to preview a day, week (starting Monday), month or all-time trophy collection. Switch to the previous period for a completed recap. Gloss prepares the illustrated 1080 × 1350 PNG as the preview opens. Save it, copy the image or open the device share sheet where supported. You can export without inviting anyone. The separate **Save picture with words** action on Progress includes up to six words.
 
+On supported browsers, saving a PNG opens **Save As** directly. If that stalls, choose **Use browser download**. Other browsers use their standard download behavior. Canceling the picker stops the save.
+
 **Words recalled** counts distinct correct answers from up to 250 retained sessions. Self-rated flashcards count toward reviews and XP only. A session with only ratings highlights completed reviews. A plus sign marks a minimum when more reviews are recorded than the saved attempts cover. Cards use the device’s calendar.
 
 [Preview Friends on desktop](docs/studio-friends.png)
@@ -97,6 +99,8 @@ Open **Friends** to preview a day, week (starting Monday), month or all-time tro
 Sending a card makes the selected summary readable to Gloss and that friend. Words, sentences and email stay off the card. The latest card replaces the previous one of its kind for that friend. Withdraw a card or remove a connection to clear it for both people. Copies saved elsewhere remain outside Gloss.
 
 ### Today, Wordbook and Progress
+
+Select [**Compact view**](docs/studio-compact.png) on Today to bring daily recall higher on the page. **Classic view** restores the illustrated layout. Switching preserves your current guess. The tab remembers the layout across reloads when session storage is available.
 
 **Daily recall** is a short typing game on Today. Type in the letter tiles on Today or choose **Play now** for a full-screen round of up to three saved words. If the wordbook is empty, **Save 3 starter words and play** adds a small set with your permission. Tap a letter to replace it, ask for the first letter, or press Enter to check. Pip reacts to each attempt. A missed word returns once for a retry. Each distinct word correctly typed today earns one star, including recalls in regular lessons. XP follows the usual scoring rules. Return to Today to resume or see tomorrow’s challenge.
 
@@ -116,7 +120,9 @@ During practice, choose **Focus** to fill the window with the exercise and pract
 
 **Wordbook** opens as stacks of books, one for each word. A longer book should stay in memory longer, a thicker one has had more practice, and the colour shows its part of speech. Small collections also show each meaning. **Shelf view** stands the books up, and **Card view** and **List view** show definitions and skill results. Every view keeps your search, tag, filter and sort order. Beside your words, Gloss shows one of them in its sentence and suggests three new ones a day. Open a word for its meaning, estimated memory curve, practice days and a link back to the sentence or video where you found it. Opening it leaves your schedule and scores unchanged. Choose **Need recall** to find words you haven’t practiced from memory and words you missed on your most recent first try.
 
-**Progress** opens with your week, or last week until you practice again. **Save as a picture** draws it on your device with your words and totals, and no sentences, notes or sources. Below it are a calendar of up to a year, an estimate of which words are fading, reviews due in the next two weeks, how your collection grew, where you found your words, personal bests, word skills and ranks. Choose a day to see its reviews, accuracy, XP, time, recorded lookups and words.
+**Progress** opens with your week, or last week until you practice again. **Save picture with words** draws it on your device with your words and totals. It excludes sentences, notes and sources. Below it are a calendar of up to a year, an estimate of which words are fading, reviews due in the next two weeks, how your collection grew, where you found your words, personal bests, word skills and ranks. Choose a day to see its reviews, accuracy, XP, time, recorded lookups and words.
+
+Choose a date in [**The next two weeks**](docs/studio-forecast.png) to see the review count and open a word’s history. Overdue words count toward today. In **Words to revisit**, a plus sign beside an exercise shows how many other drills are available. Expand the exercise to see them. Open **Recall distribution** for the detailed memory chart.
 
 Skill results and per-word history come from up to 250 recorded sessions, including unfinished rounds. Daily totals go back 371 days. Flashcards appear in a word’s review count and memory curve, but never as a tested skill. **Words to revisit** looks at misses in the last 10 sessions. When you next get that skill right on the first try, it drops off the list. Memory percentages are estimates based on your review dates and intervals.
 

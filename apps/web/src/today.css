@@ -568,3 +568,160 @@
     padding-inline: 10px;
   }
 }
+
+.switch-view {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-self: end;
+  grid-column: 2;
+  grid-row: 1;
+  z-index: 1;
+  border: 1px solid #1b1d3f30;
+  background: #fff8e6;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 14px;
+  font-weight: 700;
+  min-height: 34px;
+}
+.switch-view svg {
+  width: 16px;
+  height: 16px;
+}
+.switch-view:hover {
+  background: white;
+  text-decoration: underline;
+}
+@media (min-width: 621px) {
+  .reading-nook {
+    grid-row: 2/-1;
+    max-width: 286px;
+  }
+}
+.today[data-compact] .hero {
+  grid-column: 1/-1;
+  grid-template-columns: minmax(0, 1.72fr) minmax(282px, 1fr);
+  grid-template-rows: auto auto auto;
+  gap: 10px 36px;
+  padding: 20px 26px;
+  background: var(--ink);
+  color: white;
+  border-color: var(--ink);
+}
+.today[data-compact] .today-date,
+.today[data-compact] .hero p {
+  color: #dce3ff;
+}
+.today[data-compact] .today-date h1 {
+  color: white;
+}
+.today[data-compact] .hero h2 {
+  font-size: clamp(26px, 3vw, 34px);
+  margin: 0 0 3px;
+}
+.today[data-compact] .hero-actions {
+  margin: 4px 0 0;
+}
+.today[data-compact] .hero .goal {
+  grid-column: 2;
+  grid-row: 2/4;
+  margin: 0;
+  align-self: center;
+  justify-self: end;
+}
+.today[data-compact] .hero progress {
+  color: var(--gold);
+  background: #55597c;
+}
+.today[data-compact] .hero :focus-visible {
+  outline-color: white;
+}
+.today[data-compact] .hero :is(.goal-prize, .switch-view, .btn) {
+  color: var(--ink);
+}
+.today[data-compact] .hero .btn {
+  min-height: 44px;
+  font-size: 16px;
+  background: white;
+}
+.today[data-compact] .hero .btn.primary {
+  background: var(--gold);
+}
+.today[data-compact] .hero .btn:hover {
+  background: var(--sun);
+}
+.today[data-compact] .hero .goal button:hover {
+  background: #ffffff29;
+}
+.today[data-compact] .games {
+  grid-column: 1/-1;
+}
+.today[data-compact] .next-gift {
+  display: none;
+}
+.today[data-compact] .game-grid button {
+  min-height: 80px;
+  gap: 5px;
+}
+.today[data-compact] .streak-row {
+  padding-top: 8px;
+}
+@media (min-width: 901px) {
+  .today[data-compact] .puzzle,
+  .today[data-compact].first-visit .games {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .today[data-compact] .level-card {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .today[data-compact]:not(.first-visit) .game-grid button {
+    flex-direction: row;
+    align-items: center;
+    justify-content: start;
+    gap: 12px;
+    min-height: 68px;
+    padding-right: 26px;
+  }
+  .today[data-compact] .game-grid button > svg {
+    flex: none;
+  }
+  .today[data-compact] .hero {
+    padding-block: 14px;
+    gap: 4px 32px;
+  }
+  .today[data-compact] .hero-actions {
+    margin-top: 8px;
+  }
+}
+@media (max-width: 740px) {
+  .today[data-compact] .hero {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto auto;
+    padding: 18px;
+    column-gap: 8px;
+  }
+  .today[data-compact] .hero :is(.hero-copy, .hero-actions, .goal) {
+    grid-column: 1/-1;
+    grid-row: auto;
+    max-width: none;
+  }
+}
+@media (max-width: 620px) {
+  .today .hero .today-date {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 13px;
+  }
+  .today-date svg {
+    display: none;
+  }
+  .switch-view {
+    white-space: nowrap;
+    font-size: 13px;
+    padding-inline: 7px;
+    gap: 4px;
+  }
+}

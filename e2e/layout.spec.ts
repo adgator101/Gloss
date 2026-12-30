@@ -245,6 +245,9 @@ test('the activity chart separates review volume, exercise results and lifetime 
 test('Progress describes the collection and saves a picture of the week on this device', async ({
   page,
 }) => {
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, 'showSaveFilePicker');
+  });
   await page.clock.setFixedTime(new Date('2026-03-04T11:00:00+05:45'));
   await openStudio(page);
   await click(page, 'Add all five');
@@ -257,6 +260,20 @@ test('Progress describes the collection and saves a picture of the week on this 
   const pending = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Save as a picture' }).click();
   expect((await pending).suggestedFilename()).toBe('gloss-week-2026-03-02.png');
+  const forecast = page.getByRole('group', { name: 'Reviews by day' });
+  const days = forecast.getByRole('button');
+  await expect(days).toHaveCount(14);
+  await expect(days.first()).toHaveAccessibleName(/Today, .*0 reviews/);
+  await expect(days.first().locator('.bar')).toHaveCSS('height', '0px');
+  await expect(days.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.forecast-day')).toContainText('lucid');
+  await days.first().click();
+  await expect(page.locator('.forecast-day')).toContainText('Nothing due');
+  await days.nth(1).focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.forecast-day button').first().click();
+  await expect(page.getByRole('dialog', { name: 'lucid' })).toBeVisible();
+  await click(page, 'Close');
   await page.getByRole('button', { name: 'L, 2' }).click();
   await expect(page.locator('.collection-facts .word-links')).toContainText('linger');
   await page.getByText('How do I earn XP?').click();
@@ -325,4 +342,81 @@ test('Focus fills the window from edge to edge', async ({ page }) => {
     expect(Math.round(area!.y + area!.height)).toBeGreaterThanOrEqual(height - 1);
   }
   await accessibility(page);
+});
+
+test('Today can switch layouts in place, keep a guess and remember the view in this tab', async ({
+  page,
+}) => {
+  await openStudio(page);
+  await click(page, 'Compact view');
+  await expect(button(page, 'Add word')).toBeVisible();
+  await click(page, 'Add all five');
+  await page.getByLabel('Daily guess').fill('luc');
+  await click(page, 'Classic view');
+  await expect(page.getByLabel('Daily guess')).toHaveValue('luc');
+  await click(page, 'Compact view');
+  for (const width of [320, 375, 660, 930, 1280]) {
+    await page.setViewportSize({ width, height: 740 });
+    await fits(page);
+    await expect(button(page, 'Start practice')).toBeInViewport();
+  }
+  await accessibility(page);
+  await navigate(page, 'Progress');
+  await navigate(page, 'Today');
+  await page.reload();
+  await click(page, 'Classic view');
+  await expect(page.locator('.reading-nook')).toBeVisible();
+});
+
+test('Save As starts on the click, writes a full PNG, and offers a download on failure', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    let count = 0;
+    Reflect.set(
+      window,
+      'showSaveFilePicker',
+      async ({ suggestedName }: { suggestedName: string }) => {
+        if (!navigator.userActivation.isActive || !suggestedName.endsWith('.png')) throw Error();
+        count++;
+        if (count === 2) throw new DOMException('Cancel', 'AbortError');
+        if (count === 3) throw new DOMException('Denied', 'NotAllowedError');
+        const bytes: number[] = [];
+        return {
+          createWritable: async () =>
+            new WritableStream<Uint8Array>({
+              write(chunk) {
+                if (!bytes.length) bytes.push(...chunk.slice(0, 24));
+              },
+              close() {
+                const header = new DataView(Uint8Array.from(bytes).buffer);
+                if (
+                  header.getUint32(0) !== 0x89504e47 ||
+                  header.getUint32(16) !== 1080 ||
+                  header.getUint32(20) !== 1350
+                )
+                  throw Error();
+              },
+            }),
+        };
+      },
+    );
+  });
+  await openStudio(page);
+  await click(page, 'Add all five');
+  await page.getByLabel('Daily guess').fill('lucid');
+  await click(page, 'Check answer');
+  await click(page, 'Exit practice');
+  await navigate(page, 'Progress');
+  const save = button(page, 'Save as a picture');
+  await save.click();
+  await expect(page.getByText('PNG saved.')).toBeVisible();
+  await save.click();
+  await expect(page.locator('.save-status')).toHaveCount(0);
+  await save.click();
+  const fallback = page.getByRole('link', { name: 'Download PNG' });
+  await expect(fallback).toBeVisible();
+  const pending = page.waitForEvent('download');
+  await fallback.click();
+  expect(await (await pending).failure()).toBeNull();
 });

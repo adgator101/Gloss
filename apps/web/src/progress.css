@@ -15,10 +15,14 @@
 .section-heading > span {
   color: var(--muted);
 }
-.progress-pair {
+.progress-pair,
+.review-column {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  align-items: start;
   gap: 18px;
+}
+.progress-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .progress-top {
   display: grid;
@@ -32,7 +36,8 @@
   border-top: 1px solid var(--line);
 }
 .progress-layout > .card,
-.progress-pair > .card {
+.progress-pair > .card,
+.review-column > .card {
   padding: 26px 30px 28px;
 }
 
@@ -59,14 +64,39 @@
   margin-top: 10px;
   max-width: 60ch;
 }
-.week-recap .btn {
+.week-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: stretch;
   margin-top: 18px;
+}
+.week-actions:empty {
+  display: none;
+}
+.week-actions .btn {
   background: transparent;
   border-color: #ffffff99;
   color: white;
 }
-.week-recap .btn:hover {
+.week-actions .btn:hover {
   background: #ffffff2b;
+}
+.week-actions .btn:first-child {
+  background: white;
+  color: var(--noun);
+  border-color: white;
+}
+.week-actions .btn:first-child:hover {
+  background: var(--soft);
+}
+.week-actions .btn svg {
+  width: 18px;
+  height: 18px;
+}
+.progress-layout .week-actions .save-status,
+.week-actions .link-btn {
+  color: white;
 }
 .week-recap :focus-visible {
   outline-color: white;
@@ -237,10 +267,17 @@
 }
 .memory-grid {
   display: grid;
-  grid-template-columns: 1.35fr 1fr;
-  align-items: end;
-  gap: 28px clamp(36px, 6vw, 88px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
   margin-top: 20px;
+}
+.memory-chart summary {
+  color: var(--brand-dark);
+  font-weight: 700;
+  padding: 6px 0;
+}
+.memory-chart summary:hover {
+  text-decoration: underline;
 }
 .dots svg {
   width: 100%;
@@ -273,7 +310,7 @@
   align-items: center;
   gap: 14px;
   width: 100%;
-  min-height: 42px;
+  min-height: 36px;
   text-align: left;
   border-top: 1px solid var(--line);
 }
@@ -291,42 +328,107 @@
 }
 
 /* Forecast */
+.forecast {
+  container-type: inline-size;
+}
 .forecast-bars {
   display: grid;
-  grid-template-columns: repeat(14, 1fr);
-  align-items: end;
-  height: 176px;
-  margin-top: 18px;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 12px 2px;
+  margin-block: 16px;
 }
 .forecast-bars button {
-  display: grid;
-  align-content: end;
-  justify-items: center;
-  gap: 6px;
-  height: 100%;
-  min-width: 0;
-  font-size: 15px;
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  align-items: center;
+  height: 154px;
+  border-radius: 7px;
+  font-size: 14px;
   color: var(--muted);
 }
-.bar {
-  height: calc(6px + var(--part) * var(--tall, 118px));
-  width: min(28px, 74%);
-  border-radius: 4px 4px 0 0;
-  background: #aab4d6;
+.forecast-bars button:hover {
+  background: var(--soft);
 }
 .forecast-bars button[aria-pressed='true'] {
-  color: var(--ink);
-  font-weight: 700;
+  background: #e9eefe;
+  color: var(--brand-dark);
+}
+.forecast-bars strong {
+  padding-bottom: 5px;
+}
+.forecast-bars .bar {
+  position: relative;
+  height: calc(var(--part) * 74px);
+  width: 62%;
+  margin-bottom: 6px;
+  border-radius: 4px 4px 0 0;
+  background: #8599df;
 }
 .forecast-bars button[aria-pressed='true'] .bar {
   background: var(--noun);
 }
-.forecast .forecast-day {
-  padding-top: 10px;
-  border-top: 2px solid var(--ink);
+.forecast-bars b {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  translate: -50% 0;
+  padding-bottom: 3px;
   color: var(--ink);
+  font-size: 13px;
 }
-
+@container (max-width: 418px) {
+  .forecast-bars {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .forecast-bars button {
+    height: 116px;
+  }
+  .forecast-bars:not(:has(button:nth-child(n + 8) b)) button:nth-child(n + 8) {
+    height: 54px;
+  }
+  .forecast-bars .bar {
+    height: calc(var(--part) * 44px);
+  }
+}
+.forecast-day {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.forecast-day > span {
+  color: var(--muted);
+}
+.forecast-day .word-links {
+  width: 100%;
+  align-items: center;
+}
+.forecast-day .word-links button,
+.progress-words button {
+  color: var(--brand-dark);
+  font-size: 16px;
+}
+.review-column .recent-date {
+  flex-wrap: wrap;
+}
+.review-column .recent-practice h3 {
+  font-size: 24px;
+}
+.review-column .recent-practice p {
+  margin-block: 4px;
+}
+.focus-list > h2 span {
+  display: inline-block;
+  border-radius: 16px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 15px;
+  padding: 4px 10px;
+  vertical-align: middle;
+}
 /* Collection */
 .facts-grid {
   display: grid;
@@ -424,7 +526,7 @@
 /* Personal bests */
 .records dl {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 12px;
   margin-top: 16px;
 }
@@ -480,6 +582,24 @@
 .progress-group h3 span {
   font-weight: 500;
 }
+.progress-group h3 .skill-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.skill-name svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.progress-group [aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.progress-group h3 span:last-of-type {
+  font-size: 16px;
+  color: var(--muted);
+}
 .progress-group progress {
   grid-column: 1 / -1;
   color: var(--good);
@@ -532,14 +652,48 @@
   font: 700 21px/1.25 var(--display);
   text-align: left;
 }
+.revisit-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+}
 .revisit-word svg {
-  display: none;
+  flex: none;
+  color: var(--muted);
+  width: 16px;
+  height: 16px;
 }
 .revisit-word:hover {
   text-decoration: underline;
 }
 .revisit-skills {
   text-align: right;
+  color: var(--muted);
+  font-size: 15px;
+  align-self: center;
+}
+.revisit-list li > div:first-child p {
+  font-size: 15px;
+}
+.revisit-skills summary {
+  cursor: pointer;
+  list-style: none;
+  font-weight: 650;
+  color: var(--brand-dark);
+  padding-block: 5px;
+}
+.revisit-skills summary:hover {
+  text-decoration: underline;
+}
+.revisit-skills summary span {
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--soft);
+}
+.revisit-skills details[open] summary span {
+  background: var(--ink);
+  color: white;
 }
 .revisit-start {
   display: flex;
@@ -563,8 +717,14 @@
     grid-template-columns: 1fr 1fr;
   }
   .progress-layout > .card,
-  .progress-pair > .card {
+  .progress-pair > .card,
+  .review-column > .card {
     padding: 20px;
+  }
+}
+@media (max-width: 560px), (min-width: 941px) and (max-width: 1010px) {
+  .week-actions .btn {
+    flex-basis: 100%;
   }
 }
 @media (max-width: 480px) {
@@ -576,12 +736,7 @@
     flex-direction: column;
   }
   .revisit-skills {
+    align-self: start;
     text-align: left;
-  }
-  .forecast-bars {
-    --tall: 74px;
-    grid-template-columns: repeat(7, 1fr);
-    row-gap: 14px;
-    height: 262px;
   }
 }

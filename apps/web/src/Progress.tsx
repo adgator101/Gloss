@@ -1,6 +1,6 @@
 import { accounts } from '../../../packages/account/src/account.ts';
 import { useState } from 'react';
-import { ChevronDown, ImageDown } from 'lucide-react';
+import { ChevronDown, ImageDown, Send } from 'lucide-react';
 import {
   practiceKey,
   studyDay,
@@ -10,6 +10,7 @@ import {
   type WordSkill,
 } from '@gloss/core';
 import { usePng } from './usePng.ts';
+import { PngSave } from './PngSave.tsx';
 import { MedalShelf } from './Medals.tsx';
 import { Goal } from './Goal.tsx';
 import { LevelCard, Ranks } from './Level.tsx';
@@ -85,9 +86,9 @@ function WeekDownload({ picture }: { picture: WeekPicture }) {
       </button>
     );
   return (
-    <a className="btn" href={image.url} download={image.file.name}>
+    <PngSave image={image}>
       <ImageDown /> {accounts ? 'Save picture with words' : 'Save as a picture'}
-    </a>
+    </PngSave>
   );
 }
 
@@ -137,12 +138,14 @@ function Week({ words, stats, activity, now, progress }: PageProps) {
       <div>
         <h2>{headline}</h2>
         {lines.length > 0 && <p>{lines.join(' ')}</p>}
-        {week.reviews > 0 && <WeekDownload key={JSON.stringify(picture)} picture={picture} />}
-        {accounts && (
-          <Link className="btn" to="friends" recap={past ? 'last-week' : 'week'}>
-            Share weekly recap
-          </Link>
-        )}
+        <div className="week-actions">
+          {week.reviews > 0 && <WeekDownload key={JSON.stringify(picture)} picture={picture} />}
+          {accounts && (
+            <Link className="btn" to="friends" recap={past ? 'last-week' : 'week'}>
+              <Send aria-hidden /> Share weekly recap
+            </Link>
+          )}
+        </div>
       </div>
       <dl>
         {facts.map(({ label, value, note }) => (
@@ -263,7 +266,7 @@ function Skills({ words, activity, busy, onPick }: PageProps) {
     selection === undefined ? groups.findLast((g) => g.group.length)?.key : selection;
   return (
     <section className="card skill-summary">
-      <h2>What you can do with them</h2>
+      <h2>Practice skills</h2>
       {log &&
         (!words.length || !skills.size ? (
           <p>
@@ -288,7 +291,10 @@ function Skills({ words, activity, busy, onPick }: PageProps) {
             <div key={key} className="progress-group">
               <h3>
                 <button aria-expanded={open} onClick={() => setSelection(open ? null : key)}>
-                  {label}
+                  <span className="skill-name">
+                    {label}
+                    <ChevronDown aria-hidden />
+                  </span>
                   <span>
                     {group.length} of {words.length}
                   </span>
@@ -318,6 +324,15 @@ function Skills({ words, activity, busy, onPick }: PageProps) {
 export function ProgressPage(props: PageProps) {
   const { stats, words, start, busy, activity, now, onHistory } = props;
   const { sessions: log, error, revisit: weak } = activity;
+  const recent = activity.history.size > 0 && (
+    <RecentPractice
+      words={words}
+      history={activity.history}
+      now={now}
+      onHistory={onHistory}
+      busy={busy}
+    />
+  );
   return (
     <div className="progress-layout">
       <div className="progress-top">
@@ -334,49 +349,52 @@ export function ProgressPage(props: PageProps) {
       </div>
       <Activity {...{ stats, words, busy, now, onHistory }} history={activity.history} />
       <Lifetime {...props} />
-      <Memory words={words} now={now} onOpen={onHistory} />
+
       <div className="progress-pair">
-        <Forecast words={words} now={now} />
-        <section className="card focus-list">
-          <h2>Words to revisit</h2>
-          {error ? (
-            <p role="alert">{error}</p>
-          ) : !log ? (
-            <p>Opening practice history…</p>
-          ) : weak.length ? (
-            <RevisitList
-              compact
-              rows={weak}
-              onRevisit={props.onRevisit}
-              onHistory={onHistory}
-              busy={busy}
-            />
-          ) : (
-            <>
-              <p>
-                {log.length
-                  ? 'No recent misses left to revisit.'
-                  : 'Finish a practice exercise to see which words could use another try.'}
-              </p>
-              <button className="btn primary" disabled={busy} onClick={() => start('daily')}>
-                {words.length ? 'Start daily session' : 'Add 5 words and start'}
-              </button>
-            </>
-          )}
-          {activity.history.size > 0 && (
-            <RecentPractice
-              words={words}
-              history={activity.history}
-              now={now}
-              onHistory={onHistory}
-              busy={busy}
-            />
-          )}
-        </section>
+        <div className="review-column">
+          <Forecast words={words} now={now} onOpen={onHistory} />
+          {weak.length > 2 && recent}
+        </div>
+        <div className="review-column">
+          <section className="card focus-list">
+            <h2>Words to revisit {weak.length > 0 && <span>{weak.length}</span>}</h2>
+            {error ? (
+              <p role="alert">{error}</p>
+            ) : !log ? (
+              <p>Opening practice history…</p>
+            ) : weak.length ? (
+              <RevisitList
+                compact
+                rows={weak}
+                onRevisit={props.onRevisit}
+                onHistory={onHistory}
+                busy={busy}
+              />
+            ) : (
+              <>
+                <p>
+                  {log.length
+                    ? 'No recent misses left to revisit.'
+                    : 'Finish a practice exercise to see which words could use another try.'}
+                </p>
+                <button className="btn primary" disabled={busy} onClick={() => start('daily')}>
+                  {words.length ? 'Start daily session' : 'Add 5 words and start'}
+                </button>
+              </>
+            )}
+          </section>
+          {weak.length <= 2 && recent}
+        </div>
       </div>
+      {words.length > 0 && (
+        <div className="progress-pair">
+          <Memory words={words} now={now} onOpen={onHistory} />
+          <Skills {...props} />
+        </div>
+      )}
       <Collection words={words} now={now} onOpen={onHistory} />
       <Records records={activity.records} stats={stats} onOpen={onHistory} />
-      <Skills {...props} />
+
       <MedalShelf progress={props.progress} share={accounts} />
       <RankCard progress={props.progress} />
     </div>
