@@ -16,6 +16,13 @@ This file is the **single source of truth** for designers, developers, and AI as
 
 The [account flow](README.md#where-words-and-progress-live) supersedes local-first and Drive designs in the beta and historical phase notes. Studio and the extension use one PostgreSQL-backed encrypted library. The local launcher and release prerequisites are documented in [the API setup](apps/api/README.md). Phase 3 remains skipped.
 
+### Account and Friends handoff
+
+- The hosted extension uses **Connect with Gloss** and website approval. Manual pairing is a fallback. Authorization lasts up to 30 days and unlocking is separate after a browser restart. Test with a real Google client and signed extension before rollout. Enable `GLOSS_FIREFOX_APPROVAL=1` for Firefox. Run `npm run test:firefox-account` after `npm run test:account` to verify two new profiles. See [deployment](docs/studio-deployment.md).
+- The website manages sessions, passphrase and recovery key replacement, and account deletion. Apply [Drizzle migrations](apps/api/README.md#postgresql-setup) with a separate owner. Keep migrations append-only. Use the transaction-scoped ORM for devices and connections and keep PostgreSQL tenant policies enabled.
+- [Friends](README.md#friends-trophies-and-recap-cards) is opt-in. Shared summaries are server-readable. Incoming requests, blocked contacts and shared cards are paginated. Today suggests a daily or recently completed recap and displays a dismissible activity notice. Private study history stays encrypted. Recap art is rendered on-device. Run `npm run test:account` for fresh and upgrade migrations, approval, recovery, and two-profile sharing.
+- **Next iteration — Sentry and superadmin.** Start with [FailureTrace](apps/api/src/trace.ts) and lookup by random support reference. Allowlist fields, strip request bodies, URLs, headers, credentials, handles and learning data before export. Keep replay disabled. Require strong admin authentication, least privilege, audited lookups, access reviews and short retention. Test redaction and access denials before enabling telemetry. No Sentry or superadmin access in this build.
+
 ## Start here — Studio handoff, 29 December 2026
 
 **Read this section before continuing.** It records the development checkout at handoff. The phase descriptions below also contain old designs, beta behavior and proposed features. The latest work has not been deployed or approved by the user. The immediate design scope is **Gloss Studio** in `apps/web`, including the same Studio bundled in the extension. Leave the landing site and popup design alone unless explicitly asked.
@@ -70,10 +77,10 @@ The core experience is to save an English word while reading, open Studio on any
 | XP and ranks | `packages/core/src/xp.ts`, `rank.ts`, `Level.tsx`. XP pays for recall and long gaps. Levels take 100 XP, then 25 more each time. Eight ranks dress Pip and unlock no features. |
 | Progress | `Progress.tsx`, `Activity.tsx`, `Insights.tsx`, `shareWeek.ts`, `packages/core/src/insights.ts`. Weekly recap with a picture to save, study calendar, memory estimates, forecast, collection facts, personal bests, skills and ranks. |
 | Wordbook | `Wordbook.tsx`, `WordHistory.tsx`. Stack, shelf, card and list views share search, tags, filters and sorting. A word opens one page with its meaning, source, memory curve and practice days. |
-| Extension | `Popup.tsx`, `PopupSettings.tsx`, `Door.tsx`, `FloatingToolTip.tsx`, `WordDefinitionCard.tsx`. One popup screen for lookup and starting practice. Linking and unlocking happen in the popup, and a local build links itself. The in-page card offers a choice of meaning. Statistics, quizzes, editing, backups and the goal live only in the app. |
+| Extension | `Popup.tsx`, `PopupSettings.tsx`, `Door.tsx`, `FloatingToolTip.tsx`, `WordDefinitionCard.tsx`. One popup screen for lookup and starting practice. Approve on the website and unlock in the popup. Local Chromium links automatically. The in-page card offers a choice of meaning. Statistics, quizzes, editing, backups and the goal live only in the app. |
 | Captions | `captionService.ts`, `CaptionStrip.tsx`. YouTube draws captions without exposing a text track or times, so `LineClock` notes when each line appears during playback. A line first seen halfway after a seek has no known start and offers no replay. |
 | Recall on a page | `RecallCard.tsx`, `reviewSavedWord` in `wordService.ts`, `review_word` in `background.ts`. A due word asks for its meaning before the definition appears. It is stored as a flashcard session with an ID, so a retry after a lost reply counts once. |
-| Addresses | `route.ts`, `Link.tsx`. The website uses `/wordbook`, `/progress`, `/practice`, `/focus`, `/account` and `/link`. The copy inside the extension is a single file with no server, so it keeps the page after a `#`. Old `/#wordbook` links are upgraded. Sign-in still returns to `/#sync` or `/#sync-error`, which are messages and not pages. |
+| Addresses | `route.ts`, `Link.tsx`. The website uses `/wordbook`, `/progress`, `/friends`, `/practice`, `/focus`, `/account` and `/link`. The copy inside the extension is a single file with no server, so it keeps the page after a `#`. Old `/#wordbook` links are upgraded. Sign-in still returns to `/#sync` or `/#sync-error`, which are messages and not pages. |
 | Shared look | `packages/mascot`. Pip, ranks and the level badge for the app and the popup. |
 
 The product is called **Gloss** everywhere people can see. `studio` survives only in paths, settings and older notes.
@@ -84,7 +91,7 @@ The product is called **Gloss** everywhere people can see. `studio` survives onl
 
 ### Git and verification at handoff
 
-- The redesign is on `main` and has not been pushed. Check `git log origin/main..HEAD` and `git status --short` before continuing. `docs/` and its links in the README belong to separate work.
+- Account and Friends work is on `studio/today-and-account-safety`. Check `git log origin/main..HEAD` and `git status --short` before continuing.
 - Passes on 28 December 2026: typecheck, lint, unit tests in core, API, web and extension, 46 app browser tests with accessibility and security checks, six Chromium extension tests, the Firefox smoke test, 18 PostgreSQL integration tests including two devices sharing one account, and the bundle security check. Identity and dictionary providers were simulated. The PostgreSQL fixture also covered a lost save reply, linking from a reading tab, profile changes and selecting the adjective for “cohesive” in a 390 × 440 dark viewport.
 - Not yet verified: captions on live YouTube, because it sends no caption text to automated browsers, the right-click menu in a real browser, the new screens with real learners, long-term use of the XP rules, and hosted sign-in.
 

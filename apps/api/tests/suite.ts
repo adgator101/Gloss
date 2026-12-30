@@ -220,7 +220,7 @@ export async function startFixture(
     nextEmail = email;
     const startRes = await fetch(`${base}/v1/auth/google/start`, {
       method: 'POST',
-      headers: { Origin: 'https://studio.example.com' },
+      headers: { Origin: config.webOrigin },
     });
     assert.equal(startRes.status, 200);
     const flowCookie = startRes.headers.getSetCookie()[0].split(';')[0];
@@ -237,7 +237,7 @@ export async function startFixture(
       redirect: 'manual',
     });
     assert.equal(cbRes.status, 303);
-    assert.equal(cbRes.headers.get('location'), 'https://studio.example.com/#sync');
+    assert.equal(cbRes.headers.get('location'), config.webOrigin + '/#sync');
     const sessionCookie = cbRes.headers
       .getSetCookie()
       .find((c) => c.startsWith('gloss-api-session='))
@@ -271,6 +271,60 @@ export function testApi(name: string, createStore: () => ApiStore) {
     });
     after(async () => {
       await fx?.close();
+    });
+
+    it('binds Firefox approval, redemption and later requests to the agreed installation', async () => {
+      const website = fx.config.webOrigin;
+      const first = 'moz-extension://df5bc725-25a2-418f-ab40-853c8b5ea92e';
+      const second = 'moz-extension://71309294-75fc-4d67-bd65-43262e877f30';
+      const base = fx.base + '/v1/auth/';
+      const Cookie = await fx.signIn('firefox-approval', 'firefox@example.test');
+      const { user } = (await (await fetch(base + 'me', { headers: { Cookie } })).json()) as {
+        user: { id: string };
+      };
+      const verifier = randomBytes(32).toString('base64url');
+      const challenge = createHash('sha256').update(verifier).digest('base64url');
+      const pair = (origin: string) =>
+        fetch(base + 'pair', {
+          method: 'POST',
+          headers: { Cookie, Origin: website, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ owner: user.id, installation: { origin, challenge } }),
+        });
+      assert.equal((await pair(first)).status, 403);
+      fx.config.firefoxApproval = true;
+      try {
+        assert.equal((await pair(website)).status, 400);
+        const { code } = (await (await pair(first)).json()) as { code: string };
+        const redeem = (Origin: string, proof?: string) =>
+          fetch(base + 'redeem', {
+            method: 'POST',
+            headers: { Origin, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code, verifier: proof }),
+          });
+        assert.equal((await redeem(second, verifier)).status, 401);
+        assert.equal((await redeem(first, randomBytes(32).toString('base64url'))).status, 401);
+        assert.equal((await redeem(first)).status, 403);
+        const grant = await redeem(first, verifier);
+        assert.equal(grant.status, 200);
+        assert.equal(grant.headers.get('access-control-allow-origin'), null);
+        assert.equal((await redeem(first, verifier)).status, 401);
+        const { token } = (await grant.json()) as { token: string };
+        const Authorization = 'Bearer ' + token;
+        const me = (id: string) =>
+          fetch(base + 'me', { headers: { Authorization, 'X-Gloss-Installation': id } });
+        assert.equal((await me(first)).status, 200);
+        assert.equal((await me(second)).status, 401);
+        const logout = (headers: Record<string, string>) =>
+          fetch(base + 'logout', { method: 'POST', headers: { Authorization, ...headers } });
+        assert.equal((await logout({ Origin: first, Cookie })).status, 403);
+        assert.equal((await logout({ Origin: second, 'X-Gloss-Installation': first })).status, 200);
+        assert.equal((await me(first)).status, 200);
+        assert.equal((await logout({ Origin: first })).status, 200);
+        assert.equal((await me(first)).status, 401);
+        assert.equal((await fetch(base + 'me', { headers: { Cookie } })).status, 200);
+      } finally {
+        fx.config.firefoxApproval = false;
+      }
     });
 
     it('issues single-use extension grants, isolates library writes and rejects stale account data', async () => {

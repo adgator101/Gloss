@@ -5,13 +5,30 @@ import { UserError, userMessage } from '@gloss/core/errors';
 import { api, prepareRotation } from '../../../packages/account/src/account.ts';
 import { notifySignIn, signOut } from './webSession.ts';
 
-export function ConnectButton({ owner }: { owner: string }) {
-  const [status, setStatus] = useState<'idle' | 'waiting' | 'connected' | 'linked' | 'failed'>(
-    'idle',
-  );
+const approvalErrors = {
+  missing:
+    'Couldn’t reach the extension. Check that Gloss is installed and enabled, then refresh this tab.',
+  denied: 'Extension approval isn’t available for this browser yet.',
+  changed: 'Your account changed. Refresh Gloss and confirm the account before connecting.',
+  limited: 'Too many attempts. Wait a minute and try again.',
+  failed: 'Couldn’t finish connecting. Check your connection and try again.',
+};
+type ApprovalStatus =
+  | 'idle'
+  | 'waiting'
+  | 'approving'
+  | 'linked'
+  | 'connected'
+  | keyof typeof approvalErrors;
+
+export function ConnectButton({ owner, onConnected }: { owner: string; onConnected?: () => void }) {
+  const [status, setStatus] = useState<ApprovalStatus>('idle');
   useEffect(() => {
-    if (status !== 'waiting') return;
-    const timer = setTimeout(() => setStatus('failed'), 18000);
+    if (status !== 'waiting' && status !== 'approving') return;
+    const timer =
+      status === 'waiting'
+        ? setTimeout(() => setStatus('missing'), 3000)
+        : setTimeout(() => setStatus('failed'), 35000);
     function receive(e: MessageEvent) {
       if (
         e.origin !== location.origin ||
@@ -20,20 +37,28 @@ export function ConnectButton({ owner }: { owner: string }) {
       )
         return;
       const result = e.data.status;
-      setStatus(result === 'connected' || result === 'linked' ? result : 'failed');
+      if (result === 'approving') return setStatus('approving');
+      if (result === 'connected') onConnected?.();
+      setStatus(
+        result === 'connected' ||
+          result === 'linked' ||
+          (typeof result === 'string' && Object.hasOwn(approvalErrors, result))
+          ? result
+          : 'failed',
+      );
     }
     window.addEventListener('message', receive);
     return () => {
       clearTimeout(timer);
       window.removeEventListener('message', receive);
     };
-  }, [status]);
+  }, [status, onConnected]);
   if (status === 'connected')
     return <p role="status">Connected! Open Gloss in your toolbar and unlock your wordbook.</p>;
   if (status === 'linked')
     return (
       <p role="status">
-        This extension is already connected. Sign out in the extension to change accounts.
+        This extension is connected to another account. Sign out in the extension to switch.
       </p>
     );
   return (
@@ -43,23 +68,21 @@ export function ConnectButton({ owner }: { owner: string }) {
         type="button"
         data-owner={owner}
         className="btn primary"
-        disabled={status === 'waiting'}
+        disabled={status === 'waiting' || status === 'approving'}
         onClick={() => setStatus('waiting')}
       >
-        {status === 'waiting' ? 'Connecting…' : 'Connect extension'}
+        {status === 'waiting' || status === 'approving' ? 'Connecting…' : 'Connect extension'}
       </button>
-      {status === 'failed' && (
-        <p role="alert">
-          Couldn’t reach the extension. Check that it’s installed and enabled, then refresh this
-          tab.
-        </p>
+      {status !== 'idle' && status !== 'waiting' && status !== 'approving' && (
+        <p role="alert">{approvalErrors[status]}</p>
       )}
     </>
   );
 }
 
-export function AccountSecurity({ owner }: { owner: string }) {
+export function AccountSecurity({ owner, connected }: { owner: string; connected: number }) {
   const [devices, setDevices] = useState<Device[]>();
+  const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [panel, setPanel] = useState<'rotate' | 'delete' | 'all'>();
@@ -70,15 +93,18 @@ export function AccountSecurity({ owner }: { owner: string }) {
     let live = true;
     api<{ devices: Device[]; owner: string }>('devices')
       .then((result) => {
-        if (live && result.owner === owner) setDevices(result.devices);
+        if (!live) return;
+        if (result.owner !== owner) throw new UserError('Your account changed. Refresh Gloss.');
+        setDevices(result.devices);
+        setLoadError('');
       })
       .catch((cause) => {
-        if (live) setError(userMessage(cause, 'Could not load devices.'));
+        if (live) setLoadError(userMessage(cause, 'Could not load devices.'));
       });
     return () => {
       live = false;
     };
-  }, [owner, revision]);
+  }, [owner, revision, connected]);
   function close() {
     setPanel(undefined);
     setRotation(undefined);
@@ -134,6 +160,15 @@ export function AccountSecurity({ owner }: { owner: string }) {
         <Monitor /> Devices &amp; security
       </h2>
       <p>Signed-in sessions, newest first. Revoking access takes effect on the next request.</p>
+      {loadError && (
+        <p role="alert">
+          {loadError}{' '}
+          <button className="link-btn" disabled={busy} onClick={() => setRevision((n) => n + 1)}>
+            Retry
+          </button>
+        </p>
+      )}
+      {!loadError && !devices && <p role="status">Checking devices…</p>}
       <ul>
         {devices?.map((d) => (
           <li key={d.id}>

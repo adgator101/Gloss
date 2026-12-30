@@ -39,9 +39,9 @@ PostgreSQL is the source of truth for accounts and sessions. The clients encrypt
 
 | Where | What is there |
 | --- | --- |
-| PostgreSQL | Encrypted library records, accounts, sessions and the public dictionary cache |
+| PostgreSQL | Encrypted library records, accounts, sessions, optional friend profiles and shared cards, public dictionary cache |
 | Extension session storage | A revocable session token and display settings, cleared when the browser closes |
-| Extension IndexedDB | A key that cannot be exported, usable only with that session |
+| Extension IndexedDB | Session-bound unlock key and a wrapped, revocable hosted authorization with a non-exportable device key |
 | Older installations | Words saved before accounts existed, until you import them |
 
 The code for browser-only storage and Google Drive sync remains for that import and for regression tests. Account builds never save words that way. The released beta still does.
@@ -67,13 +67,29 @@ For local Chromium, run `npm run build:local` and load `apps/extension/dist` unp
 
 ### Use captured words in Gloss
 
-1. Load the extension built for this computer and open its popup. A local build links itself to the local account, so it only asks for your passphrase. On the hosted website, choose **Account → Link extension** instead and paste the single-use code into the popup within two minutes.
-2. Unlock again after restarting the browser. The extension has its own encrypted session, because browsers keep extensions and websites apart and Gloss never stores your passphrase.
+1. Open the extension popup. Local Chromium connects automatically. Local Firefox uses website approval. In a hosted build choose **Connect with Gloss**, sign in on the website and approve **Connect extension**. Return to the popup to unlock. Chrome offers a two-minute code as a fallback.
+2. Unlock again after restarting the browser. The hosted extension remembers its authorization for up to 30 days. Sign out or revoke it from **Account → Devices & security** on the web.
 3. Select a word on a page and choose Pip. Pick the meaning that fits and choose **Save word**. Gloss keeps the sentence you selected it in, and a YouTube link keeps its video and time. When prompted, choose **Link to save** or **Unlock to save**. Keep the card open, finish in the new tab and return to your page. If a reply gets lost, **Try saving again** checks the wordbook and keeps an existing entry. **Remove** is a separate action.
    - In a video, hold **Alt** (**Option** on Mac) and click a caption word. The selectable copy of native captions only appears while you hold the key. Ordinary playback clicks stay with the player. The card shows the whole line. Choose another word to select the phrase between them, then **Look up**. **Replay line** plays the line again and stops at its end. It is available on YouTube and on players with standard caption tracks. With nothing selected, the lookup shortcut (Ctrl+Shift+E, or Command+Shift+E on Mac) opens the caption on screen, so you can do this from the keyboard.
    - When you look up a saved word that is due, Pip asks what it means first. Choose **Show meaning**, then **I knew it** or **I forgot**. It counts as a flashcard review. **Skip to the full definition** records nothing. Turn this off in the popup with **Let me recall words that are due**.
 4. Open **Account** in the top bar to edit your display name, change your daily goal, make an encrypted backup, import a file or sign out. **Lock this tab** on the web requires your passphrase or recovery key again in that tab. The popup’s **Account and backups** opens this page in the extension.
 5. For an older installation, use **Account → Import previous browser data** on the original origin or in the original extension profile. Check the account and count before confirming. The old copy remains intact. You can also restore an encrypted backup.
+
+### Friends, trophies and recap cards
+
+![Sample daily, weekly, monthly and trophy cards rendered in Gloss](docs/studio-recaps.png)
+
+Today offers a card when you reach your goal. At the start of a week or month it also looks for a completed recap with activity. Progress links directly to the relevant week and the trophy collection. Opening a preview keeps it on your device.
+
+Open **Friends** to preview a day, week (starting Monday), month or all-time trophy collection. Switch to the previous period for a completed recap. Save the illustrated 1080 × 1350 PNG or use the device share sheet where file sharing is supported. You can export without creating a handle.
+
+**Words recalled** counts distinct correct answers from up to 250 retained sessions. Self-rated flashcards count toward reviews and XP only. Heavy use can make the recall count a lower bound. Cards use the device’s calendar.
+
+To share inside Gloss, choose a permanent handle and send an invitation link or enter an exact handle. Both people must agree before exchanging cards or nudges. Today shows new requests and recent activity. Each friend can receive one nudge from you per 24 hours. In **Privacy & nudges**, pause requests or nudges independently. To prevent future requests from someone, block them when declining a request or removing a friend. Unblocking lets either person send a fresh request.
+
+The local launcher represents one person. Test sharing between two people with separate hosted accounts or the isolated browser suite.
+
+Sending a card makes the selected summary readable to Gloss and that friend. Words, sentences and email stay off the card. The latest card replaces the previous one of its kind for that friend. Withdraw a card or remove a connection to clear it for both people. Copies saved elsewhere remain outside Gloss.
 
 ### Today, Wordbook and Progress
 
@@ -179,6 +195,7 @@ npm run test:extension   # Load the Chromium build in a disposable browser profi
 npm run test:firefox     # Requires a recent Firefox executable named firefox on PATH
 npm run test:postgres    # Private PostgreSQL security suite
 npm run test:account     # Rebuild and test the real account path through PostgreSQL
+npm run test:firefox-account # Two clean Firefox profiles using that account build
 ```
 
 The app regression build uses its own dist-regression directory. The extension and account tests overwrite dist directories. Never distribute them. The older app and extension regression suites explicitly enable the beta storage path with `GLOSS_OFFLINE_TEST=1`. The separate account test uses PostgreSQL and two browser profiles with external Google and dictionary fixtures. Run a fresh production build before packaging. Chromium exercises page selection, popup controls, messaging, accessibility, account storage and shared progress. Firefox uses WebDriver BiDi and a temporary copy of the add-on to verify practice history, legacy Drive migration, automatic uploads and locking. The PostgreSQL suite creates a temporary socket-only cluster and runs the API under a restricted database role. It ignores `DATABASE_URL`. See the [release checklist](SECURITY.md#before-release) for live checks.

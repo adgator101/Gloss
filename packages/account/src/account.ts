@@ -22,7 +22,11 @@ declare const __GLOSS_STUDIO_ORIGIN__: string | null;
 export const studioOrigin =
   typeof __GLOSS_STUDIO_ORIGIN__ === 'undefined' ? null : __GLOSS_STUDIO_ORIGIN__;
 export const accounts = studioOrigin !== null;
-export const localBuild = studioOrigin === 'http://localhost:5173';
+// Presentation only. The API independently verifies every approval and origin.
+export const firefox =
+  globalThis.location?.protocol === 'moz-extension:' ||
+  /Firefox\//.test(globalThis.navigator?.userAgent ?? '');
+export const autoConnect = studioOrigin === 'http://localhost:5173' && !firefox;
 export const extensionPage = ['chrome-extension:', 'moz-extension:'].includes(
   globalThis.location?.protocol,
 );
@@ -120,6 +124,9 @@ export async function api<T>(
     signal: AbortSignal.timeout(20_000),
     headers: {
       ...(grant ? { Authorization: 'Bearer ' + grant.token } : {}),
+      ...(method === 'GET' && grant?.token.startsWith('fx.')
+        ? { 'X-Gloss-Installation': chrome.runtime.getURL('/').slice(0, -1) }
+        : {}),
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -190,17 +197,17 @@ export async function inspectAccount() {
   return { profile, stage: state.library ? ('unlock' as const) : ('create' as const) };
 }
 // The build for this computer belongs to one person, so it links by itself.
-export async function linkExtension(code = '') {
+export async function linkExtension(code = '', verifier?: string) {
   if (!extensionPage || !chrome.storage.session)
     throw new UserError('Extension session storage is required.');
   const { token } =
-    localBuild && !code
+    autoConnect && !code
       ? await api<{ token: string }>('local/link', {})
-      : await api<{ token: string }>('auth/redeem', { code: code.trim() });
+      : await api<{ token: string }>('auth/redeem', { code: code.trim(), verifier });
   await navigator.locks.request(deviceLock, async () => {
     if (await sessionGrant()) throw new UserError('Sign out of the connected account first.');
     await deviceKey(null);
-    if (!localBuild) await rememberDevice(token);
+    if (!autoConnect) await rememberDevice(token);
     await chrome.storage.session.remove([
       'glossDisplay',
       'glossAccountRevision',

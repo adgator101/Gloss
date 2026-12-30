@@ -62,6 +62,7 @@ const unpackedId = createHash('sha256')
 const config = loadConfig({
   NODE_ENV: 'development',
   GLOSS_API_ORIGIN: origin,
+  GLOSS_FIREFOX_APPROVAL: '1',
   GLOSS_WEB_ORIGIN: origin,
   GLOSS_EXTENSION_ORIGINS:
     process.env.GLOSS_EXTENSION_ORIGINS || 'chrome-extension://' + unpackedId,

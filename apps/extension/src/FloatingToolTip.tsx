@@ -1,5 +1,5 @@
 import { UserError, userMessage } from '@gloss/core/errors';
-import { accounts, localBuild } from '../../../packages/account/src/account.ts';
+import { accounts, autoConnect } from '../../../packages/account/src/account.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { PipFace } from './components/PipFace';
@@ -180,7 +180,7 @@ function filterActiveSavedWords(raw: unknown): SavedWord[] {
 
 const accessLabel = (result?: { locked?: boolean; needsLink?: boolean }) =>
   result?.locked
-    ? result.needsLink && !localBuild
+    ? result.needsLink && !autoConnect
       ? 'Link to save'
       : 'Unlock to save'
     : undefined;

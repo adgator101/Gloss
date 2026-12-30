@@ -1,3 +1,5 @@
+import { Link } from './Link.tsx';
+import { goals, metals } from './trophies.ts';
 import { useState } from 'react';
 import { BookOpenCheck, Check, Flame, Sparkles } from 'lucide-react';
 import { streakTargets, type learningProgress } from '@gloss/core';
@@ -7,23 +9,28 @@ import './medals.css';
 type Progress = ReturnType<typeof learningProgress>;
 
 const tracks = [
-  { key: 'bestStreak', title: 'On fire', unit: 'days in a row', goals: streakTargets, Icon: Flame },
+  {
+    key: 'bestStreak',
+    title: 'On fire',
+    unit: 'days in a row',
+    goals: goals.bestStreak,
+    Icon: Flame,
+  },
   {
     key: 'totalReviews',
     title: 'Page turner',
     unit: 'reviews',
-    goals: [5, 25, 100, 500],
+    goals: goals.totalReviews,
     Icon: BookOpenCheck,
   },
   {
     key: 'correctReviews',
     title: 'Sharp eye',
     unit: 'correct reviews',
-    goals: [5, 20, 75, 300],
+    goals: goals.correctReviews,
     Icon: Sparkles,
   },
 ] as const;
-const metals = ['Bronze', 'Silver', 'Gold', 'Platinum'];
 
 function Medal({ track, tier }: { track: (typeof tracks)[number]; tier: number }) {
   const { Icon } = track;
@@ -46,7 +53,7 @@ function earnedMedals(before: Progress, after: Progress) {
   });
 }
 
-export function MedalShelf({ progress }: { progress: Progress }) {
+export function MedalShelf({ progress, share = false }: { progress: Progress; share?: boolean }) {
   return (
     <section className="card medals" aria-label="Medals">
       <h2>Medals</h2>
@@ -87,6 +94,11 @@ export function MedalShelf({ progress }: { progress: Progress }) {
           );
         })}
       </ul>
+      {share && (
+        <Link to="friends" recap="trophies" className="link-btn">
+          Share trophy collection
+        </Link>
+      )}
     </section>
   );
 }

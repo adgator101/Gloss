@@ -66,6 +66,9 @@
   );
   background: var(--rim);
 }
+.medals > .link-btn {
+  margin-top: 14px;
+}
 .medals > p {
   margin-top: 4px;
 }

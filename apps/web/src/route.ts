@@ -1,3 +1,4 @@
+import type { RecapChoice } from './friends/recap.ts';
 import { embedded } from './library.ts';
 
 // The website uses real addresses. The copy inside the extension is one file
@@ -8,15 +9,21 @@ const changed = 'gloss-navigate';
 
 export const routeName = (value: string): Route =>
   known.find((id) => id === value.replace(/^[#/]+|\/+$/g, '')) ?? 'today';
-export const routeHref = (to: Route, fragment = embedded) =>
-  fragment ? '#' + to : to === 'today' ? '/' : '/' + to;
+export function routeHref(to: Route, fragment = embedded, recap?: RecapChoice) {
+  if (to === 'friends' && recap) return (fragment ? '#friends?recap=' : '/friends#recap=') + recap;
+  return fragment ? '#' + to : to === 'today' ? '/' : '/' + to;
+}
 
-export const route = () => routeName(embedded ? location.hash : location.pathname);
+export const route = () => routeName(embedded ? location.hash.split('?')[0] : location.pathname);
 
-export function go(to: Route, { replace = false } = {}) {
-  if (replace) history.replaceState(null, '', routeHref(to));
+export function go(
+  to: Route,
+  { replace = false, recap }: { replace?: boolean; recap?: RecapChoice } = {},
+) {
+  const href = routeHref(to, embedded, recap);
+  if (replace) history.replaceState(null, '', href);
   else {
-    if (route() !== to) history.pushState(null, '', routeHref(to));
+    if (route() !== to || recap) history.pushState(null, '', href);
     window.dispatchEvent(new Event(changed));
   }
 }

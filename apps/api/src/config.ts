@@ -3,6 +3,7 @@ export interface ApiConfig {
   apiOrigin: string;
   webOrigin: string;
   allowedOrigins: Set<string>;
+  firefoxApproval: boolean;
   sessionKey: Uint8Array | null;
   google: {
     clientId: string;
@@ -126,6 +127,7 @@ export function loadConfig(env: Record<string, string | undefined>): ApiConfig {
     apiOrigin,
     webOrigin,
     allowedOrigins,
+    firefoxApproval: env.GLOSS_FIREFOX_APPROVAL === '1',
     sessionKey,
     google,
     wiktionaryUserAgent:

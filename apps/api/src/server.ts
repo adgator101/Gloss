@@ -1,4 +1,14 @@
-import { socialAction } from '@gloss/core/social';
+import {
+  installationHash,
+  installationRequest,
+  pairingHash,
+  pairRequest,
+  redeemRequest,
+  sessionHash,
+  sha256,
+  supportsInstallation,
+} from './extensionAccess.ts';
+import { socialAction, socialList } from '@gloss/core/social';
 import { referenceHeader } from '@gloss/core/errors';
 import { requestTrace, type FailureTrace } from './trace.ts';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
@@ -90,10 +100,6 @@ const libraryPutSchema = z.strictObject({
     }),
   }),
 });
-// Pairing digests have a separate namespace and can never authenticate as sessions.
-function pairingHash(code: string) {
-  return Buffer.concat([Buffer.from([1]), sha256(code)]);
-}
 const enrichInputSchema = z.strictObject({
   word: z.string().check(z.minLength(1), z.maxLength(60)),
   definition: z.optional(z.string().check(z.minLength(1), z.maxLength(400))),
@@ -112,10 +118,6 @@ export interface ApiDeps {
   fetchFn?: typeof fetch;
   verifyKey?: JWTVerifyGetKey;
   now?: () => number;
-}
-
-function sha256(value: string): Uint8Array {
-  return createHash('sha256').update(value).digest();
 }
 
 function parseCookies(header: string | undefined): Record<string, string> {
@@ -234,7 +236,8 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
   ): Promise<{ user: UserRow; tokenHash: Uint8Array; session: SessionRow }> {
     const token = extractSessionToken(req);
     if (!token) throw new HttpError(401, 'Sign in required.');
-    const tokenHash = sha256(token);
+    const tokenHash = sessionHash(config, req, token);
+    if (!tokenHash) throw new HttpError(401, 'Session expired or revoked.');
     const active = await store.getActiveSessionByHash(tokenHash, now());
     if (!active) throw new HttpError(401, 'Session expired or revoked.');
     return { user: active.user, tokenHash, session: active.session };
@@ -294,7 +297,12 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
 
       // Cookie-authenticated writes require a trusted origin, even if it was stripped.
       // Non-browser clients can authenticate without cookies using an opaque bearer.
-      if (method !== 'GET' && !isAllowedOrigin && (origin !== undefined || req.headers.cookie)) {
+      if (
+        method !== 'GET' &&
+        !isAllowedOrigin &&
+        (origin !== undefined || req.headers.cookie) &&
+        !installationRequest(config, req, path)
+      ) {
         throw new HttpError(403, 'Origin not allowed.');
       }
 
@@ -409,33 +417,46 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         const { user, session } = await requireAuth(req);
         if (session.kind === 'extension')
           throw new HttpError(403, 'Use the Gloss website to link an extension.');
-        if (
-          req.headers['content-length'] !== '0' &&
-          (req.headers['content-length'] || req.headers['transfer-encoding'])
-        ) {
-          const request = z
-            .strictObject({ owner: z.optional(z.uuid()) })
-            .safeParse(await readJsonBody(req, 1024));
-          if (!request.success || (request.data.owner && request.data.owner !== user.id))
-            throw new HttpError(409, 'Account changed.');
-        }
+        const hasBody =
+          req.headers['transfer-encoding'] || Number(req.headers['content-length']) > 0;
+        const request = pairRequest.safeParse(hasBody ? await readJsonBody(req, 1024) : {});
+        if (!request.success) throw new HttpError(400, 'Invalid approval request.');
+        const { owner, installation } = request.data;
+        if (owner && owner !== user.id) throw new HttpError(409, 'Account changed.');
+        if (installation && (!owner || !supportsInstallation(config, installation.origin)))
+          throw new HttpError(403, 'Installation approval unavailable.');
         await enforceRateLimit('pair:' + user.id, 5, 60_000);
         const code = randomBytes(24).toString('base64url');
-        await store.createSession(user.id, pairingHash(code), now() + 120_000, 'pair');
+        await store.createSession(
+          user.id,
+          pairingHash(code, installation),
+          now() + 120_000,
+          'pair',
+        );
         return send(200, { code });
       }
       if (method === 'POST' && path === '/v1/auth/redeem') {
-        if (!isAllowedOrigin || origin === config.webOrigin || req.headers.cookie)
+        if (
+          !origin ||
+          origin === config.webOrigin ||
+          req.headers.cookie ||
+          req.headers.authorization
+        )
           throw new HttpError(403, 'Extension required.');
         await enforceRateLimit('redeem:' + clientIp(req), 15, 60_000);
-        const parsed = z
-          .strictObject({ code: z.string().check(z.regex(/^[a-zA-Z0-9_-]{32}$/)) })
-          .safeParse(await readJsonBody(req, 1024));
+        const parsed = redeemRequest.safeParse(await readJsonBody(req, 1024));
         if (!parsed.success) throw new HttpError(400, 'Invalid linking code.');
-        const userId = await store.consumePairing(pairingHash(parsed.data.code), now());
+        const { code, verifier } = parsed.data;
+        if (verifier ? !supportsInstallation(config, origin) : !isAllowedOrigin)
+          throw new HttpError(403, 'Extension required.');
+        const installation = verifier
+          ? { origin, challenge: sha256(verifier).toString('base64url') }
+          : undefined;
+        const userId = await store.consumePairing(pairingHash(code, installation), now());
         if (!userId) throw new HttpError(401, 'Linking code expired or already used.');
-        const token = randomBytes(32).toString('base64url');
-        await store.createSession(userId, sha256(token), now() + 30 * 86400000, 'extension');
+        const token = (installation ? 'fx.' : '') + randomBytes(32).toString('base64url');
+        const digest = installation ? installationHash(origin, token) : sha256(token);
+        await store.createSession(userId, digest, now() + 30 * 86400000, 'extension');
         return send(200, { token });
       }
       if (
@@ -446,16 +467,26 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         if (!store.account) throw new HttpError(503, 'Account storage unavailable.');
         await enforceRateLimit('account:' + user.id, 100, 60_000);
         if (path === '/v1/friends') {
-          if (method === 'GET' && url.searchParams.get('view') === 'updates')
+          if (method === 'GET') {
+            const view = url.searchParams.get('view');
+            if (view === 'updates')
+              return send(200, {
+                owner: user.id,
+                update: await store.account(user.id, (q) => q.updates()),
+              });
+            if (view === null)
+              return send(200, {
+                owner: user.id,
+                circle: await store.account(user.id, (q) => q.circle()),
+              });
+            const list = socialList.safeParse(view);
+            const before = z.uuid().safeParse(url.searchParams.get('before'));
+            if (!list.success || !before.success) throw new HttpError(400, 'Invalid page.');
             return send(200, {
               owner: user.id,
-              update: await store.account(user.id, (q) => q.updates()),
+              page: await store.account(user.id, (q) => q.more(list.data, before.data)),
             });
-          if (method === 'GET')
-            return send(200, {
-              owner: user.id,
-              circle: await store.account(user.id, (q) => q.circle()),
-            });
+          }
           const parsed = socialWrite.safeParse(await readJsonBody(req, 4096));
           if (!parsed.success) throw new HttpError(400, 'Invalid friend action.');
           const { owner, change } = parsed.data;
@@ -535,11 +566,13 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
 
       if (method === 'POST' && path === '/v1/auth/logout') {
         const token = extractSessionToken(req);
-        if (token) await store.revokeSessionByHash(sha256(token), now());
-        res.setHeader('Set-Cookie', [
-          makeCookie(SESSION_COOKIE, '', 0, config.allowInsecureLocalCookies),
-          makeCookie(FLOW_COOKIE, '', 0, config.allowInsecureLocalCookies),
-        ]);
+        const digest = token && sessionHash(config, req, token);
+        if (digest) await store.revokeSessionByHash(digest, now());
+        if (!req.headers.authorization)
+          res.setHeader('Set-Cookie', [
+            makeCookie(SESSION_COOKIE, '', 0, config.allowInsecureLocalCookies),
+            makeCookie(FLOW_COOKIE, '', 0, config.allowInsecureLocalCookies),
+          ]);
         return send(200, { ok: true });
       }
 

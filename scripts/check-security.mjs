@@ -45,6 +45,21 @@ for (const dir of ['dist', 'dist-firefox']) {
   const origin = process.env.GLOSS_STUDIO_ORIGIN;
   if (process.env.GLOSS_OFFLINE_TEST !== '1') {
     assert.ok(!manifest.permissions.includes('identity'));
+    if (dir === 'dist-firefox') {
+      const consent = manifest.browser_specific_settings.gecko.data_collection_permissions;
+      for (const permission of [
+        'authenticationInfo',
+        'personallyIdentifyingInfo',
+        'websiteContent',
+        'browsingActivity',
+        'searchTerms',
+      ])
+        assert.ok(
+          consent.required.includes(permission),
+          'Missing Firefox consent for ' + permission,
+        );
+      assert.ok(!consent.required.includes('none'));
+    }
     assert.doesNotMatch(manifest.content_security_policy.extension_pages, /googleapis\.com/);
   }
   if (origin) {
@@ -68,7 +83,7 @@ for (const dir of ['dist', 'dist-firefox']) {
 // generated JS. Avoid echoing matching text (which might include credentials).
 const credentials = /\bsk-(?:proj-)?[\w-]{32,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAIza[\w-]{35}/i;
 const clientCredentialNames =
-  /\b(?:client_secret|google_client_secret|gloss_session_key|(?:openai|azure_speech|speechace)_api_key)\b/i;
+  /\b(?:client_secret|google_client_secret|gloss_session_key|gloss_migration_url|database_url|(?:openai|azure_speech|speechace)_api_key)\b/i;
 const serverDirs = new Set(['apps/web/server', 'apps/web/api', 'apps/api/src']);
 for (const dir of [
   'apps/web/src',

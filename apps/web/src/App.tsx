@@ -1,3 +1,5 @@
+import { FriendNotice } from './friends/FriendNotice.tsx';
+import { Friends } from './friends/Friends.tsx';
 import { UserError, userMessage } from '@gloss/core/errors';
 import { StreakPicker } from './Medals.tsx';
 import { dailyRecall } from './dailyRecall.ts';
@@ -104,6 +106,7 @@ export default function App() {
   const [panel, setPanel] = useState<Panel>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [dismissedUpdate, dismissUpdate] = useState('');
   const [notice, setNotice] = useState('');
   const [saved, setSaved] = useState(0);
   const file = useRef<HTMLInputElement>(null);
@@ -580,6 +583,13 @@ export default function App() {
             />
           ) : page.id === 'today' ? (
             <>
+              {library.account && (
+                <FriendNotice
+                  owner={library.account.ownerId}
+                  dismissed={dismissedUpdate}
+                  dismiss={dismissUpdate}
+                />
+              )}
               <Today
                 addSentence={() => open({ sentence: words })}
                 review={review}
@@ -636,6 +646,15 @@ export default function App() {
                 />
               </div>
             </>
+          ) : page.id === 'friends' && library.account ? (
+            <Friends
+              key={library.account.ownerId}
+              owner={library.account.ownerId}
+              stats={stats}
+              progress={progress}
+              log={activity.sessions ?? []}
+              now={now}
+            />
           ) : page.id === 'account' ? (
             <AccountPage
               library={library}

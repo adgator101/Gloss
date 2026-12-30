@@ -23,6 +23,7 @@ export const profiles = pgTable('friend_profiles', {
     .references(() => users.id, { onDelete: 'cascade' }),
   handle: text('handle').notNull().unique(),
   accepts: boolean('accepts_requests').notNull().default(true),
+  nudges: boolean('accepts_nudges').notNull().default(true),
 });
 export const connections = pgTable('friendships', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -45,5 +46,16 @@ export const cards = pgTable('friend_cards', {
     .references(() => profiles.owner, { onDelete: 'cascade' }),
   slot: text('slot').notNull(),
   payload: jsonb('payload').$type<SharedCard>().notNull(),
+  created: stamp('created_at').notNull().defaultNow(),
+});
+
+export const blocks = pgTable('friend_blocks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  owner: uuid('owner_id')
+    .notNull()
+    .references(() => profiles.owner, { onDelete: 'cascade' }),
+  blocked: uuid('blocked_id')
+    .notNull()
+    .references(() => profiles.owner, { onDelete: 'cascade' }),
   created: stamp('created_at').notNull().defaultNow(),
 });

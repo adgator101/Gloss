@@ -1,3 +1,5 @@
+import { accounts } from '../../../packages/account/src/account.ts';
+import { RecapPrompt } from './friends/RecapPrompt.tsx';
 import { useMemo } from 'react';
 import { ArrowRight, CalendarDays, Import, Maximize2, Plus } from 'lucide-react';
 import {
@@ -216,6 +218,7 @@ export function Today(props: Props) {
         )}
         <Games {...props} />
       </div>
+      {accounts && sessions && <RecapPrompt stats={stats} log={sessions} now={now} />}
       {next && (
         <div className="recent-words">
           {sessions && recent.length > 0 && (

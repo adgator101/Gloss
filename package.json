@@ -30,6 +30,7 @@
     "test:e2e": "GLOSS_OFFLINE_TEST=1 npm run build --workspace @gloss/web -- --outDir dist-regression && playwright test",
     "build:test-extension": "GLOSS_OFFLINE_TEST=1 npm run build:firefox",
     "test:extension": "node --test e2e/chromium.extension.ts",
+    "test:firefox-account": "GLOSS_TEST_FIREFOX=1 npm run test:postgres",
     "test:firefox": "node e2e/firefox/run.mjs",
     "test:postgres": "npm run test:postgres --workspace @gloss/api",
     "check:security": "node scripts/check-security.mjs"
