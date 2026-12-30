@@ -15,6 +15,7 @@
 │   ├── web/         # @gloss/web       — Gloss Studio, bundled and standalone
 │   └── landing/     # @gloss/landing   — Public marketing website (Vercel root: apps/landing)
 ├── packages/
+│   ├── account/     # Shared account client and account encryption
 │   ├── core/        # @gloss/core      — Dictionary, SM-2, practice, validation, Drive and encryption
 │   └── backup-ui/   # @gloss/backup-ui — Shared React backup and recovery controls
 ├── CONTEXT.md       # Full vision, API flow map, security/E2EE architecture & phase roadmap
@@ -26,28 +27,33 @@
 Gloss uses npm workspaces, React 19, TypeScript 6, Vite 8, Tailwind CSS 4 and Lucide. The Chrome and Firefox extensions use Manifest V3. Shared TypeScript modules handle SM-2 scheduling, practice, Zod validation and Web Crypto encryption.
 
 - **The released beta** is the browser extension. The Studio features below are available in development builds.
-- **Studio** uses IndexedDB as a standalone app and extension storage when opened from the popup. Optional standalone Google Drive sign-in uses a same-origin Node.js route with JOSE at [`/api/drive`](apps/web/api/drive.ts).
-- **The [Phase 4 API](apps/api/README.md)** is a separate Node.js service. It uses PostgreSQL 15+, row-level security, OAuth with PKCE, revocable sessions and versioned encrypted records. It also provides dictionary, sentence coaching and pronunciation endpoints. The clients do not yet call `/v1`. Phase 3 was skipped. Normal practice requires no microphone, sign-in or AI service.
+- **Studio and the extension** use the [Node API](apps/api/README.md) and PostgreSQL 15+. The landing site describes the released beta.
 
 ## Where words and progress live
 
-| Surface | Storage today | How a word gets there |
-| --- | --- | --- |
-| Extension and the Studio tab opened by the popup | Shared extension storage in that browser profile | Save a word on a page or in subtitles, then open Studio. |
-| Standalone Studio | IndexedDB for the current website and browser profile | Add a word, import a backup or connect and unlock the same encrypted Drive vault. |
-| Phase 4 API | PostgreSQL when configured | The API can store encrypted records. The clients still need to be connected to it. |
-
-Signing in to the extension alone does not populate standalone Studio. See [encrypted Drive sync](#optional-encrypted-drive-sync) for the optional cross-device path in development builds.
+PostgreSQL is the source of truth for accounts and sessions. The clients encrypt words, sources, notes, practice history, review schedules, XP counters, streaks, goals, lookup history and preferences in a versioned account library. Each save needs confirmation from the API. If another device changed the library, reload before retrying. The browser never queues an offline copy. Studio refreshes on focus and every 30 seconds outside active exercises and dialogs.
 
 ## Try Gloss Studio locally
 
-Use Node.js 24 or newer from the workspace root. Studio is a React and Vite SPA that runs without an account. Run `npm ci` and `npm run dev:web`, then open the localhost URL. Choose **Add word** or **Import**. To try the sample words, expand **More practice**.
+On Linux with Node.js 24+, npm and PostgreSQL 15+ server tools installed, run the following from the repository root as a regular user.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [Studio](http://localhost:5173) and choose **Continue with local account**. Create a passphrase and save the recovery key. The development launcher runs Vite, a loopback API on 8787 and a private socket-only PostgreSQL cluster under `$XDG_STATE_HOME/gloss-studio` (default `~/.local/state/gloss-studio`). Ctrl+C stops the services and preserves this database. It ignores `DATABASE_URL`. This single-user development account is accessible to local processes. Only run it on a trusted workstation. The deployable API has no local login route.
+
+If Vite is already running on localhost port 5173, run `npm run dev:local-api` in another terminal. Running only `dev:web` requires an API at 127.0.0.1 port 8787. For live Google sign-in and hosted accounts, use the [API setup](apps/api/README.md#postgresql-setup).
+
+For local Chromium, run `npm run build:local` and load `apps/extension/dist` unpacked. The Linux launcher allows the exact ID for that path. Use the local account for the following steps.
 
 ### Use captured words in Studio
 
-Run `npm run build:extension` and load `apps/extension/dist` as an unpacked Chromium extension, or run `npm run build:firefox` and load the manifest in `apps/extension/dist-firefox` as a temporary Firefox add-on. Save a word from a webpage or subtitle. Click **Studio** in the popup to open the same wordbook in a tab. Edits and reviews appear in the extension. This path works offline and requires no account.
-
-Standalone Studio keeps a separate wordbook in this browser's IndexedDB. Use **Words → Export** in the extension and **Wordbook → Import** in Studio to transfer a released beta JSON file or a new encrypted backup. Keep each backup's recovery key separately.
+1. Sign in on the hosted Studio website and unlock your account. Choose **Account → Link extension**.
+2. Open Studio from the configured extension. Paste the single-use code within two minutes and unlock the same wordbook. Repeat after restarting the browser.
+3. Save a word on a page and return to hosted Studio. Each device needs its own session. The website asks you to unlock again after a reload.
+4. For an older installation, use **Account → Import previous browser data** on the original origin or in the original extension profile. Check the account and count before confirming. The old copy remains intact. You can also restore an encrypted backup.
 
 ### Today, Wordbook and Progress
 
@@ -88,24 +94,11 @@ Choose **More practice → Start daily session** in Studio or **Daily session** 
 - **Check answer** saves the result. **I don’t know** counts as a miss. Each first miss gets one retry, with a maximum of 12 exercises per session. Further misses stay due for a short SM-2 review. Every answer updates the daily total. An immediate retry cannot advance a word by multiple review intervals.
 - **Typing recall** offers a focused round of up to eight distinct words plus retries. **History** shows partial and completed sessions, first-attempt misses and a way to practice just the missed words.
 - In **Flashcards**, press Space to reveal a card and 1–4 to rate it. Popup quizzes and flashcards update the same counters as bundled Studio. A correct early review leaves the next due date in place. A miss schedules a review in 10 minutes.
-- Studio keeps the last 100 sessions encrypted locally and includes them in encrypted backups and encrypted Drive sync. [Review the storage and recovery details](SECURITY.md#practice-history) before clearing browser data.
+- Studio keeps up to 100 sessions inside the encrypted account library and includes them in encrypted backups. [Review the storage and recovery details](SECURITY.md#practice-history) before clearing browser data.
 
-### Optional encrypted Drive sync
+### Deploying Studio
 
-1. Back up your wordbook first. Update the extension on all devices and turn off **Auto-sync** during setup. Older builds can still write readable data.
-2. Open the bundled Studio and choose **Drive sync → Sign in with Google → Set up encrypted sync**. The extension uses its own OAuth configuration. See [the extension example](apps/extension/.env.example).
-3. Choose a unique passphrase of at least 12 characters, save the recovery key separately and choose **Enable encrypted sync**. If you already have a beta Drive file, the extension merges both copies before replacing the current file. Previous revisions may remain readable.
-4. Enable **Auto-sync** in extension settings if desired. On other devices, sign in with the same account and unlock the existing vault with either credential. **Lock sync** removes the local sync key and pauses transfers. Local words remain available. Use a separate browser profile for a different Google account.
-
-The development extension keeps Google credentials in session storage. Sign in again after a browser restart. Standalone Studio can also start a new vault or unlock one. It sends encrypted wordbooks only. Migrate any existing readable Drive file from the extension first. Standalone sync runs while Studio is open, signed in and unlocked. Use **Sync now** to check for updates immediately. See [security and privacy boundaries](SECURITY.md) for limits and recovery.
-
-### Configure Google sign-in for standalone Studio
-
-This is optional. Serving only `apps/web/dist` supports local work and file transfer. For sign-in, run the Vite dev or preview server, or serve [the Node handler](apps/web/api/drive.ts) at `/api/drive` on the same origin.
-
-- Enable Drive API and configure a [Google web OAuth client](https://developers.google.com/identity/protocols/oauth2/web-server) in the same Cloud project as the extension. Request `openid`, `email` and [Drive app data](https://developers.google.com/workspace/drive/api/guides/appdata). Allow test accounts if the project is in testing.
-- Register the exact callback, such as `http://localhost:5173/api/drive` for development or `https://studio.example.org/api/drive` for deployment. The web client and extension have separate redirect URIs.
-- Copy [apps/web/.env.example](apps/web/.env.example) to `apps/web/.env.local` and set `GLOSS_ORIGIN` to the exact origin without a trailing slash. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and a random 32-byte base64url `GLOSS_SESSION_KEY` on the server. The example contains a key generation command. Keep these values out of `VITE_*` variables. Restart Vite and open the configured origin.
+Serve Studio and proxy `/v1/*` to the API on the same HTTPS origin. Configure the exact installed extension origins on the server. Set `GLOSS_STUDIO_ORIGIN` to the public HTTPS Studio origin without a trailing slash and run `npm run build:production`. This builds Studio, both extensions and the landing site and runs the artifact checks. The standalone static files alone cannot provide account access. A build with no configured extension origin cannot link to an account. See [deployment checks](SECURITY.md#before-release).
 
 ## Development
 
@@ -113,7 +106,7 @@ This is optional. Serving only `apps/web/dist` supports local work and file tran
 npm ci
 
 # Run apps individually
-npm run dev:api          # Phase 4 API (set GLOSS_ALLOW_MEMORY_STORE=1 for local dev without Postgres)
+npm run dev:api          # Requires DATABASE_URL and API configuration
 npm run dev:extension
 npm run dev:landing
 npm run dev:web
@@ -124,7 +117,7 @@ npm run typecheck        # core, api, extension, landing, web and E2E tests
 npm run lint
 npm test                 # api, extension, web, core
 
-# Production builds
+# Individual builds
 npm run build            # extension (Chromium) + landing + web
 npm run build:extension  # Chromium -> apps/extension/dist
 npm run build:firefox    # Firefox  -> apps/extension/dist-firefox
@@ -141,12 +134,13 @@ Run these from the repository root. Use Node.js 24+ and build both extensions be
 ```bash
 npx playwright install chromium
 npm run test:e2e         # Build Studio, serve it on port 4397 and run Playwright + axe
-npm run build:firefox    # Also builds the unpacked Chromium extension and bundled Studio
+npm run build:test-extension  # Legacy fixture build for these two regression suites
 npm run test:extension   # Load the Chromium build in a disposable browser profile
 npm run test:firefox     # Requires a recent Firefox executable named firefox on PATH
-npm run test:postgres    # Linux, non-root, PostgreSQL 15+ server tools and pg_config
+npm run test:postgres    # Private PostgreSQL security suite
+npm run test:account     # Rebuild and test the real account path through PostgreSQL
 ```
 
-The tests simulate provider responses. Chromium exercises page selection, popup controls, messaging, accessibility, account storage and shared progress. Firefox uses WebDriver BiDi and a temporary copy of the add-on to verify practice history, legacy Drive migration, automatic uploads and locking. The PostgreSQL suite creates a temporary socket-only cluster and runs the API under a restricted database role. It ignores `DATABASE_URL`. See the [release checklist](SECURITY.md#before-release) for live checks.
+Test builds overwrite dist directories. Never distribute them. The older Studio and extension regression suites explicitly enable the beta storage path with `GLOSS_OFFLINE_TEST=1`. The separate account test uses PostgreSQL and two browser profiles with external Google and dictionary fixtures. Run a fresh production build before packaging. Chromium exercises page selection, popup controls, messaging, accessibility, account storage and shared progress. Firefox uses WebDriver BiDi and a temporary copy of the add-on to verify practice history, legacy Drive migration, automatic uploads and locking. The PostgreSQL suite creates a temporary socket-only cluster and runs the API under a restricted database role. It ignores `DATABASE_URL`. See the [release checklist](SECURITY.md#before-release) for live checks.
 
 See [CONTEXT.md](CONTEXT.md) for the complete product roadmap, API flow map, and security/encryption architecture.

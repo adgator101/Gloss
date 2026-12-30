@@ -1,3 +1,7 @@
+import { accounts } from '../../../../packages/account/src/account.ts';
+import { encryptPractice, decryptPractice } from '../../../../packages/account/src/journal.ts';
+import { accountArea, type Area } from './accountStorage.ts';
+import { deleteWordRecord } from '@gloss/core';
 import {
   buildLookupCandidates,
   entryToSavedWord,
@@ -15,14 +19,7 @@ import {
   normalizeFreeDictionary,
   normalizeWiktionary,
 } from '@gloss/core/dictionarySources';
-import {
-  changeDailyGoal,
-  withLegacyGoal,
-  decryptPractice,
-  encryptPractice,
-  mergePractice,
-  type PracticeSession,
-} from '@gloss/core';
+import { changeDailyGoal, withLegacyGoal, mergePractice, type PracticeSession } from '@gloss/core';
 import { mergeImport, mergeStats } from '@gloss/core/syncMerge';
 export * from '@gloss/core/dictionary';
 import { DEFAULT_LEARNING_STATS, DEFAULT_SETTINGS } from '../types/wordType.ts';
@@ -168,7 +165,9 @@ function isAbortError(error: unknown): boolean {
 
 /* ─── Dictionary LRU + TTL Cache ─── */
 
+let volatileCache: StoredDictCache = { entries: {}, hits: 0, misses: 0 };
 async function readDictCache(): Promise<StoredDictCache> {
+  if (accounts) return volatileCache;
   if (!canUseStorage()) return { entries: {}, hits: 0, misses: 0 };
   try {
     const result = await chrome.storage.local.get(DICT_CACHE_KEY);
@@ -195,6 +194,10 @@ async function readDictCache(): Promise<StoredDictCache> {
 }
 
 async function writeDictCache(cache: StoredDictCache): Promise<void> {
+  if (accounts) {
+    volatileCache = cache;
+    return;
+  }
   if (!canUseStorage()) return;
   await chrome.storage.local.set({ [DICT_CACHE_KEY]: cache });
 }
@@ -296,6 +299,10 @@ export async function getCacheStats(): Promise<CacheStats> {
 export async function clearDictionaryCache(): Promise<void> {
   if (!canUseStorage()) return;
   await withStorageLock(DICT_CACHE_KEY, async () => {
+    if (accounts) {
+      volatileCache = { entries: {}, hits: 0, misses: 0 };
+      return;
+    }
     await chrome.storage.local.remove(DICT_CACHE_KEY);
   });
 }
@@ -583,10 +590,28 @@ function normalizeHistoryEntry(item: unknown): LookupHistoryEntry | null {
   return null;
 }
 
-export const getLookupHistoryEntries = async (): Promise<LookupHistoryEntry[]> => {
+// The popup requests settings, history and words together. Coalesce only
+// simultaneous reads. Mutations always load a fresh server revision.
+let reading: Promise<Area> | undefined;
+async function readArea(): Promise<Area> {
+  if (!accounts) return chrome.storage.local;
+  return (reading ??= accountArea().finally(() => {
+    reading = undefined;
+  }));
+}
+function mutate<T>(key: string, fn: (db: Area) => Promise<T>, both = false): Promise<T> {
+  if (accounts) return withStorageLock('account', async () => fn(await accountArea()));
+  return withStorageLock(key, () =>
+    both
+      ? withStorageLock(LEARNING_STATS_KEY, () => fn(chrome.storage.local))
+      : fn(chrome.storage.local),
+  );
+}
+
+export const getLookupHistoryEntries = async (db?: Area): Promise<LookupHistoryEntry[]> => {
   if (!canUseStorage()) return [];
   try {
-    const result = await chrome.storage.local.get([HISTORY_ENTRIES_KEY, LEGACY_HISTORY_KEY]);
+    const result = await (db ?? (await readArea())).get([HISTORY_ENTRIES_KEY, LEGACY_HISTORY_KEY]);
     if (Array.isArray(result[HISTORY_ENTRIES_KEY]) && result[HISTORY_ENTRIES_KEY].length > 0) {
       return result[HISTORY_ENTRIES_KEY].map(normalizeHistoryEntry).filter(
         (item): item is LookupHistoryEntry => item !== null,
@@ -598,19 +623,21 @@ export const getLookupHistoryEntries = async (): Promise<LookupHistoryEntry[]> =
       );
     }
     return [];
-  } catch {
+  } catch (error) {
+    if (accounts) throw error;
     return [];
   }
 };
 
-const getSearchHistory = async (): Promise<string[]> => {
+const getSearchHistory = async (db?: Area): Promise<string[]> => {
   if (!canUseStorage()) return [];
   try {
-    const result = await chrome.storage.local.get(LEGACY_HISTORY_KEY);
+    const result = await (db ?? (await readArea())).get(LEGACY_HISTORY_KEY);
     return Array.isArray(result[LEGACY_HISTORY_KEY])
       ? result[LEGACY_HISTORY_KEY].filter((item): item is string => typeof item === 'string')
       : [];
-  } catch {
+  } catch (error) {
+    if (accounts) throw error;
     return [];
   }
 };
@@ -618,20 +645,26 @@ const getSearchHistory = async (): Promise<string[]> => {
 // The popup, right-click menu and content scripts can hold different snapshots
 // of the preference. Check it at the write boundary, including on a re-save.
 async function captureContext(
+  db: Area,
   meta?: Pick<SaveWordMeta, 'sourceUrl' | 'sourceTitle' | 'contextSentence'>,
 ) {
   try {
-    const result = await chrome.storage.local.get(SETTINGS_KEY);
+    const result = await (db ?? (await readArea())).get(SETTINGS_KEY);
     const settings = result[SETTINGS_KEY] as Partial<ExtensionSettings> | undefined;
     if (settings?.saveContextSentence === false) return null;
-  } catch {
+  } catch (error) {
+    if (accounts) throw error;
     return null;
   }
   const url = meta?.sourceUrl;
   let sourceUrl: string | undefined;
   if (url && url.length <= 2048 && isSafeHttpUrl(url)) {
     const parsed = new URL(url);
-    if (!parsed.username && !parsed.password) sourceUrl = url;
+    if (!parsed.username && !parsed.password) {
+      parsed.search = '';
+      parsed.hash = '';
+      sourceUrl = parsed.href;
+    }
   }
   return {
     sourceUrl,
@@ -644,11 +677,11 @@ const saveSearchToHistory = async (rawWord: string, meta?: HistoryMeta): Promise
   const cleaned = sanitizeWord(rawWord);
   if (!cleaned || !canUseStorage()) return getSearchHistory();
 
-  return withStorageLock(HISTORY_ENTRIES_KEY, async () => {
+  return mutate(HISTORY_ENTRIES_KEY, async (db) => {
     const lowerKey = cleaned.toLowerCase();
-    const existingEntries = await getLookupHistoryEntries();
+    const existingEntries = await getLookupHistoryEntries(db);
     const previous = existingEntries.find((item) => item.word.toLowerCase() === lowerKey);
-    const context = await captureContext(meta);
+    const context = await captureContext(db, meta);
     const sourceUrl = context?.sourceUrl ?? previous?.sourceUrl;
     const sourceTitle = context?.sourceTitle ?? previous?.sourceTitle;
     const now = Date.now();
@@ -678,15 +711,23 @@ const saveSearchToHistory = async (rawWord: string, meta?: HistoryMeta): Promise
       ...existingEntries.filter((item) => item.word.toLowerCase() !== lowerKey),
     ].slice(0, MAX_HISTORY_ENTRIES);
 
-    const existingLegacy = await getSearchHistory();
+    const existingLegacy = await getSearchHistory(db);
     const nextLegacy = [
       displayWord,
       ...existingLegacy.filter((w) => w.toLowerCase() !== lowerKey),
     ].slice(0, MAX_LEGACY_HISTORY_ITEMS);
 
-    await chrome.storage.local.set({
+    await db.set({
       [HISTORY_ENTRIES_KEY]: nextEntries,
       [LEGACY_HISTORY_KEY]: nextLegacy,
+      ...(accounts
+        ? {
+            [LEARNING_STATS_KEY]: {
+              ...updateStatsAfterLookup(await getLearningStats(db), now),
+              updatedAt: now,
+            },
+          }
+        : {}),
     });
     return nextLegacy;
   });
@@ -694,15 +735,15 @@ const saveSearchToHistory = async (rawWord: string, meta?: HistoryMeta): Promise
 
 const removeSearchFromHistory = async (word: string): Promise<string[]> => {
   if (!canUseStorage()) return [];
-  return withStorageLock(HISTORY_ENTRIES_KEY, async () => {
+  return mutate(HISTORY_ENTRIES_KEY, async (db) => {
     const key = word.trim().toLowerCase();
-    const existingEntries = await getLookupHistoryEntries();
+    const existingEntries = await getLookupHistoryEntries(db);
     const nextEntries = existingEntries.filter((item) => item.word.toLowerCase() !== key);
 
-    const existingLegacy = await getSearchHistory();
+    const existingLegacy = await getSearchHistory(db);
     const nextLegacy = existingLegacy.filter((w) => w.toLowerCase() !== key);
 
-    await chrome.storage.local.set({
+    await db.set({
       [HISTORY_ENTRIES_KEY]: nextEntries,
       [LEGACY_HISTORY_KEY]: nextLegacy,
     });
@@ -712,8 +753,12 @@ const removeSearchFromHistory = async (word: string): Promise<string[]> => {
 
 const clearSearchHistory = async (): Promise<void> => {
   if (!canUseStorage()) return;
-  await withStorageLock(HISTORY_ENTRIES_KEY, async () => {
-    await chrome.storage.local.remove([HISTORY_ENTRIES_KEY, LEGACY_HISTORY_KEY]);
+  await mutate(HISTORY_ENTRIES_KEY, async (db) => {
+    await db.set({
+      [HISTORY_ENTRIES_KEY]: [],
+      [LEGACY_HISTORY_KEY]: [],
+      glossHistoryClearedAt: Date.now(),
+    });
   });
 };
 
@@ -798,26 +843,27 @@ export function normalizeSettings(raw: Partial<ExtensionSettings> | undefined): 
   };
 }
 
-const getSettings = async (): Promise<ExtensionSettings> => {
+const getSettings = async (db?: Area): Promise<ExtensionSettings> => {
   if (!canUseStorage()) return DEFAULT_SETTINGS;
   try {
-    const result = await chrome.storage.local.get(SETTINGS_KEY);
+    const result = await (db ?? (await readArea())).get(SETTINGS_KEY);
     return normalizeSettings(result[SETTINGS_KEY] as Partial<ExtensionSettings> | undefined);
-  } catch {
+  } catch (error) {
+    if (accounts) throw error;
     return DEFAULT_SETTINGS;
   }
 };
 
 const saveSettings = async (patch: Partial<ExtensionSettings>): Promise<ExtensionSettings> => {
-  return withStorageLock(SETTINGS_KEY, async () => {
-    const current = await getSettings();
+  return mutate(SETTINGS_KEY, async (db) => {
+    const current = await getSettings(db);
     const next = normalizeSettings({
       ...current,
       ...patch,
       updatedAt: Date.now(),
     });
     if (canUseStorage()) {
-      await chrome.storage.local.set({ [SETTINGS_KEY]: next });
+      await db.set({ [SETTINGS_KEY]: next });
     }
     return next;
   });
@@ -826,6 +872,7 @@ const saveSettings = async (patch: Partial<ExtensionSettings>): Promise<Extensio
 /* ─── Saved Words & Tombstones ─── */
 
 function capSavedWordList(raw: SavedWord[]): SavedWord[] {
+  if (accounts) return raw;
   const active = raw
     .filter((item) => !item.deletedAt)
     .sort((a, b) => (b.updatedAt ?? b.savedAt ?? 0) - (a.updatedAt ?? a.savedAt ?? 0))
@@ -839,16 +886,17 @@ function capSavedWordList(raw: SavedWord[]): SavedWord[] {
   return [...active, ...tombstones];
 }
 
-export const getAllSavedWordsRaw = async (): Promise<SavedWord[]> => {
+export const getAllSavedWordsRaw = async (db?: Area): Promise<SavedWord[]> => {
   if (!canUseStorage()) return [];
   try {
-    const result = await chrome.storage.local.get(SAVED_WORDS_KEY);
+    const result = await (db ?? (await readArea())).get(SAVED_WORDS_KEY);
     if (!Array.isArray(result[SAVED_WORDS_KEY])) return [];
     return result[SAVED_WORDS_KEY].filter(
       (item): item is SavedWord =>
         Boolean(item) && typeof item === 'object' && typeof (item as SavedWord).word === 'string',
     );
-  } catch {
+  } catch (error) {
+    if (accounts) throw error;
     return [];
   }
 };
@@ -863,8 +911,8 @@ const toggleSavedWord = async (
   meta?: SaveWordMeta,
 ): Promise<{ saved: boolean; list: SavedWord[] }> => {
   if (!canUseStorage()) return { saved: false, list: [] };
-  return withStorageLock(SAVED_WORDS_KEY, async () => {
-    const raw = await getAllSavedWordsRaw();
+  return mutate(SAVED_WORDS_KEY, async (db) => {
+    const raw = await getAllSavedWordsRaw(db);
     const key = entry.word.trim().toLowerCase();
     const existingIdx = raw.findIndex((item) => item.word.trim().toLowerCase() === key);
     const now = Date.now();
@@ -875,12 +923,10 @@ const toggleSavedWord = async (
     if (existingIdx >= 0 && !raw[existingIdx].deletedAt) {
       // Soft-delete with tombstone so cloud sync propagates deletions.
       saved = false;
-      nextRaw = raw.map((item, idx) =>
-        idx === existingIdx ? { ...item, deletedAt: now, updatedAt: now } : item,
-      );
+      nextRaw = raw.map((item, idx) => (idx === existingIdx ? deleteWordRecord(item, now) : item));
     } else {
       saved = true;
-      const context = await captureContext(meta);
+      const context = await captureContext(db, meta);
       const newItem = entryToSavedWord(entry, {
         ...meta,
         sourceUrl: context?.sourceUrl,
@@ -889,9 +935,7 @@ const toggleSavedWord = async (
       });
       if (existingIdx >= 0) {
         // Re-save over a previous tombstone, clearing deletedAt.
-        const prev = raw[existingIdx];
         const revived: SavedWord = {
-          ...prev,
           ...newItem,
           savedAt: now,
           updatedAt: now,
@@ -909,7 +953,7 @@ const toggleSavedWord = async (
     }
 
     const capped = capSavedWordList(nextRaw);
-    await chrome.storage.local.set({ [SAVED_WORDS_KEY]: capped });
+    await db.set({ [SAVED_WORDS_KEY]: capped });
     return {
       saved,
       list: capped.filter((item) => !item.deletedAt),
@@ -919,17 +963,17 @@ const toggleSavedWord = async (
 
 const removeSavedWord = async (word: string): Promise<SavedWord[]> => {
   if (!canUseStorage()) return [];
-  return withStorageLock(SAVED_WORDS_KEY, async () => {
-    const raw = await getAllSavedWordsRaw();
+  return mutate(SAVED_WORDS_KEY, async (db) => {
+    const raw = await getAllSavedWordsRaw(db);
     const key = word.trim().toLowerCase();
     const now = Date.now();
     const nextRaw = raw.map((item) =>
       item.word.trim().toLowerCase() === key && !item.deletedAt
-        ? { ...item, deletedAt: now, updatedAt: now }
+        ? deleteWordRecord(item, now)
         : item,
     );
     const capped = capSavedWordList(nextRaw);
-    await chrome.storage.local.set({ [SAVED_WORDS_KEY]: capped });
+    await db.set({ [SAVED_WORDS_KEY]: capped });
     return capped.filter((item) => !item.deletedAt);
   });
 };
@@ -939,8 +983,8 @@ export const updateSavedWord = async (
   patch: Partial<SavedWord>,
 ): Promise<SavedWord | null> => {
   if (!canUseStorage()) return null;
-  return withStorageLock(SAVED_WORDS_KEY, async () => {
-    const raw = await getAllSavedWordsRaw();
+  return mutate(SAVED_WORDS_KEY, async (db) => {
+    const raw = await getAllSavedWordsRaw(db);
     const key = word.trim().toLowerCase();
     const idx = raw.findIndex((item) => item.word.trim().toLowerCase() === key && !item.deletedAt);
     if (idx < 0) return null;
@@ -954,7 +998,7 @@ export const updateSavedWord = async (
     };
     const nextRaw = raw.map((item, i) => (i === idx ? updated : item));
     const capped = capSavedWordList(nextRaw);
-    await chrome.storage.local.set({ [SAVED_WORDS_KEY]: capped });
+    await db.set({ [SAVED_WORDS_KEY]: capped });
     return updated;
   });
 };
@@ -965,23 +1009,20 @@ export async function upsertSavedWords(
   practice?: PracticeSession[],
 ): Promise<SavedWord[]> {
   if (!canUseStorage()) throw new Error('Wordbook storage is unavailable.');
-  return withStorageLock(SAVED_WORDS_KEY, () =>
-    withStorageLock(LEARNING_STATS_KEY, async () => {
+  return mutate(
+    SAVED_WORDS_KEY,
+    async (db) => {
       // Read errors must abort the import, never treat them as an empty wordbook.
-      const stored = await chrome.storage.local.get([
-        SAVED_WORDS_KEY,
-        LEARNING_STATS_KEY,
-        'glossPracticeVault',
-      ]);
+      const stored = await db.get([SAVED_WORDS_KEY, LEARNING_STATS_KEY, 'glossPracticeVault']);
       const raw = stored[SAVED_WORDS_KEY] ?? [];
       if (!Array.isArray(raw)) throw new Error('Could not read your existing wordbook.');
       const { merged } = mergeImport(raw, words);
-      if (merged.filter((item) => !item.deletedAt).length > MAX_SAVED_WORDS) {
+      if (!accounts && merged.filter((item) => !item.deletedAt).length > MAX_SAVED_WORDS) {
         throw new Error(`Import would exceed the ${MAX_SAVED_WORDS}-word limit. No changes made.`);
       }
       const capped = capSavedWordList(merged);
       const current = stored[LEARNING_STATS_KEY] as LearningStats | undefined;
-      await chrome.storage.local.set({
+      await db.set({
         [SAVED_WORDS_KEY]: capped,
         ...(practice?.length
           ? {
@@ -998,20 +1039,19 @@ export async function upsertSavedWords(
           : {}),
       });
       return capped.filter((item) => !item.deletedAt);
-    }),
+    },
+    true,
   );
 }
 
 const clearSavedWords = async (): Promise<void> => {
   if (!canUseStorage()) return;
-  await withStorageLock(SAVED_WORDS_KEY, async () => {
-    const raw = await getAllSavedWordsRaw();
+  await mutate(SAVED_WORDS_KEY, async (db) => {
+    const raw = await getAllSavedWordsRaw(db);
     const now = Date.now();
-    const tombstoned = raw.map((item) =>
-      item.deletedAt ? item : { ...item, deletedAt: now, updatedAt: now },
-    );
+    const tombstoned = raw.map((item) => (item.deletedAt ? item : deleteWordRecord(item, now)));
     const capped = capSavedWordList(tombstoned);
-    await chrome.storage.local.set({ [SAVED_WORDS_KEY]: capped });
+    await db.set({ [SAVED_WORDS_KEY]: capped });
   });
 };
 
@@ -1025,32 +1065,33 @@ function readStats(result: Record<string, unknown>) {
   );
 }
 
-export const getLearningStats = async (): Promise<LearningStats> => {
+export const getLearningStats = async (db?: Area): Promise<LearningStats> => {
   if (!canUseStorage()) return { ...DEFAULT_LEARNING_STATS };
   try {
-    const result = await chrome.storage.local.get([LEARNING_STATS_KEY, SETTINGS_KEY]);
+    const result = await (db ?? (await readArea())).get([LEARNING_STATS_KEY, SETTINGS_KEY]);
     return readStats(result);
-  } catch {
+  } catch (error) {
+    if (accounts) throw error;
     return { ...DEFAULT_LEARNING_STATS };
   }
 };
 
 export const setDailyGoal = (goal: number) =>
-  withStorageLock(LEARNING_STATS_KEY, async () => {
-    const next = changeDailyGoal(await getLearningStats(), goal);
-    if (canUseStorage()) await chrome.storage.local.set({ [LEARNING_STATS_KEY]: next });
+  mutate(LEARNING_STATS_KEY, async (db) => {
+    const next = changeDailyGoal(await getLearningStats(db), goal);
+    if (canUseStorage()) await db.set({ [LEARNING_STATS_KEY]: next });
     return next;
   });
 
 export const saveLearningStats = async (stats: LearningStats): Promise<LearningStats> => {
-  return withStorageLock(LEARNING_STATS_KEY, async () => {
+  return mutate(LEARNING_STATS_KEY, async (db) => {
     const next: LearningStats = {
       ...DEFAULT_LEARNING_STATS,
       ...stats,
       updatedAt: Date.now(),
     };
     if (canUseStorage()) {
-      await chrome.storage.local.set({ [LEARNING_STATS_KEY]: next });
+      await db.set({ [LEARNING_STATS_KEY]: next });
     }
     return next;
   });
@@ -1060,14 +1101,11 @@ export const recordWordReview = async (
   word: string,
   rating: SRSRating,
 ): Promise<{ word: SavedWord | null; stats: LearningStats; list: SavedWord[] }> => {
-  return withStorageLock(SAVED_WORDS_KEY, () =>
-    withStorageLock(LEARNING_STATS_KEY, async () => {
+  return mutate(
+    SAVED_WORDS_KEY,
+    async (db) => {
       if (!canUseStorage()) throw new Error('Could not save this review.');
-      const stored = await chrome.storage.local.get([
-        SAVED_WORDS_KEY,
-        LEARNING_STATS_KEY,
-        SETTINGS_KEY,
-      ]);
+      const stored = await db.get([SAVED_WORDS_KEY, LEARNING_STATS_KEY, SETTINGS_KEY]);
       const current = readStats(stored);
       const raw = stored[SAVED_WORDS_KEY] as SavedWord[] | undefined;
       if (!Array.isArray(raw)) throw new Error('Could not read your existing wordbook.');
@@ -1081,22 +1119,23 @@ export const recordWordReview = async (
       const list = capSavedWordList(raw.map((entry) => (entry === item ? updated : entry)));
       const stats = updateStatsAfterReview(current, rating, now);
       // One write lets other extension pages observe the schedule and XP together.
-      await chrome.storage.local.set({ [SAVED_WORDS_KEY]: list, [LEARNING_STATS_KEY]: stats });
+      await db.set({ [SAVED_WORDS_KEY]: list, [LEARNING_STATS_KEY]: stats });
       return { word: updated, stats, list: list.filter((entry) => !entry.deletedAt) };
-    }),
+    },
+    true,
   );
 };
 
 export const incrementLookupStat = async (): Promise<LearningStats> => {
-  return withStorageLock(LEARNING_STATS_KEY, async () => {
+  return mutate(LEARNING_STATS_KEY, async (db) => {
     const now = Date.now();
-    const current = await getLearningStats();
+    const current = await getLearningStats(db);
     const next = {
       ...updateStatsAfterLookup(current, now),
       updatedAt: now,
     };
     if (canUseStorage()) {
-      await chrome.storage.local.set({ [LEARNING_STATS_KEY]: next });
+      await db.set({ [LEARNING_STATS_KEY]: next });
     }
     return next;
   });

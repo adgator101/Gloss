@@ -1,8 +1,16 @@
 import {
+  accounts,
+  readAccount,
+  saveAccount,
+  type Snapshot,
+} from '../../../packages/account/src/account.ts';
+import { decryptPractice, encryptPractice } from '../../../packages/account/src/journal.ts';
+import {
   DEFAULT_LEARNING_STATS,
-  decryptPractice,
-  encryptPractice,
   mergePractice,
+  mergeHistory,
+  type ExtensionSettings,
+  type LookupHistoryEntry,
   gradePractice,
   type PracticeRound,
   savedWordSchema,
@@ -14,6 +22,8 @@ import {
 } from '@gloss/core';
 
 export interface Library {
+  account?: Snapshot;
+  legacy?: { settings?: ExtensionSettings; history: LookupHistoryEntry[] };
   savedWords: SavedWord[];
   stats: LearningStats;
   revision: number;
@@ -42,6 +52,8 @@ async function extensionLibrary(next?: Library): Promise<Library> {
       'glossLearningStats',
       'glossPracticeVault',
       'settings',
+      'glossHistoryEntries',
+      'searchHistory',
     ]);
     const savedWords = (stored.savedWords ?? []) as SavedWord[];
     const stats = withLegacyGoal(
@@ -58,6 +70,18 @@ async function extensionLibrary(next?: Library): Promise<Library> {
       stats,
       revision: 0,
       extensionSnapshot,
+      ...(accounts
+        ? {
+            legacy: {
+              settings: stored.settings as ExtensionSettings | undefined,
+              history: mergeHistory(
+                [],
+                (stored.glossHistoryEntries ?? stored.searchHistory ?? []) as LookupHistoryEntry[],
+                50,
+              ),
+            },
+          }
+        : {}),
       practiceVault,
     });
   };
@@ -110,6 +134,34 @@ function validate(library: Library) {
 // Read and compare the revision in the same transaction as the write. Never replace
 // an unreadable wordbook or silently overwrite edits made in another tab.
 export async function accessLibrary(next?: Library): Promise<Library> {
+  if (!accounts) return legacyLibrary(next);
+  if (next) {
+    validate(next);
+    if (!next.account || next.account.version !== next.revision)
+      throw new Error('Reload the latest wordbook.');
+    const data = {
+      ...next.account.data,
+      savedWords: next.savedWords,
+      stats: next.stats,
+      practice: await decryptPractice(next.practiceVault),
+      meta: { ...next.account.data.meta, lastModifiedAt: Date.now() },
+    };
+    const account = await saveAccount({ ...next.account, data });
+    return { ...next, account, revision: account.version };
+  }
+  const account = await readAccount();
+  const { savedWords, stats, practice } = account.data;
+  return validate({
+    account,
+    revision: account.version,
+    savedWords,
+    stats: stats ?? DEFAULT_LEARNING_STATS,
+    practiceVault: practice?.length ? await encryptPractice(practice) : undefined,
+  });
+}
+
+export async function legacyLibrary(next?: Library): Promise<Library> {
+  if (accounts && next) throw new Error('Local saves are disabled for account libraries.');
   if (embedded) return extensionLibrary(next);
   const db = await openDatabase();
   try {

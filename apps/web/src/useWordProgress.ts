@@ -1,5 +1,6 @@
+import { decryptPractice } from '../../../packages/account/src/journal.ts';
 import { useEffect, useMemo, useState } from 'react';
-import { decryptPractice, planRevisit, wordActivity, type PracticeSession } from '@gloss/core';
+import { planRevisit, wordActivity, type PracticeSession } from '@gloss/core';
 import type { Library } from './library.ts';
 
 const empty: PracticeSession[] = [];

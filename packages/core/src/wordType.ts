@@ -251,6 +251,7 @@ export type SyncErrorCode =
   | 'unknown';
 
 export interface SyncMetadata {
+  historyClearedAt?: number;
   schemaVersion: number;
   deviceId: string;
   lastSyncedAt?: number;

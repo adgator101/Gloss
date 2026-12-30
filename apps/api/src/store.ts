@@ -28,7 +28,16 @@ export interface VaultHeaderRow {
   updatedAt: number;
 }
 
+export const RECORD_PAGE_SIZE = 20;
+const RECORD_LIMIT = 10_000;
+const BYTE_LIMIT = 16 * 1024 * 1024;
+export class AccountLimitError extends Error {}
+export interface LibraryRow {
+  version: number;
+  envelope: string;
+}
 export interface VaultRecordRow {
+  revision?: number;
   userId: string;
   recordId: string;
   recordType: RecordType;
@@ -72,14 +81,26 @@ export interface PutRecordResult {
 }
 
 export interface ApiStore {
+  getLibrary(userId: string): Promise<LibraryRow | null>;
+  putLibrary(userId: string, expected: number, envelope: string): Promise<number | null>;
+  consumePairing(hash: Uint8Array, now: number): Promise<string | null>;
   upsertGoogleUser(googleSub: string, email: string): Promise<UserRow>;
   getUserById(userId: string): Promise<UserRow | null>;
   createSession(userId: string, tokenHash: Uint8Array, expiresAt: number): Promise<SessionRow>;
-  getActiveSessionByHash(tokenHash: Uint8Array, now?: number): Promise<{ session: SessionRow; user: UserRow } | null>;
+  getActiveSessionByHash(
+    tokenHash: Uint8Array,
+    now?: number,
+  ): Promise<{ session: SessionRow; user: UserRow } | null>;
   revokeSessionByHash(tokenHash: Uint8Array, now?: number): Promise<void>;
   getVault(userId: string): Promise<VaultHeaderRow | null>;
-  putVault(vault: Omit<VaultHeaderRow, 'version'>, expectedVersion: number): Promise<VaultHeaderRow | null>;
-  listRecords(userId: string, opts?: { sinceMs?: number; recordType?: RecordType }): Promise<VaultRecordRow[]>;
+  putVault(
+    vault: Omit<VaultHeaderRow, 'version'>,
+    expectedVersion: number,
+  ): Promise<VaultHeaderRow | null>;
+  listRecords(
+    userId: string,
+    opts?: { after?: number; recordType?: RecordType },
+  ): Promise<VaultRecordRow[]>;
   putRecord(
     userId: string,
     input: {
@@ -96,19 +117,44 @@ export interface ApiStore {
   putDictionaryCache(row: DictionaryCacheRow): Promise<void>;
   patchDictionaryLexical(wordKey: string, lexical: LexicalData): Promise<void>;
   patchDictionaryEnrichment(wordKey: string, enrichment: PhraseologyEnrichment): Promise<void>;
-  consumeAiQuota(userId: string, day: string, limit: number): Promise<{ allowed: boolean; used: number }>;
+  consumeAiQuota(
+    userId: string,
+    day: string,
+    limit: number,
+  ): Promise<{ allowed: boolean; used: number }>;
   consumeSpeechQuota(
     userId: string,
     day: string,
     seconds: number,
     limit: number,
   ): Promise<{ allowed: boolean; used: number }>;
-  consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now?: number): Promise<{ allowed: boolean; remaining: number; resetAt: number }>;
+  consumeRateLimit(
+    bucketKey: string,
+    limit: number,
+    windowMs: number,
+    now?: number,
+  ): Promise<{ allowed: boolean; remaining: number; resetAt: number }>;
 }
 
 const MAX_RATE_BUCKETS = 10_000;
 
 export class MemoryApiStore implements ApiStore {
+  private libraries = new Map<string, LibraryRow>();
+  private cursor = 0;
+  async getLibrary(userId: string) {
+    return this.libraries.get(userId) ?? null;
+  }
+  async putLibrary(userId: string, expected: number, envelope: string) {
+    if ((this.libraries.get(userId)?.version ?? 0) !== expected) return null;
+    this.libraries.set(userId, { envelope, version: expected + 1 });
+    return expected + 1;
+  }
+  async consumePairing(hash: Uint8Array, now: number) {
+    const item = this.sessions.get(this.hashKey(hash));
+    if (!item || item.revokedAt !== null || item.expiresAt <= now) return null;
+    item.revokedAt = now;
+    return item.userId;
+  }
   private usersBySub = new Map<string, UserRow>();
   private usersById = new Map<string, UserRow>();
   private sessions = new Map<string, SessionRow>();
@@ -144,7 +190,11 @@ export class MemoryApiStore implements ApiStore {
     return this.usersById.get(userId) ?? null;
   }
 
-  async createSession(userId: string, tokenHash: Uint8Array, expiresAt: number): Promise<SessionRow> {
+  async createSession(
+    userId: string,
+    tokenHash: Uint8Array,
+    expiresAt: number,
+  ): Promise<SessionRow> {
     const row: SessionRow = {
       id: randomUUID(),
       userId,
@@ -176,7 +226,10 @@ export class MemoryApiStore implements ApiStore {
     return this.vaults.get(userId) ?? null;
   }
 
-  async putVault(vault: Omit<VaultHeaderRow, 'version'>, expectedVersion: number): Promise<VaultHeaderRow | null> {
+  async putVault(
+    vault: Omit<VaultHeaderRow, 'version'>,
+    expectedVersion: number,
+  ): Promise<VaultHeaderRow | null> {
     const version = this.vaults.get(vault.userId)?.version ?? 0;
     if (version !== expectedVersion) return null;
     const saved = { ...vault, version: version + 1 };
@@ -186,16 +239,16 @@ export class MemoryApiStore implements ApiStore {
 
   async listRecords(
     userId: string,
-    opts?: { sinceMs?: number; recordType?: RecordType },
+    opts?: { after?: number; recordType?: RecordType },
   ): Promise<VaultRecordRow[]> {
     const out: VaultRecordRow[] = [];
     for (const row of this.records.values()) {
       if (row.userId !== userId) continue;
       if (opts?.recordType && row.recordType !== opts.recordType) continue;
-      if (opts?.sinceMs !== undefined && row.updatedAtMs < opts.sinceMs) continue;
+      if (opts?.after !== undefined && (row.revision ?? 0) <= opts.after) continue;
       out.push({ ...row });
     }
-    return out.sort((a, b) => b.updatedAtMs - a.updatedAtMs || a.recordId.localeCompare(b.recordId));
+    return out.sort((a, b) => a.revision! - b.revision!).slice(0, RECORD_PAGE_SIZE + 1);
   }
 
   async putRecord(
@@ -228,7 +281,16 @@ export class MemoryApiStore implements ApiStore {
         },
       };
     }
+    const others = Array.from(this.records.values()).filter(
+      (row) => row.userId === userId && row.recordId !== input.recordId,
+    );
+    if (
+      others.length >= RECORD_LIMIT ||
+      others.reduce((n, r) => n + r.ciphertext.length, input.ciphertext.length) > BYTE_LIMIT
+    )
+      throw new AccountLimitError();
     const next: VaultRecordRow = {
+      revision: ++this.cursor,
       userId,
       recordId: input.recordId,
       recordType: input.recordType,
@@ -260,7 +322,10 @@ export class MemoryApiStore implements ApiStore {
     if (row) this.dictionary.set(wordKey, { ...row, lexicalJson: lexical });
   }
 
-  async patchDictionaryEnrichment(wordKey: string, enrichment: PhraseologyEnrichment): Promise<void> {
+  async patchDictionaryEnrichment(
+    wordKey: string,
+    enrichment: PhraseologyEnrichment,
+  ): Promise<void> {
     const row = this.dictionary.get(wordKey);
     if (row) this.dictionary.set(wordKey, { ...row, enrichmentJson: enrichment });
   }
@@ -280,7 +345,8 @@ export class MemoryApiStore implements ApiStore {
     }
     const key = `${userId}:${day}`;
     const current = this.quotas.get(key) ?? { aiChecks: 0, speechSeconds: 0 };
-    if (current.speechSeconds + seconds > limit) return { allowed: false, used: current.speechSeconds };
+    if (current.speechSeconds + seconds > limit)
+      return { allowed: false, used: current.speechSeconds };
     current.speechSeconds += seconds;
     this.quotas.set(key, current);
     return { allowed: true, used: current.speechSeconds };
@@ -338,12 +404,50 @@ export class PostgresApiStore implements ApiStore {
 
   async checkRowSecurity(): Promise<void> {
     const result = await this.pool.query<{ active: boolean }>(
-      `SELECT bool_and(row_security_active(name::regclass)) AS active
-       FROM unnest(ARRAY['users', 'sessions', 'vaults', 'vault_records', 'usage_quotas']) AS t(name)`,
+      `SELECT bool_and(row_security_active(c.oid) AND c.relforcerowsecurity
+           AND NOT pg_has_role(current_user,c.relowner,'MEMBER'))
+           AND NOT EXISTS (SELECT FROM pg_roles r WHERE pg_has_role(current_user,r.oid,'MEMBER')
+             AND (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls))
+           AND NOT has_schema_privilege(current_user,'public','CREATE')
+           AND current_setting('server_version_num')::int >= 150000 AS active
+       FROM unnest(ARRAY['users','sessions','vaults','vault_records','usage_quotas','account_libraries']) t(name)
+       JOIN pg_class c ON c.oid=t.name::regclass`,
     );
     if (!result.rows[0]?.active) {
       throw new Error('Refusing to start without active row security on every user-owned table.');
     }
+  }
+
+  async getLibrary(userId: string) {
+    return this.withTenant(userId, async (client) => {
+      const { rows } = await client.query<{ version: string; envelope: string }>(
+        'SELECT version,envelope FROM account_libraries WHERE user_id=$1',
+        [userId],
+      );
+      return rows[0] ? { version: Number(rows[0].version), envelope: rows[0].envelope } : null;
+    });
+  }
+
+  async putLibrary(userId: string, expected: number, envelope: string) {
+    return this.withTenant(userId, async (client) => {
+      const { rows } = await client.query<{ version: string }>(
+        expected === 0
+          ? 'INSERT INTO account_libraries(user_id,envelope,version) VALUES($1,$2,1) ON CONFLICT DO NOTHING RETURNING version'
+          : 'UPDATE account_libraries SET envelope=$2, version=version+1,updated_at=now() WHERE user_id=$1 AND version=$3 RETURNING version',
+        expected === 0 ? [userId, envelope] : [userId, envelope, expected],
+      );
+      return rows[0] ? Number(rows[0].version) : null;
+    });
+  }
+
+  async consumePairing(hash: Uint8Array, now: number) {
+    return this.withSession(hash, now, async (client, session) => {
+      const result = await client.query(
+        'UPDATE sessions SET revoked_at=now() WHERE id=$1 AND revoked_at IS NULL AND expires_at>now()',
+        [session.id],
+      );
+      return result.rowCount === 1 ? session.userId : null;
+    });
   }
 
   private withTenant<T>(userId: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
@@ -395,7 +499,11 @@ export class PostgresApiStore implements ApiStore {
     });
   }
 
-  async createSession(userId: string, tokenHash: Uint8Array, expiresAt: number): Promise<SessionRow> {
+  async createSession(
+    userId: string,
+    tokenHash: Uint8Array,
+    expiresAt: number,
+  ): Promise<SessionRow> {
     return this.withTenant(userId, async (client) => {
       const res = await client.query<{ id: string }>(
         `INSERT INTO sessions (user_id, token_hash, expires_at)
@@ -484,11 +592,19 @@ export class PostgresApiStore implements ApiStore {
     });
   }
 
-  async putVault(vault: Omit<VaultHeaderRow, 'version'>, expectedVersion: number): Promise<VaultHeaderRow | null> {
+  async putVault(
+    vault: Omit<VaultHeaderRow, 'version'>,
+    expectedVersion: number,
+  ): Promise<VaultHeaderRow | null> {
     return this.withTenant(vault.userId, async (client) => {
       const values = [
-        vault.userId, vault.schemaVersion, vault.cipher, JSON.stringify(vault.kdfParams),
-        JSON.stringify(vault.passphraseWrap), JSON.stringify(vault.recoveryWrap), vault.updatedAt,
+        vault.userId,
+        vault.schemaVersion,
+        vault.cipher,
+        JSON.stringify(vault.kdfParams),
+        JSON.stringify(vault.passphraseWrap),
+        JSON.stringify(vault.recoveryWrap),
+        vault.updatedAt,
       ];
       const created = expectedVersion === 0;
       const result = await client.query<{ version: string }>(
@@ -508,7 +624,7 @@ export class PostgresApiStore implements ApiStore {
 
   async listRecords(
     userId: string,
-    opts?: { sinceMs?: number; recordType?: RecordType },
+    opts?: { after?: number; recordType?: RecordType },
   ): Promise<VaultRecordRow[]> {
     return this.withTenant(userId, async (client) => {
       const clauses = ['user_id = $1'];
@@ -517,9 +633,9 @@ export class PostgresApiStore implements ApiStore {
         values.push(opts.recordType);
         clauses.push(`record_type = $${values.length}`);
       }
-      if (opts?.sinceMs !== undefined) {
-        values.push(opts.sinceMs);
-        clauses.push(`updated_at_ms >= $${values.length}`);
+      if (opts?.after !== undefined) {
+        values.push(opts.after);
+        clauses.push(`revision > $${values.length}`);
       }
       const res = await client.query<{
         user_id: string;
@@ -530,11 +646,12 @@ export class PostgresApiStore implements ApiStore {
         ciphertext: string;
         deleted: boolean;
         updated_at_ms: string;
+        revision: string;
       }>(
-        `SELECT user_id, record_id, record_type, version, iv, ciphertext, deleted, updated_at_ms
+        `SELECT user_id, record_id, record_type, version, iv, ciphertext, deleted, updated_at_ms, revision
          FROM vault_records
          WHERE ${clauses.join(' AND ')}
-         ORDER BY updated_at_ms DESC, record_id ASC`,
+         ORDER BY revision LIMIT ${RECORD_PAGE_SIZE + 1}`,
         values,
       );
       return res.rows.map((r) => ({
@@ -546,6 +663,7 @@ export class PostgresApiStore implements ApiStore {
         ciphertext: r.ciphertext,
         deleted: r.deleted,
         updatedAtMs: Number(r.updated_at_ms),
+        revision: Number(r.revision),
       }));
     });
   }
@@ -563,6 +681,16 @@ export class PostgresApiStore implements ApiStore {
     },
   ): Promise<PutRecordResult> {
     return this.withTenant(userId, async (client) => {
+      await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [userId]);
+      const { rows } = await client.query<{ count: string; bytes: string }>(
+        'SELECT count(*),coalesce(sum(octet_length(ciphertext)),0) bytes FROM vault_records WHERE user_id=$1 AND record_id<>$2',
+        [userId, input.recordId],
+      );
+      if (
+        Number(rows[0].count) >= RECORD_LIMIT ||
+        Number(rows[0].bytes) + Buffer.byteLength(input.ciphertext) > BYTE_LIMIT
+      )
+        throw new AccountLimitError();
       if (input.expectedVersion === 0) {
         const inserted = await client.query<{ version: string }>(
           `INSERT INTO vault_records (user_id, record_id, record_type, version, iv, ciphertext, deleted, updated_at_ms)
@@ -585,7 +713,7 @@ export class PostgresApiStore implements ApiStore {
       } else {
         const updated = await client.query<{ version: string }>(
           `UPDATE vault_records
-           SET record_type = $3, version = version + 1, iv = $4, ciphertext = $5, deleted = $6, updated_at_ms = $7
+           SET revision=DEFAULT, record_type = $3, version = version + 1, iv = $4, ciphertext = $5, deleted = $6, updated_at_ms = $7
            WHERE user_id = $1 AND record_id = $2 AND version = $8
            RETURNING version`,
           [
@@ -616,6 +744,7 @@ export class PostgresApiStore implements ApiStore {
         ciphertext: string;
         deleted: boolean;
         updated_at_ms: string;
+        revision: string;
       }>('SELECT * FROM vault_records WHERE user_id = $1 AND record_id = $2', [
         userId,
         input.recordId,
@@ -633,6 +762,7 @@ export class PostgresApiStore implements ApiStore {
               ciphertext: r.ciphertext,
               deleted: r.deleted,
               updatedAtMs: Number(r.updated_at_ms),
+              revision: Number(r.revision),
             }
           : { userId, ...input, version: 0 },
       };
@@ -692,7 +822,10 @@ export class PostgresApiStore implements ApiStore {
     );
   }
 
-  async patchDictionaryEnrichment(wordKey: string, enrichment: PhraseologyEnrichment): Promise<void> {
+  async patchDictionaryEnrichment(
+    wordKey: string,
+    enrichment: PhraseologyEnrichment,
+  ): Promise<void> {
     await this.pool.query(
       'UPDATE dictionary_cache SET public_enrichment_json = $2::jsonb, updated_at = NOW() WHERE word_key = $1',
       [wordKey, JSON.stringify(enrichment)],

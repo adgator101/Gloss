@@ -37,7 +37,9 @@ it('validates nested sync data and rejects unsupported versions', () => {
     assert.equal(parseSyncPayload({ ...payload, ...patch }), null);
   assert.equal(parseImportedWords(JSON.stringify([{ ...saved, savedAt: 1e28 }])).words.length, 0);
   const deleted = { ...saved, deletedAt: 50 };
-  assert.deepEqual(mergeSavedWords([deleted], [saved]).merged, [deleted]);
+  assert.deepEqual(mergeSavedWords([deleted], [saved]).merged, [
+    { ...deleted, definition: 'Removed', partOfSpeech: '', updatedAt: 50 },
+  ]);
   const newer = { ...saved, updatedAt: 51 };
   assert.deepEqual(mergeSavedWords([deleted], [newer]).merged, [newer]);
 });

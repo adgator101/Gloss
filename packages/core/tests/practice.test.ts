@@ -235,7 +235,7 @@ test('local practice uses fresh authenticated encryption and rejects swapped key
   await assert.rejects(encryptPractice([invalid], key));
 });
 
-test('encrypted backups and Drive retain practice records while legacy sync omits them', async () => {
+test('encrypted backups and Drive retain practice records and unencrypted sync is refused', async () => {
   const pass = 'practice test passphrase';
   const backup = await exportEncryptedVault({ savedWords: words, practice: journal }, pass);
   assert.doesNotMatch(backup.content, /private-session|typing|attempts/);
@@ -252,8 +252,7 @@ test('encrypted backups and Drive retain practice records while legacy sync omit
   };
   const remote = { ...local, practice: [{ ...journal[0], id: 'elsewhere' }] };
   const fresh = { format: 'new', version: 'new' } as const;
-  const legacy = await prepareSync(local, fresh, owner, undefined);
-  assert.equal(JSON.parse(legacy.content!).practice, undefined);
+  await assert.rejects(prepareSync(local, fresh, owner, undefined), /Unlock/);
   await assert.rejects(
     writeDrive('unused', owner, 'new', JSON.stringify(local), 'legacy'),
     /Invalid local/,

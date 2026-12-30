@@ -133,6 +133,7 @@ async function readLocalSyncPayload(
   const data = await storage.get([
     STORAGE_KEYS.savedWords,
     STORAGE_KEYS.historyEntries,
+    'glossHistoryClearedAt',
     STORAGE_KEYS.searchHistory,
     STORAGE_KEYS.settings,
     STORAGE_KEYS.learningStats,
@@ -175,6 +176,9 @@ async function readLocalSyncPayload(
   return {
     meta: {
       schemaVersion: SYNC_SCHEMA_VERSION,
+      ...(typeof data.glossHistoryClearedAt === 'number'
+        ? { historyClearedAt: data.glossHistoryClearedAt }
+        : {}),
       deviceId,
       lastModifiedAt,
       ...(driveFileId ? { driveFileId } : {}),
@@ -201,6 +205,7 @@ async function writeLocalSyncPayload(payload: SyncPayload, previous: SyncPayload
       : {}),
     [STORAGE_KEYS.savedWords]: payload.savedWords,
     [STORAGE_KEYS.historyEntries]: historyEntries,
+    glossHistoryClearedAt: payload.meta.historyClearedAt ?? 0,
     [STORAGE_KEYS.searchHistory]: searchHistory,
     [STORAGE_KEYS.settings]: payload.settings ?? DEFAULT_SETTINGS,
     [STORAGE_KEYS.learningStats]: payload.stats ?? DEFAULT_LEARNING_STATS,
@@ -289,7 +294,8 @@ async function performSync(options?: {
     const ownerId = (await getAuthState()).user?.id;
     if (!ownerId) throw new DriveError('Sign in with Google first.', 'unauthenticated');
     const binding = await getVaultBinding();
-    if (binding && !binding.key) throw new DriveError('Unlock encrypted sync in Studio.', 'locked');
+    if (!binding?.key || binding.ownerId !== ownerId)
+      throw new DriveError('Unlock encrypted sync in Studio.', 'locked');
     const remote = await readDrive(accessToken, ownerId, true);
     let finalFileId = remote.version.split(':')[0];
     if (remote.format === 'new') finalFileId = '';
@@ -319,6 +325,7 @@ async function performSync(options?: {
         // Never enable uploads on a device because of another device's preference.
         if (combined.settings) {
           combined.settings.autoSync = latest.settings?.autoSync ?? false;
+          combined.settings.saveContextSentence = latest.settings?.saveContextSentence ?? false;
           combined.settings.googleClientId = latest.settings?.googleClientId;
         }
         await writeLocalSyncPayload(combined, latest);

@@ -150,3 +150,23 @@ DROP POLICY IF EXISTS sessions_resolve ON sessions;
 CREATE POLICY sessions_resolve ON sessions FOR SELECT
   USING (NULLIF(current_setting('app.current_user_id', true), '') IS NULL
     AND token_hash = decode(NULLIF(current_setting('app.session_hash', true), ''), 'hex'));
+
+-- The application commits a sealed library (including its journal and schedule)
+-- as one compare-and-swap. No partial progress is visible across devices.
+CREATE TABLE IF NOT EXISTS account_libraries (
+  user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  version BIGINT NOT NULL CHECK(version > 0),
+  envelope TEXT NOT NULL CHECK(octet_length(envelope) BETWEEN 100 AND 16777216),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+ALTER TABLE account_libraries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE account_libraries FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS account_libraries_self ON account_libraries;
+CREATE POLICY account_libraries_self ON account_libraries
+  USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid)
+  WITH CHECK (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+
+-- Existing records get a cursor during migration. Writers serialize on the user
+-- row before allocating a new value so a later cursor cannot commit first.
+ALTER TABLE vault_records ADD COLUMN IF NOT EXISTS revision BIGINT GENERATED ALWAYS AS IDENTITY;
+CREATE INDEX IF NOT EXISTS vault_records_revision_idx ON vault_records(user_id, revision);

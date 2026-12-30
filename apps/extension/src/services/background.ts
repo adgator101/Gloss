@@ -1,3 +1,4 @@
+import { accounts } from '../../../../packages/account/src/account.ts';
 import {
   clearDictionaryCache,
   fetchWordDetailed,
@@ -110,6 +111,7 @@ function clearPendingTriggersForTab(tabId: number): void {
 }
 
 function scheduleAutoSync(): void {
+  if (accounts) return;
   if (autoSyncTimer) {
     clearTimeout(autoSyncTimer);
   }
@@ -130,7 +132,7 @@ function scheduleAutoSync(): void {
 // All capture surfaces (including subtitles and Studio) write to the same storage.
 chrome.storage.onChanged?.addListener((changes, area) => {
   if (area !== 'local') return;
-  for (const key of ['savedWords', 'glossLearningStats']) {
+  for (const key of ['savedWords', 'glossLearningStats', 'glossHistoryClearedAt']) {
     const change = changes[key];
     if (change && JSON.stringify(change.oldValue) !== JSON.stringify(change.newValue)) {
       scheduleAutoSync();
@@ -191,7 +193,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
           partOfSpeech: entry.meanings?.[0]?.partOfSpeech,
           phonetic: entry.phonetic ?? entry.phonetics?.find((p) => p.text)?.text ?? null,
         });
-        await incrementLookupStat();
+        if (!accounts) await incrementLookupStat();
       } catch (err) {
         console.error('Gloss quick-save failed:', err);
       }
@@ -252,6 +254,7 @@ const accountActions = new Set([
 
 export function canSend(action: string, sender: chrome.runtime.MessageSender): boolean {
   if (sender?.id !== chrome.runtime.id) return false;
+  if (accounts && (action.startsWith('auth_') || action.startsWith('sync_'))) return false;
   if (!popupOnly.has(action) && !accountActions.has(action) && action !== 'sync_inspect')
     return true;
   if (!sender.url || (sender.frameId !== undefined && sender.frameId !== 0)) return false;
@@ -260,6 +263,46 @@ export function canSend(action: string, sender: chrome.runtime.MessageSender): b
     return action === 'sync_inspect' || accountActions.has(action);
   return url === chrome.runtime.getURL('index.html') && action !== 'sync_inspect';
 }
+
+// Only the packaged content script may ask for a single word's state.
+// Never send a session, key or the rest of the library into the page.
+if (accounts)
+  chrome.runtime.onMessage.addListener((request, sender, respond) => {
+    if (sender.id !== chrome.runtime.id || !sender.tab || !sender.url || !isSafeHttpUrl(sender.url))
+      return false;
+    const sourceUrl = sender.url;
+    if (!['account_toggle', 'account_status', 'account_display'].includes(request?.action))
+      return false;
+    void (async () => {
+      if (request.action === 'account_display') {
+        const { glossDisplay } = await chrome.storage.session.get('glossDisplay');
+        return { settings: glossDisplay };
+      }
+      const word = request.entry?.word;
+      if (typeof word !== 'string' || !word.trim() || word.length > 200)
+        throw new Error('Invalid word.');
+      if (request.action === 'account_status')
+        return {
+          saved: (await wordService.getSavedWords()).some(
+            (item) => item.word.toLowerCase() === word.toLowerCase(),
+          ),
+        };
+      const { saved } = await wordService.toggleSavedWord(request.entry, {
+        sourceUrl,
+        sourceTitle: sender.tab?.title,
+        contextSentence: request.contextSentence,
+      });
+      return { saved };
+    })().then(respond, (err) =>
+      respond({
+        error:
+          err instanceof Error && err.message
+            ? err.message
+            : 'Link or unlock your account in Gloss Studio to save words.',
+      }),
+    );
+    return true;
+  });
 
 chrome.runtime.onMessage.addListener(
   (request: ExtensionMessage, sender, sendResponse: (response: BackgroundResponse) => void) => {
@@ -330,22 +373,29 @@ chrome.runtime.onMessage.addListener(
         .then(async (result) => {
           const explanation = result.data;
           if (isLatestRequest()) {
-            await chrome.storage.local.set({ currentSelectionExplanation: explanation });
-            if (Array.isArray(explanation) && explanation.length > 0) {
-              const primary = explanation[0];
-              const displayWord = sanitizeWord(primary.word || text) || sanitizeWord(text) || text;
-              await wordService.saveSearchToHistory(displayWord, {
-                sourceUrl,
-                sourceTitle,
-                partOfSpeech: primary.meanings?.[0]?.partOfSpeech,
-                phonetic:
-                  primary.phonetic ??
-                  primary.phonetics?.find((p) => p.text?.trim())?.text?.trim() ??
-                  null,
-              });
-              await incrementLookupStat();
-            } else if (contextSentence) {
-              await incrementLookupStat();
+            if (!accounts)
+              await chrome.storage.local.set({ currentSelectionExplanation: explanation });
+            try {
+              if (Array.isArray(explanation) && explanation.length > 0) {
+                const primary = explanation[0];
+                const displayWord =
+                  sanitizeWord(primary.word || text) || sanitizeWord(text) || text;
+                await wordService.saveSearchToHistory(displayWord, {
+                  sourceUrl,
+                  sourceTitle,
+                  partOfSpeech: primary.meanings?.[0]?.partOfSpeech,
+                  phonetic:
+                    primary.phonetic ??
+                    primary.phonetics?.find((p) => p.text?.trim())?.text?.trim() ??
+                    null,
+                });
+                if (!accounts) await incrementLookupStat();
+              } else if (contextSentence) {
+                await incrementLookupStat();
+              }
+            } catch (error) {
+              // A public lookup still works when signed out. Never store it locally.
+              if (!accounts) throw error;
             }
           }
           sendResponse({

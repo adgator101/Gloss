@@ -44,3 +44,19 @@ test('extension origins cannot expand the allowed web origins', () => {
     );
   }
 });
+import { databaseConfig } from '../src/database.ts';
+test('production PostgreSQL requires verified TLS without parameter overrides', () => {
+  const base = 'postgresql://runtime@database.example/gloss';
+  for (const params of [
+    '',
+    '?sslmode=require',
+    '?sslmode=disable',
+    '?sslmode=verify-full&sslmode=disable',
+    '?sslmode=verify-full&host=other',
+  ]) {
+    assert.throws(() => databaseConfig(base + params, true), /verify-full/);
+  }
+  const db = databaseConfig(base + '?sslmode=verify-full', true);
+  assert.deepEqual(db.ssl, { rejectUnauthorized: true });
+  assert.equal(db.connectionString, base);
+});

@@ -1,3 +1,4 @@
+import { accountBuild } from '../../scripts/account-build.ts';
 import { defineConfig } from 'vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
@@ -7,11 +8,8 @@ import tailwindcss from '@tailwindcss/vite';
 // The content script is built separately as a self-contained IIFE via vite.content.config.ts
 // so it executes reliably in strict-CSP pages and sandboxed iframes (no dynamic import()).
 export default defineConfig({
-  plugins: [
-    react(),
-    tailwindcss(),
-    babel({ presets: [reactCompilerPreset()] }),
-  ],
+  define: accountBuild,
+  plugins: [react(), tailwindcss(), babel({ presets: [reactCompilerPreset()] })],
   build: {
     outDir: 'dist',
     emptyOutDir: true,
