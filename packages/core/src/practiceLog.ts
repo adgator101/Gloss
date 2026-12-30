@@ -9,7 +9,7 @@ const attempt = z.strictObject({
 });
 const session = z.strictObject({
   id: z.string().check(z.minLength(1), z.maxLength(128)),
-  mode: z.enum(['daily', 'typing']),
+  mode: z.enum(['daily', 'typing', 'builder']),
   startedAt: stamp,
   completedAt: z.optional(stamp),
   attempts: z.array(attempt).check(z.minLength(1), z.maxLength(12)),

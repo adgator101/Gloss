@@ -6,7 +6,7 @@
 
 ## Summary
 
-This policy describes the released Gloss browser extension (v0.0.1-beta). For the unreleased Studio builds, including the optional standalone sign-in server, see [Drive sync in development builds](SECURITY.md#drive-sync-in-development-builds).
+This policy describes the released Gloss browser extension (v0.0.1-beta). A separate [development build note](#development-builds) describes the changes being tested in this repository.
 
 Gloss has **no developer-operated backend servers, no analytics, no advertising SDKs, and no tracking**. We do **not** collect, sell, rent, or share personal data with third parties.
 
@@ -67,6 +67,15 @@ You can clear your search history, cache, or saved wordbook at any time from the
 ## Firefox Data Collection Disclosure
 
 Firefox builds (`browser_specific_settings.gecko.data_collection_permissions`) declare `"required": ["none"]` because core dictionary lookup requires no account or background collection, and `"optional": ["authenticationInfo", "personallyIdentifyingInfo"]` to reflect opt-in Google Sign-In and Drive `appDataFolder` synchronization.
+
+## Development builds
+
+The following describes unreleased builds in this repository. The beta policy above applies to the released extension.
+
+- The extension and bundled Studio share a local wordbook. Standalone Studio keeps a separate copy in IndexedDB. Both keep readable words and aggregate stats, including up to 14 active dates and daily review counts. XP is calculated from correct reviews. The last 100 detailed practice sessions are encrypted locally. Saved session records contain target words and outcomes. They omit typed answers and tile choices.
+- Turning off **Save context sentence** prevents new bookmarks and lookups from saving page links, titles and surrounding sentences. The selected word or phrase still goes to dictionary services. Existing records remain until you remove them.
+- Extension sign-in stores Google account state and access tokens in browser session storage. A restart ends this session. A local encryption key can remain until you lock sync or sign out. Encrypted backups and encrypted Drive sync can include practice history. Legacy readable sync omits detailed practice history. Standalone Drive sync uses an optional server for sign-in and encrypted transfers. See [Drive sync in development builds](SECURITY.md#drive-sync-in-development-builds).
+- The separate [Phase 4 API](apps/api/README.md) includes optional model and speech services. The current clients do not send practice answers or microphone data to those endpoints. Enabling those features will require a disclosure of the providers, inputs, retention settings and controls before release.
 
 ## Changes
 

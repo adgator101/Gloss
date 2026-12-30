@@ -10,6 +10,7 @@ import {
   type SavedWord,
   type LearningStats,
   withLibraryLock,
+  withLegacyGoal,
 } from '@gloss/core';
 
 export interface Library {
@@ -21,18 +22,26 @@ export interface Library {
 }
 
 export const embedded =
-  ['chrome-extension:', 'moz-extension:'].includes(location.protocol) &&
+  ['chrome-extension:', 'moz-extension:'].includes(globalThis.location?.protocol) &&
   Boolean(globalThis.chrome?.runtime?.id);
 
 async function extensionLibrary(next?: Library): Promise<Library> {
   const storage = chrome.storage.local;
   const read = async () => {
-    const stored = await storage.get(['savedWords', 'glossLearningStats', 'glossPracticeVault']);
+    const stored = await storage.get([
+      'savedWords',
+      'glossLearningStats',
+      'glossPracticeVault',
+      'settings',
+    ]);
     const savedWords = (stored.savedWords ?? []) as SavedWord[];
-    const stats = {
-      ...DEFAULT_LEARNING_STATS,
-      ...(stored.glossLearningStats as Partial<LearningStats>),
-    };
+    const stats = withLegacyGoal(
+      {
+        ...DEFAULT_LEARNING_STATS,
+        ...(stored.glossLearningStats as Partial<LearningStats>),
+      },
+      (stored.settings as { dailyReviewGoal?: number })?.dailyReviewGoal,
+    );
     const practiceVault = stored.glossPracticeVault as string | undefined;
     const extensionSnapshot = JSON.stringify([savedWords, stats, practiceVault]);
     return validate({
@@ -187,3 +196,7 @@ export const samples = [
     tags: ['Starter'],
   }),
 );
+
+export function starterCollection(now = Date.now()) {
+  return samples.map((item) => ({ ...item, savedAt: now, updatedAt: now }));
+}

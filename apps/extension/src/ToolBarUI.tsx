@@ -9,6 +9,7 @@ import {
   CloudOff,
   Database,
   Download,
+  Flame,
   GraduationCap,
   History,
   Keyboard,
@@ -25,11 +26,13 @@ import {
   Upload,
   Volume2,
   X,
+  Zap,
 } from 'lucide-react';
-import { decryptPractice } from '@gloss/core';
+import { decryptPractice, learningProgress } from '@gloss/core';
 import { GlossLogo } from './components/GlossLogo';
 import { SavedWordEditor } from './components/SavedWordEditor';
 import { StatsPanel } from './components/StatsPanel';
+import { StudioLauncher } from './components/StudioLauncher';
 import { StudyPanel } from './components/StudyPanel';
 import { SyncAuthCard } from './components/SyncAuthCard';
 import type { ThemeTokens } from './styles/theme';
@@ -40,7 +43,7 @@ import { exportSavedWords } from './services/exportService';
 import { getWordSRS, isDueForReview } from './services/srsService';
 import { isTtsAvailable, speakText, stopSpeaking } from './services/ttsService';
 import { normalizeSettings, playAudioInContext, wordService } from './services/wordService';
-import { getThemeTokens } from './styles/theme';
+import { getPopupTokens } from './styles/theme';
 import {
   DEFAULT_AUTH_STATE,
   DEFAULT_LEARNING_STATS,
@@ -235,7 +238,7 @@ const ConfirmButton = ({
   confirmLabel?: string;
   disabled?: boolean;
   danger?: boolean;
-  tokens: ReturnType<typeof getThemeTokens>;
+  tokens: ThemeTokens;
   onConfirm: () => void;
 }) => {
   const [armed, setArmed] = useState(false);
@@ -323,6 +326,7 @@ const ToolBarUI = () => {
 
   const [history, setHistory] = useState<string[]>([]);
   const [savedWords, setSavedWords] = useState<SavedWord[]>([]);
+  const [draftGoal, setDraftGoal] = useState<string>();
   const [stats, setStats] = useState<LearningStats>(DEFAULT_LEARNING_STATS);
   const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
   const [authState, setAuthState] = useState<AuthState>(DEFAULT_AUTH_STATE);
@@ -542,7 +546,7 @@ const ToolBarUI = () => {
 
   const resolvedMode =
     settings.theme === 'auto' ? (prefersDark ? 'dark' : 'light') : settings.theme;
-  const tokens = getThemeTokens(resolvedMode);
+  const tokens = getPopupTokens(resolvedMode);
 
   // Side effects strictly OUTSIDE setState updater (React 19 StrictMode safe)
   const updateSettings = useCallback(
@@ -740,8 +744,10 @@ const ToolBarUI = () => {
 
   const handleRateWord = useCallback(async (word: string, rating: SRSRating) => {
     const result = await wordService.recordWordReview(word, rating);
-    if (result.list) setSavedWords(result.list);
-    if (result.stats) setStats(result.stats);
+    setSavedWords(result.list);
+    setStats(result.stats);
+    if (!result.word)
+      throw new Error('This word is no longer in your wordbook. Start a new round.');
   }, []);
 
   const handleExportFormat = useCallback(
@@ -1023,6 +1029,7 @@ const ToolBarUI = () => {
     });
   }, [activeSavedWords, savedFilter, wordbookFilter]);
 
+  const progress = learningProgress(stats);
   const showEmptyLookup = !isLoading && !wordData && !errorMessage;
   const syncBadge = getSyncBadgeStyle(syncState.status, tokens);
   const isSignedIn = authState.status === 'signed_in' && Boolean(authState.user);
@@ -1089,26 +1096,21 @@ const ToolBarUI = () => {
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-            <GlossLogo size={25} />
-            <div style={{ minWidth: 0 }}>
-              <h1
-                style={{
-                  margin: 0,
-                  fontSize: 15.5,
-                  fontWeight: 800,
-                  letterSpacing: '-0.025em',
-                  color: tokens.text,
-                  lineHeight: 1.15,
-                }}
-              >
-                Gloss
-              </h1>
-              <span style={{ fontSize: 10.5, color: tokens.textSubtle }}>
-                Dictionary, captions &amp; SRS
-              </span>
-            </div>
+            <GlossLogo size={27} />
+            <h1 style={{ fontSize: 18, fontWeight: 850, letterSpacing: '-0.04em' }}>Gloss</h1>
           </div>
-
+          <button
+            type="button"
+            className="gloss-rewards"
+            onClick={() => setActiveTab('stats')}
+            aria-description={`${progress.streak}-day streak. View stats.`}
+            title={`Level ${progress.level} · ${progress.xpToNext} XP to the next level`}
+          >
+            <Flame size={17} fill="#ff8b36" color="#f75328" />
+            {progress.streak}
+            <Zap size={16} fill="#ffce32" color="#ec8e0b" />
+            {progress.xp} XP
+          </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
             <button
               type="button"
@@ -1124,8 +1126,8 @@ const ToolBarUI = () => {
                 borderRadius: 8,
                 fontWeight: 650,
                 fontSize: 11.5,
-                background: tokens.accentSoft,
-                color: tokens.accentText,
+                background: tokens.accent,
+                color: '#fff',
                 cursor: 'pointer',
                 padding: '5px 8px',
               }}
@@ -1232,8 +1234,8 @@ const ToolBarUI = () => {
                   border: 'none',
                   background: active ? tokens.surface : 'transparent',
                   color: active ? tokens.accentText : tokens.textMuted,
-                  fontSize: 10,
-                  fontWeight: active ? 700 : 500,
+                  fontSize: 11,
+                  fontWeight: active ? 750 : 550,
                   cursor: 'pointer',
                   boxShadow: active ? tokens.elevationSm : 'none',
                 }}
@@ -1250,7 +1252,7 @@ const ToolBarUI = () => {
                       height: 14,
                       padding: '0 3px',
                       borderRadius: 9999,
-                      background: id === 'study' ? tokens.warning : tokens.accent,
+                      background: id === 'study' ? '#b45309' : tokens.accent,
                       color: '#ffffff',
                       fontSize: 8.5,
                       fontWeight: 800,
@@ -1581,79 +1583,73 @@ const ToolBarUI = () => {
             )}
 
             {showEmptyLookup && (
-              <section
-                style={{
-                  borderRadius: 15,
-                  border: `1px solid ${tokens.border}`,
-                  background: tokens.surface,
-                  padding: 15,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 9,
-                  boxShadow: tokens.elevationSm,
-                }}
-              >
-                <div style={{ textAlign: 'center', marginBottom: 2 }}>
-                  <h2 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: tokens.text }}>
-                    3 effortless ways to use Gloss
-                  </h2>
-                  <p style={{ margin: '3px 0 0 0', fontSize: 11.5, color: tokens.textMuted }}>
-                    Articles, docs, embedded apps &amp; video subtitles.
-                  </p>
-                </div>
-
-                {[
-                  {
-                    icon: MousePointerClick,
-                    title: 'Highlight & click the Gloss icon',
-                    desc: 'Select any word on a page—no shortcut needed.',
-                  },
-                  {
-                    icon: Keyboard,
-                    title: `Shortcut: ${shortcutLabel}`,
-                    desc: 'Or right-click selected text → Explain with Gloss.',
-                  },
-                  {
-                    icon: Subtitles,
-                    title: 'Click words in movie subtitles',
-                    desc: 'Auto-pauses playback and resumes when closed.',
-                  },
-                ].map(({ icon: Icon, title, desc }) => (
-                  <div
-                    key={title}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      padding: '8px 10px',
-                      borderRadius: 10,
-                      background: tokens.surfaceAlt,
-                    }}
-                  >
+              <>
+                <StudioLauncher
+                  progress={progress}
+                  goal={stats.dailyGoal}
+                  empty={!activeSavedWords.length}
+                />
+                <section
+                  style={{
+                    borderRadius: 15,
+                    border: `1px solid ${tokens.border}`,
+                    background: tokens.surface,
+                    padding: '13px 14px',
+                    display: 'grid',
+                    gap: 11,
+                  }}
+                >
+                  <h2 style={{ fontSize: 14, fontWeight: 800 }}>Save words as you read</h2>
+                  {[
+                    {
+                      icon: MousePointerClick,
+                      title: 'Highlight a word on any page',
+                      desc: 'Click the Gloss icon to see its meaning.',
+                    },
+                    {
+                      icon: Keyboard,
+                      title: `Press ${shortcutLabel} on a selection`,
+                      desc: 'Or choose “Explain with Gloss” from the right-click menu.',
+                    },
+                    {
+                      icon: Subtitles,
+                      title: 'Click a word in subtitles',
+                      desc: 'The video pauses while you read the definition.',
+                    },
+                  ].map(({ icon: Icon, title, desc }) => (
                     <div
+                      key={title}
                       style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: 8,
-                        background: tokens.accentSoft,
-                        color: tokens.accentText,
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
+                        gap: 10,
                       }}
                     >
-                      <Icon size={14} />
-                    </div>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 12, fontWeight: 600, color: tokens.text }}>
-                        {title}
+                      <div
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 8,
+                          background: tokens.accentSoft,
+                          color: tokens.accentText,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Icon size={17} />
                       </div>
-                      <div style={{ fontSize: 11, color: tokens.textMuted }}>{desc}</div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: tokens.text }}>
+                          {title}
+                        </div>
+                        <div style={{ fontSize: 11, color: tokens.textMuted }}>{desc}</div>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </section>
+                  ))}
+                </section>
+              </>
             )}
           </div>
         )}
@@ -2102,7 +2098,18 @@ const ToolBarUI = () => {
 
         {/* ─── STUDY TAB ─── */}
         {activeTab === 'study' && (
-          <div id="gloss-panel-study" role="tabpanel" aria-labelledby="gloss-tab-study">
+          <div
+            id="gloss-panel-study"
+            role="tabpanel"
+            aria-labelledby="gloss-tab-study"
+            style={{ display: 'grid', gap: 10 }}
+          >
+            <StudioLauncher
+              progress={progress}
+              goal={stats.dailyGoal}
+              empty={!activeSavedWords.length}
+              compact
+            />
             <StudyPanel
               tokens={tokens}
               savedWords={activeSavedWords}
@@ -2122,7 +2129,6 @@ const ToolBarUI = () => {
               tokens={tokens}
               savedWords={activeSavedWords}
               stats={stats}
-              dailyGoal={settings.dailyReviewGoal ?? 10}
               cacheStats={cacheStats}
               onClearCache={handleClearCache}
               onOpenStudy={() => setActiveTab('study')}
@@ -2336,7 +2342,7 @@ const ToolBarUI = () => {
                     Save context sentence
                   </div>
                   <div style={{ fontSize: 11, color: tokens.textMuted }}>
-                    Capture surrounding text when bookmarking
+                    Save page links and titles with lookups, plus sentences with bookmarks
                   </div>
                 </div>
                 <ToggleSwitch
@@ -2589,19 +2595,25 @@ const ToolBarUI = () => {
                     Daily review goal
                   </div>
                   <div style={{ fontSize: 11, color: tokens.textMuted }}>
-                    Target flashcards per day
+                    Target reviews per day
                   </div>
                 </div>
                 <input
                   type="number"
                   min={1}
                   max={200}
-                  value={settings.dailyReviewGoal ?? 10}
+                  value={draftGoal ?? stats.dailyGoal}
+                  onBlur={() => setDraftGoal(undefined)}
                   aria-label="Daily review goal"
                   onChange={(e) => {
-                    const parsed = Number.parseInt(e.target.value, 10);
-                    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 200) {
-                      updateSettings({ dailyReviewGoal: parsed });
+                    setDraftGoal(e.target.value);
+                    const parsed = e.target.valueAsNumber;
+                    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 200) {
+                      setStats((current) => ({ ...current, dailyGoal: parsed }));
+                      void wordService.setDailyGoal(parsed).catch(() => {
+                        void refreshCacheAndStats();
+                        showToast('error', 'Could not save the daily goal.');
+                      });
                     }
                   }}
                   style={{

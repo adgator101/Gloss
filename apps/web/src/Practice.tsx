@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -12,7 +12,6 @@ import {
   LockKeyhole,
   Puzzle,
   RotateCcw,
-  Sparkles,
   WholeWord,
   X,
 } from 'lucide-react';
@@ -22,6 +21,8 @@ import {
   getWordSRS,
   practiceKey,
   practiceStats,
+  XP_PER_CORRECT,
+  type learningProgress,
   type Drill,
   type PracticeRound,
   type PracticeSession,
@@ -29,9 +30,13 @@ import {
 } from '@gloss/core';
 import { recordPractice, type Library } from './library.ts';
 import { Modal } from './Dialogs.tsx';
+import { Bolt, CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
 import './practice.css';
 
+type Progress = ReturnType<typeof learningProgress>;
 type Start = (mode: PracticeSession['mode'], pool?: SavedWord[]) => void;
+
+const modeTitle = { daily: 'Daily session', typing: 'Typing recall', builder: 'Sentence builder' };
 
 const titles = {
   meaning: { label: 'Meaning', title: 'What does this word mean?', Icon: BookOpen },
@@ -113,7 +118,7 @@ export function PracticeHistory({
                   <li key={session.id}>
                     <div>
                       <strong>
-                        {session.mode === 'typing' ? 'Typing recall' : 'Daily session'}
+                        {modeTitle[session.mode]}
                         {!session.completedAt ? ' · Partial' : ''}
                       </strong>
                       <small>
@@ -125,6 +130,7 @@ export function PracticeHistory({
                     </div>
                     <span>
                       {right} / {session.attempts.length} correct
+                      <small>+{right * XP_PER_CORRECT} XP</small>
                     </span>
                   </li>
                 );
@@ -139,11 +145,15 @@ export function PracticeHistory({
 
 function Summary({
   session,
+  progress,
+  initialLevel,
   words,
   onClose,
   start,
 }: {
   session: PracticeSession;
+  progress: Progress;
+  initialLevel: number;
   words: SavedWord[];
   onClose: () => void;
   start: Start;
@@ -154,35 +164,71 @@ function Summary({
   const first = session.attempts.filter((a) => !a.retry);
   const recovered = session.attempts.filter((a) => a.correct && a.retry).length;
   const mastered = rows.filter((r) => r.item.srs?.status === 'mastered').length;
+  const levelUp = progress.level > initialLevel;
+  const extra =
+    progress.remaining > 0 && progress.remaining <= Math.min(words.length, 5)
+      ? words.slice(0, progress.remaining)
+      : [];
   return (
     <div className="session-summary">
-      <div className="finish-mark">
-        <Sparkles size={34} />
+      <div className="finish-mark" aria-hidden="true">
+        <Medal />
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
       </div>
       <h2
         tabIndex={-1}
         ref={(node) => {
-          node?.focus();
+          node?.focus({ preventScroll: true });
         }}
       >
         Session complete
       </h2>
       <p>
-        {right} of {session.attempts.length} correct · {mastered} of {rows.length} words mastered
+        {right} of {session.attempts.length} correct · {rows.length}{' '}
+        {rows.length === 1 ? 'word' : 'words'} practiced
+        {mastered > 0 && ` · ${mastered} mastered`}
       </p>
       <div className="score-line">
+        <div className="xp-total">
+          <strong>
+            <Bolt />+{right * XP_PER_CORRECT}
+          </strong>
+          XP earned
+        </div>
         <div>
           <strong>
-            {Math.round((first.filter((a) => a.correct).length / first.length) * 100)}%
+            <TargetArt />
+            {Math.round((first.filter((a) => a.correct).length * 100) / first.length)}%
           </strong>
           First try
         </div>
         <div>
-          <strong>{rows.length}</strong>Words practiced
+          <strong>
+            <Fire />
+            {progress.streak}
+          </strong>
+          Day streak
         </div>
-        <div>
-          <strong>{recovered}</strong>Correct on retry
-        </div>
+      </div>
+      <div className="progress-note">
+        <strong>
+          {levelUp
+            ? `Level ${progress.level} unlocked!`
+            : progress.remaining
+              ? `${progress.remaining} more ${progress.remaining === 1 ? 'review' : 'reviews'} to reach your goal`
+              : 'Daily goal reached!'}
+        </strong>
+        <p>
+          {levelUp
+            ? `${progress.xp} XP earned so far`
+            : `${progress.xpToNext} XP to level ${progress.level + 1}`}
+          {!!recovered && ` · ${recovered} correct on retry`}
+        </p>
       </div>
       <ul className="session-results">
         {rows.map((row) => (
@@ -214,8 +260,13 @@ function Summary({
             Practice missed words
           </button>
         )}
-        <button className="btn primary" onClick={onClose}>
-          Back to wordbook <ArrowRight />
+        {extra.length > 0 && (
+          <button className="btn primary" onClick={() => start('typing', extra)}>
+            Finish daily goal <ArrowRight />
+          </button>
+        )}
+        <button className={extra.length ? 'btn' : 'btn primary'} onClick={onClose}>
+          Done
         </button>
       </div>
     </div>
@@ -225,17 +276,28 @@ function Summary({
 function Prompt({ drill }: { drill: Drill }) {
   const { label, title, Icon } = titles[drill.kind];
   const wordPrompt = drill.kind === 'meaning' || drill.kind === 'builder';
+  const Art =
+    drill.kind === 'builder'
+      ? PuzzleArt
+      : drill.kind === 'typing' || drill.kind === 'context'
+        ? KeysArt
+        : CardsArt;
   return (
     <>
-      <div className="drill-label">
-        <Icon />
-        {label}
-        {drill.retry && <span>Retry</span>}
-        {drill.source && (
-          <span>{drill.source === 'reading' ? 'From your reading' : 'Example'}</span>
-        )}
+      <div className="question-title">
+        <div>
+          <div className="drill-label">
+            <Icon />
+            {label}
+            {drill.retry && <span>Retry</span>}
+            {drill.source && (
+              <span>{drill.source === 'reading' ? 'From your reading' : 'Example'}</span>
+            )}
+          </div>
+          <h2>{title}</h2>
+        </div>
+        <Art />
       </div>
-      <h2>{title}</h2>
       <div className={'drill-prompt' + (wordPrompt ? ' word-prompt' : '')}>
         {drill.kind === 'builder' && <small>Arrange the tiles to use</small>}
         <p>
@@ -313,6 +375,7 @@ function Builder({
 
 interface Props {
   initial: PracticeRound;
+  progress: Progress;
   words: SavedWord[];
   start: Start;
   onClose: () => void;
@@ -320,7 +383,16 @@ interface Props {
   startError: string;
 }
 
-export function Practice({ initial, words, onClose, onUpdate, start, startError }: Props) {
+export function Practice({
+  initial,
+  words,
+  progress,
+  onClose,
+  onUpdate,
+  start,
+  startError,
+}: Props) {
+  const [initialLevel] = useState(progress.level);
   const dialog = useRef<HTMLDialogElement>(null);
   const entry = useRef<HTMLInputElement>(null);
   const next = useRef<HTMLButtonElement>(null);
@@ -335,21 +407,25 @@ export function Practice({ initial, words, onClose, onUpdate, start, startError 
   const { session, questions } = round;
   const answered = feedback !== undefined;
   const count = session.attempts.length;
+  const earned = session.attempts.filter((a) => a.correct).length * XP_PER_CORRECT;
+  const combo = session.attempts.reduce((run, a) => (a.correct ? run + 1 : 0), 0);
   const index = answered ? count - 1 : count;
   const drill = questions[index];
   const typing = drill?.kind === 'typing' || drill?.kind === 'context';
   const builder = drill?.kind === 'builder';
   const input = builder ? picked.map((i) => drill.choices[i]).join(' ') : selected;
   const ready = builder ? picked.length === drill.choices.length : !!input.trim();
-  const title = session.mode === 'typing' ? 'Typing recall' : 'Daily session';
-  useEffect(() => {
+  const title = modeTitle[session.mode];
+  useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
     return () => node.close();
   }, []);
   useEffect(() => {
-    if (answered) next.current?.focus();
-    else {
+    if (answered) {
+      next.current?.focus();
+      next.current?.scrollIntoView({ block: 'nearest' });
+    } else {
       dialog.current?.scrollTo(0, 0);
       (entry.current ?? questionArea.current)?.focus({ preventScroll: true });
     }
@@ -421,6 +497,10 @@ export function Practice({ initial, words, onClose, onUpdate, start, startError 
           <span>
             {Math.min(index + 1, questions.length)} / {questions.length}
           </span>
+          <strong className="session-xp" key={earned}>
+            <Bolt />
+            {earned} XP
+          </strong>
           <button
             type="button"
             className="btn icon"
@@ -441,7 +521,7 @@ export function Practice({ initial, words, onClose, onUpdate, start, startError 
             }}
           >
             <section
-              className="exercise"
+              className={'exercise' + (answered ? (feedback ? ' is-right' : ' is-wrong') : '')}
               key={index}
               ref={questionArea}
               tabIndex={-1}
@@ -457,6 +537,7 @@ export function Practice({ initial, words, onClose, onUpdate, start, startError 
                   onChange={(e) => setSelected(e.target.value)}
                   placeholder={drill.kind === 'context' ? 'Missing word' : 'Type your answer'}
                   autoComplete="off"
+                  autoCorrect="off"
                   autoCapitalize="off"
                   spellCheck="false"
                   disabled={busy || answered}
@@ -474,6 +555,7 @@ export function Practice({ initial, words, onClose, onUpdate, start, startError 
                     <button
                       type="button"
                       key={choice}
+                      aria-keyshortcuts={String(i + 1)}
                       aria-pressed={choice === selected}
                       onClick={() => setSelected(choice)}
                       disabled={busy || answered}
@@ -511,7 +593,13 @@ export function Practice({ initial, words, onClose, onUpdate, start, startError 
                             : 'Correct'
                           : drill.retry
                             ? 'Keep practicing'
-                            : 'Try this one again later in the round'}
+                            : 'You’ll see this one again'}
+                        {feedback && (
+                          <span className="earned-xp">
+                            <Bolt />+{XP_PER_CORRECT} XP
+                          </span>
+                        )}
+                        {feedback && combo >= 2 && <span className="combo">{combo} in a row!</span>}
                       </strong>
                       <p>
                         {drill.prompt.includes('_____')
@@ -552,7 +640,14 @@ export function Practice({ initial, words, onClose, onUpdate, start, startError 
           </form>
         ) : (
           <>
-            <Summary words={words} session={session} onClose={onClose} start={start} />
+            <Summary
+              words={words}
+              progress={progress}
+              initialLevel={initialLevel}
+              session={session}
+              onClose={onClose}
+              start={start}
+            />
             {startError && <p role="alert">{startError}</p>}
           </>
         )}

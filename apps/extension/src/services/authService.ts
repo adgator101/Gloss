@@ -44,7 +44,7 @@ function getChrome(): typeof chrome | undefined {
 function canUseStorage(): boolean {
   try {
     const c = getChrome();
-    return Boolean(c?.runtime?.id && c.storage?.local);
+    return Boolean(c?.runtime?.id && c.storage?.local && c.storage.session);
   } catch {
     return false;
   }
@@ -155,7 +155,7 @@ async function readStoredToken(): Promise<StoredToken | null> {
 }
 
 async function persistAuthState(state: AuthState, token?: StoredToken): Promise<void> {
-  if (!canUseStorage()) return;
+  if (!canUseStorage()) throw new Error('Extension session storage is unavailable.');
   const cleanState: AuthState = {
     status: state.status,
     user: state.user,
@@ -446,6 +446,10 @@ export async function signInWithGoogle(options?: {
   clientId?: string;
   interactive?: boolean;
 }): Promise<AuthResponse> {
+  if (!canUseStorage()) {
+    const error = 'This browser needs extension session storage for Google sign-in.';
+    return { ok: false, state: { ...DEFAULT_AUTH_STATE, status: 'error', error }, error };
+  }
   const interactive = options?.interactive ?? true;
   const settingsClientId = options?.clientId ?? (await readSettingsClientId());
   const resolved = resolveGoogleClientId(settingsClientId);

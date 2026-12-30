@@ -152,3 +152,27 @@ export function resolveTheme(mode: ThemeMode): ResolvedTheme {
 export function getThemeTokens(mode: ThemeMode): ThemeTokens {
   return resolveTheme(mode) === 'dark' ? DARK_THEME : LIGHT_THEME;
 }
+
+// Align the popup with Studio while leaving the in-page tooltip theme independent.
+export function getPopupTokens(mode: ResolvedTheme): ThemeTokens {
+  return mode === 'dark'
+    ? {
+        ...DARK_THEME,
+        accent: '#6b4cde',
+        accentSoft: '#30275a',
+        accentBorder: '#584590',
+        accentText: '#c9bcff',
+      }
+    : {
+        ...LIGHT_THEME,
+        bg: '#f8f8fd',
+        surfaceAlt: '#f3f2fb',
+        text: '#211f3c',
+        border: '#e5e5f0',
+        accent: '#6243d8',
+        accentHover: '#4528b6',
+        accentSoft: '#f1edff',
+        accentBorder: '#dcd4ff',
+        accentText: '#5636c9',
+      };
+}

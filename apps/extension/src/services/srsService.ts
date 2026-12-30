@@ -7,6 +7,7 @@ export {
   getWordSRS,
   isDueForReview,
   reviewWordSRS,
+  scheduleReview,
   updateStatsAfterLookup,
   updateStatsAfterReview,
 } from '@gloss/core/srsService';

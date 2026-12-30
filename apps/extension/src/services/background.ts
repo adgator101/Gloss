@@ -335,8 +335,8 @@ chrome.runtime.onMessage.addListener(
               const primary = explanation[0];
               const displayWord = sanitizeWord(primary.word || text) || sanitizeWord(text) || text;
               await wordService.saveSearchToHistory(displayWord, {
-                sourceUrl: sourceUrl ?? sender.tab?.url,
-                sourceTitle: sourceTitle ?? sender.tab?.title,
+                sourceUrl,
+                sourceTitle,
                 partOfSpeech: primary.meanings?.[0]?.partOfSpeech,
                 phonetic:
                   primary.phonetic ??

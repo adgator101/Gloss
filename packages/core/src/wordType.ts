@@ -163,6 +163,9 @@ export interface LearningStats {
   lastStudyDate?: string;
   lastLookupDate?: string;
   dailyGoal: number;
+  goalUpdatedAt?: number;
+  /** Local calendar days with a review or lookup. No words or answers. */
+  activity?: { day: string; reviews: number }[];
   todayReviews: number;
   todayLookups: number;
   updatedAt?: number;

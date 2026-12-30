@@ -256,3 +256,30 @@ test('encrypted backups and Drive retain practice records while legacy sync omit
   assert.deepEqual(mergeSyncPayloads(local, remote).payload.practice, data.practice);
   assert.deepEqual(local.practice, journal);
 });
+
+test('focused sentence rounds find usable sentences beyond the first eight and retry a miss', () => {
+  const noContext = Array.from({ length: 10 }, (_, i) => ({
+    ...words[0],
+    word: 'word' + i,
+    example: undefined,
+    savedAt: now - 200,
+  }));
+  assert.throws(() => startPractice(noContext, 'builder'), /sentence/);
+  const items = [...noContext, words[0], { ...words[2], deletedAt: now }];
+  const round = startPractice(items, 'builder', [], now, rng);
+  assert.equal(round.questions.length, 1);
+  const question = round.questions[0];
+  assert.equal(question.kind, 'builder');
+  assert.equal(question.answer, words[0].example);
+  const missed = gradePractice(round, items, initial, '', now);
+  assert.equal(missed.round.questions[1].retry, true);
+  const retry = gradePractice(
+    missed.round,
+    missed.savedWords,
+    missed.stats,
+    question.answer,
+    now + 1,
+  );
+  assert.equal(retry.round.session.completedAt, now + 1);
+  assert.equal(retry.stats.correctReviews, 1);
+});

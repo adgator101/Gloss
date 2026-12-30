@@ -1,3 +1,4 @@
+import { withLegacyGoal } from '@gloss/core';
 import {
   decryptPractice,
   encryptPractice,
@@ -155,10 +156,13 @@ async function readLocalSyncPayload(
     ...((data[STORAGE_KEYS.settings] as Partial<ExtensionSettings> | undefined) ?? {}),
   };
 
-  const stats: LearningStats = {
-    ...DEFAULT_LEARNING_STATS,
-    ...((data[STORAGE_KEYS.learningStats] as Partial<LearningStats> | undefined) ?? {}),
-  };
+  const stats: LearningStats = withLegacyGoal(
+    {
+      ...DEFAULT_LEARNING_STATS,
+      ...((data[STORAGE_KEYS.learningStats] as Partial<LearningStats> | undefined) ?? {}),
+    },
+    settings.dailyReviewGoal,
+  );
 
   const maxWordTs = savedWords.reduce((max, w) => Math.max(max, getWordMaxTimestamp(w)), 0);
   const lastModifiedAt = Math.max(

@@ -41,3 +41,7 @@ gloss-recovery-key*.txt
 gloss-wordbook*.json
 gloss-wordbook*.csv
 gloss-wordbook*.tsv
+
+# Local browser test reports
+/test-results/
+/playwright-report/

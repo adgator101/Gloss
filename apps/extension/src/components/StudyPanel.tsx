@@ -1,9 +1,9 @@
+import { XP_PER_CORRECT } from '@gloss/core';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   GraduationCap,
   HelpCircle,
-  Keyboard,
   Layers,
   RotateCcw,
   Sparkles,
@@ -47,13 +47,12 @@ export const StudyPanel = ({
   onOpenLookup,
 }: StudyPanelProps) => {
   const [mode, setMode] = useState<StudyMode>('flashcards');
-  const [practiceAll, setPracticeAll] = useState(false);
+  // Saving a review reorders storage. Track remaining words by name, not index.
+  const [practiceDeck, setPracticeDeck] = useState<Set<string> | null>(null);
 
   // Flashcard state (keyed by word so switching cards resets cleanly without effects)
-  const [cardIndex, setCardIndex] = useState(0);
   const [flippedWordKey, setFlippedWordKey] = useState<string | null>(null);
   const [sessionReviewed, setSessionReviewed] = useState(0);
-  const [sessionTotal, setSessionTotal] = useState(0);
   const [isRating, setIsRating] = useState(false);
   const [rateErrorState, setRateErrorState] = useState<{ key: string; message: string } | null>(
     null,
@@ -66,18 +65,19 @@ export const StudyPanel = ({
   const [missedWords, setMissedWords] = useState<SavedWord[]>([]);
   const [quizCorrect, setQuizCorrect] = useState(0);
   const [quizDone, setQuizDone] = useState(false);
+  const [quizError, setQuizError] = useState('');
 
   const activeWords = useMemo(() => savedWords.filter((w) => !w.deletedAt), [savedWords]);
   const dueWords = useMemo(() => getDueWords(activeWords), [activeWords]);
-  const deck = practiceAll ? activeWords : dueWords;
-  const currentCard = deck[cardIndex] ?? deck[0] ?? null;
+  const deck = practiceDeck ? activeWords.filter((word) => practiceDeck.has(word.word)) : dueWords;
+  const currentCard = deck[0] ?? null;
   const currentCardKey = currentCard?.word.toLowerCase() ?? null;
   const isFlipped = currentCardKey !== null && flippedWordKey === currentCardKey;
   const rateError =
     currentCardKey !== null && rateErrorState?.key === currentCardKey
       ? rateErrorState.message
       : null;
-  const effectiveSessionTotal = Math.max(sessionTotal, sessionReviewed + deck.length);
+  const effectiveSessionTotal = sessionReviewed + deck.length;
 
   const toggleFlip = useCallback(() => {
     if (!currentCardKey) return;
@@ -97,7 +97,25 @@ export const StudyPanel = ({
     setMissedWords([]);
     setQuizCorrect(0);
     setQuizDone(false);
+    setQuizError('');
   }, []);
+
+  async function answerQuiz(question: QuizQuestion, option: string) {
+    if (isRating || selectedOption !== null) return;
+    setIsRating(true);
+    setQuizError('');
+    const correct = option === question.correctAnswer;
+    try {
+      await onRateWord(question.sourceWord.word, correct ? 'good' : 'again');
+      setSelectedOption(option);
+      if (correct) setQuizCorrect((count) => count + 1);
+      else setMissedWords((words) => [...words, question.sourceWord]);
+    } catch (error) {
+      setQuizError(error instanceof Error ? error.message : 'Failed to save review.');
+    } finally {
+      setIsRating(false);
+    }
+  }
 
   const handleRate = useCallback(
     async (rating: SRSRating) => {
@@ -108,11 +126,12 @@ export const StudyPanel = ({
         await onRateWord(currentCard.word, rating);
         setSessionReviewed((prev) => prev + 1);
         setFlippedWordKey(null);
-        if (practiceAll) {
-          setCardIndex((prev) => prev + 1);
-        } else {
-          setCardIndex(0);
-        }
+        setPracticeDeck((remaining) => {
+          if (!remaining) return null;
+          const next = new Set(remaining);
+          next.delete(currentCard.word);
+          return next;
+        });
       } catch (err) {
         setRateErrorState({
           key: currentCardKey,
@@ -122,7 +141,7 @@ export const StudyPanel = ({
         setIsRating(false);
       }
     },
-    [currentCard, currentCardKey, isRating, onRateWord, practiceAll],
+    [currentCard, currentCardKey, isRating, onRateWord],
   );
 
   // Keyboard shortcuts for flashcards: Space to flip, 1-4 to rate when flipped
@@ -130,7 +149,8 @@ export const StudyPanel = ({
     if (mode !== 'flashcards' || !currentCard) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (e.repeat || target?.closest('input, textarea, select') || e.defaultPrevented) return;
+      if (e.code === 'Space' && target?.closest('button')) return;
       if (e.code === 'Space') {
         e.preventDefault();
         toggleFlip();
@@ -161,7 +181,7 @@ export const StudyPanel = ({
           borderRadius: 16,
           border: `1px dashed ${tokens.border}`,
           background: tokens.surface,
-          padding: '32px 20px',
+          padding: '20px',
           textAlign: 'center',
         }}
       >
@@ -171,7 +191,7 @@ export const StudyPanel = ({
           style={{ margin: '0 auto 10px auto', display: 'block' }}
         />
         <div style={{ fontSize: 14.5, fontWeight: 700, color: tokens.text }}>
-          Ready to build your vocabulary
+          Practice your own words
         </div>
         <p
           style={{
@@ -223,42 +243,6 @@ export const StudyPanel = ({
       className="gloss-panel-enter"
       style={{ display: 'flex', flexDirection: 'column', gap: 11 }}
     >
-      <div style={{ display: 'flex', gap: 8 }}>
-        {(['daily', 'typing'] as const).map((practiceMode) => {
-          const Icon = practiceMode === 'typing' ? Keyboard : GraduationCap;
-          return (
-            <button
-              type="button"
-              key={practiceMode}
-              className="gloss-interactive"
-              title="Open in Gloss Studio"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-                padding: '8px 4px',
-                flex: 1,
-                color: tokens.accentText,
-                background: tokens.accentSoft,
-                borderRadius: 9,
-                border: `1px solid ${tokens.accentBorder}`,
-                fontSize: 12,
-                fontWeight: 650,
-                cursor: 'pointer',
-              }}
-              onClick={() =>
-                void chrome.tabs.create({
-                  url: chrome.runtime.getURL('studio/index.html#' + practiceMode),
-                })
-              }
-            >
-              <Icon size={14} />
-              {practiceMode === 'daily' ? 'Daily session' : 'Typing recall'}
-            </button>
-          );
-        })}
-      </div>
       {/* Mode Toggle */}
       <div
         role="tablist"
@@ -289,6 +273,7 @@ export const StudyPanel = ({
               key={id}
               type="button"
               role="tab"
+              disabled={isRating}
               aria-selected={active}
               onClick={() => {
                 setMode(id);
@@ -328,7 +313,7 @@ export const StudyPanel = ({
       {/* ─── FLASHCARDS MODE ─── */}
       {mode === 'flashcards' && (
         <>
-          {!currentCard || (practiceAll && cardIndex >= deck.length) ? (
+          {!currentCard ? (
             <div
               style={{
                 borderRadius: 16,
@@ -363,10 +348,8 @@ export const StudyPanel = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setPracticeAll(true);
-                    setCardIndex(0);
+                    setPracticeDeck(new Set(activeWords.map((word) => word.word)));
                     setSessionReviewed(0);
-                    setSessionTotal(activeWords.length);
                   }}
                   style={{
                     border: `1px solid ${tokens.border}`,
@@ -416,7 +399,7 @@ export const StudyPanel = ({
                     color: tokens.textMuted,
                   }}
                 >
-                  <span>{practiceAll ? 'Practice mode' : `${dueWords.length} due`}</span>
+                  <span>{practiceDeck ? 'Practice mode' : `${dueWords.length} due`}</span>
                   <span>
                     {sessionReviewed} reviewed
                     {effectiveSessionTotal > 0
@@ -445,36 +428,175 @@ export const StudyPanel = ({
               </div>
 
               {/* Card */}
-              <div
-                role="button"
-                tabIndex={0}
-                aria-label={
-                  isFlipped
-                    ? 'Flashcard answer. Press Space to flip back'
-                    : 'Flashcard word. Press Space to reveal definition'
-                }
-                onClick={toggleFlip}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    toggleFlip();
+              <div style={{ position: 'relative' }}>
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-keyshortcuts="Space"
+                  aria-description={
+                    isFlipped
+                      ? 'Press Space to flip back.'
+                      : 'Press Space to reveal the definition.'
                   }
-                }}
-                style={{
-                  minHeight: 196,
-                  borderRadius: 16,
-                  border: `1px solid ${isFlipped ? tokens.accentBorder : tokens.border}`,
-                  background: tokens.surface,
-                  boxShadow: tokens.elevationMd,
-                  padding: '18px 16px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                  userSelect: 'none',
-                  position: 'relative',
-                }}
-              >
+                  onClick={toggleFlip}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      toggleFlip();
+                    }
+                  }}
+                  style={{
+                    minHeight: 174,
+                    borderRadius: 16,
+                    border: `1px solid ${isFlipped ? tokens.accentBorder : tokens.border}`,
+                    background: tokens.surface,
+                    boxShadow: tokens.elevationMd,
+                    padding: '18px 16px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                    position: 'relative',
+                  }}
+                >
+                  {!isFlipped ? (
+                    <div style={{ textAlign: 'center', padding: '14px 0' }}>
+                      <div
+                        style={{
+                          fontSize: 29,
+                          fontFamily: 'Georgia, serif',
+                          fontWeight: 500,
+                          letterSpacing: '-0.03em',
+                          color: tokens.text,
+                          wordBreak: 'break-word',
+                        }}
+                      >
+                        {currentCard.word}
+                      </div>
+                      {currentCard.phonetic && (
+                        <div
+                          style={{
+                            marginTop: 6,
+                            fontSize: 13,
+                            color: tokens.accentText,
+                            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, monospace',
+                          }}
+                        >
+                          {currentCard.phonetic}
+                        </div>
+                      )}
+                      <div
+                        style={{
+                          marginTop: 18,
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: tokens.textSubtle,
+                        }}
+                      >
+                        Click or press Space to reveal
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          flexWrap: 'wrap',
+                          paddingRight: 27,
+                          overflowWrap: 'anywhere',
+                        }}
+                      >
+                        <span style={{ fontSize: 16, fontWeight: 800, color: tokens.text }}>
+                          {currentCard.word}
+                        </span>
+                        {currentCard.partOfSpeech && (
+                          <span
+                            style={{
+                              fontSize: 10,
+                              fontWeight: 700,
+                              textTransform: 'uppercase',
+                              padding: '1px 6px',
+                              borderRadius: 5,
+                              background: tokens.accentSoft,
+                              color: tokens.accentText,
+                            }}
+                          >
+                            {currentCard.partOfSpeech}
+                          </span>
+                        )}
+                      </div>
+
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: 13.5,
+                          lineHeight: 1.5,
+                          color: tokens.textSecondary,
+                        }}
+                      >
+                        {currentCard.definition || 'No definition saved.'}
+                      </p>
+
+                      {currentCard.example && (
+                        <blockquote
+                          style={{
+                            margin: 0,
+                            paddingLeft: 9,
+                            borderLeft: `2px solid ${tokens.accentBorder}`,
+                            fontSize: 12,
+                            lineHeight: 1.45,
+                            color: tokens.textMuted,
+                            fontStyle: 'italic',
+                          }}
+                        >
+                          &ldquo;{currentCard.example}&rdquo;
+                        </blockquote>
+                      )}
+
+                      {currentCard.contextSentence && (
+                        <div
+                          style={{
+                            padding: '6px 8px',
+                            borderRadius: 7,
+                            background: tokens.surfaceAlt,
+                            fontSize: 11.5,
+                            color: tokens.textMuted,
+                            lineHeight: 1.4,
+                          }}
+                        >
+                          <strong
+                            style={{
+                              color: tokens.textSubtle,
+                              fontSize: 9.5,
+                              textTransform: 'uppercase',
+                            }}
+                          >
+                            Context:{' '}
+                          </strong>
+                          {currentCard.contextSentence}
+                        </div>
+                      )}
+
+                      {currentCard.notes && (
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            color: tokens.textSecondary,
+                            borderTop: `1px solid ${tokens.borderSubtle}`,
+                            paddingTop: 6,
+                          }}
+                        >
+                          <strong style={{ color: tokens.textSubtle, fontSize: 10 }}>Note: </strong>
+                          {currentCard.notes}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
                 <div
                   style={{
                     position: 'absolute',
@@ -489,10 +611,7 @@ export const StudyPanel = ({
                     <button
                       type="button"
                       aria-label={`Pronounce ${currentCard.word}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleSpeakCard(currentCard);
-                      }}
+                      onClick={() => handleSpeakCard(currentCard)}
                       style={{
                         width: 28,
                         height: 28,
@@ -510,136 +629,7 @@ export const StudyPanel = ({
                     </button>
                   )}
                 </div>
-
-                {!isFlipped ? (
-                  <div style={{ textAlign: 'center', padding: '14px 0' }}>
-                    <div
-                      style={{
-                        fontSize: 24,
-                        fontWeight: 800,
-                        letterSpacing: '-0.03em',
-                        color: tokens.text,
-                        wordBreak: 'break-word',
-                      }}
-                    >
-                      {currentCard.word}
-                    </div>
-                    {currentCard.phonetic && (
-                      <div
-                        style={{
-                          marginTop: 6,
-                          fontSize: 13,
-                          color: tokens.accentText,
-                          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, monospace',
-                        }}
-                      >
-                        {currentCard.phonetic}
-                      </div>
-                    )}
-                    <div
-                      style={{
-                        marginTop: 18,
-                        fontSize: 11,
-                        fontWeight: 600,
-                        color: tokens.textSubtle,
-                      }}
-                    >
-                      Click or press Space to reveal
-                    </div>
-                  </div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-                    <div
-                      style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
-                    >
-                      <span style={{ fontSize: 16, fontWeight: 800, color: tokens.text }}>
-                        {currentCard.word}
-                      </span>
-                      {currentCard.partOfSpeech && (
-                        <span
-                          style={{
-                            fontSize: 10,
-                            fontWeight: 700,
-                            textTransform: 'uppercase',
-                            padding: '1px 6px',
-                            borderRadius: 5,
-                            background: tokens.accentSoft,
-                            color: tokens.accentText,
-                          }}
-                        >
-                          {currentCard.partOfSpeech}
-                        </span>
-                      )}
-                    </div>
-
-                    <p
-                      style={{
-                        margin: 0,
-                        fontSize: 13.5,
-                        lineHeight: 1.5,
-                        color: tokens.textSecondary,
-                      }}
-                    >
-                      {currentCard.definition || 'No definition saved.'}
-                    </p>
-
-                    {currentCard.example && (
-                      <blockquote
-                        style={{
-                          margin: 0,
-                          paddingLeft: 9,
-                          borderLeft: `2px solid ${tokens.accentBorder}`,
-                          fontSize: 12,
-                          lineHeight: 1.45,
-                          color: tokens.textMuted,
-                          fontStyle: 'italic',
-                        }}
-                      >
-                        &ldquo;{currentCard.example}&rdquo;
-                      </blockquote>
-                    )}
-
-                    {currentCard.contextSentence && (
-                      <div
-                        style={{
-                          padding: '6px 8px',
-                          borderRadius: 7,
-                          background: tokens.surfaceAlt,
-                          fontSize: 11.5,
-                          color: tokens.textMuted,
-                          lineHeight: 1.4,
-                        }}
-                      >
-                        <strong
-                          style={{
-                            color: tokens.textSubtle,
-                            fontSize: 9.5,
-                            textTransform: 'uppercase',
-                          }}
-                        >
-                          Context:{' '}
-                        </strong>
-                        {currentCard.contextSentence}
-                      </div>
-                    )}
-
-                    {currentCard.notes && (
-                      <div
-                        style={{
-                          fontSize: 11.5,
-                          color: tokens.textSecondary,
-                          borderTop: `1px solid ${tokens.borderSubtle}`,
-                          paddingTop: 6,
-                        }}
-                      >
-                        <strong style={{ color: tokens.textSubtle, fontSize: 10 }}>Note: </strong>
-                        {currentCard.notes}
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
-
               {rateError && (
                 <div
                   role="alert"
@@ -661,6 +651,7 @@ export const StudyPanel = ({
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
                   {RATINGS.map(({ key, shortcut, label }) => {
                     const preview = reviewWordSRS(getWordSRS(currentCard), key);
+                    const early = key !== 'again' && !dueWords.includes(currentCard);
                     const c = ratingColor(key);
                     return (
                       <button
@@ -683,8 +674,8 @@ export const StudyPanel = ({
                         }}
                       >
                         <span style={{ fontSize: 12, fontWeight: 700 }}>{label}</span>
-                        <span style={{ fontSize: 10, opacity: 0.88 }}>
-                          {formatInterval(preview.interval)} &middot; {shortcut}
+                        <span style={{ fontSize: 10, fontWeight: 600 }}>
+                          {early ? 'On time' : formatInterval(preview.interval)} &middot; {shortcut}
                         </span>
                       </button>
                     );
@@ -753,7 +744,7 @@ export const StudyPanel = ({
               }}
             >
               <div style={{ fontSize: 28, fontWeight: 800, color: tokens.accentText }}>
-                {quizCorrect}/{quizQuestions.length}
+                {quizCorrect}/{quizQuestions.length} · +{quizCorrect * XP_PER_CORRECT} XP
               </div>
               <div style={{ fontSize: 14, fontWeight: 700, color: tokens.text, marginTop: 4 }}>
                 {quizCorrect === quizQuestions.length ? 'Perfect score!' : 'Quiz complete'}
@@ -846,14 +837,14 @@ export const StudyPanel = ({
                     >
                       {q.type === 'context'
                         ? 'Fill in the blank'
-                        : q.type === 'word'
+                        : q.type === 'meaning'
                           ? 'Choose the meaning'
                           : 'Choose the word'}
                     </div>
                     <div
                       style={{
-                        fontSize: q.type === 'word' ? 18 : 13.5,
-                        fontWeight: q.type === 'word' ? 800 : 600,
+                        fontSize: q.type === 'meaning' ? 18 : 13.5,
+                        fontWeight: q.type === 'meaning' ? 800 : 600,
                         color: tokens.text,
                         lineHeight: 1.45,
                       }}
@@ -902,19 +893,8 @@ export const StudyPanel = ({
                         <button
                           key={opt}
                           type="button"
-                          disabled={answered}
-                          onClick={() => {
-                            setSelectedOption(opt);
-                            if (opt === q.correctAnswer) {
-                              setQuizCorrect((c) => c + 1);
-                            } else {
-                              setMissedWords((prev) =>
-                                prev.some((w) => w.word === q.sourceWord.word)
-                                  ? prev
-                                  : [...prev, q.sourceWord],
-                              );
-                            }
-                          }}
+                          disabled={answered || isRating}
+                          onClick={() => void answerQuiz(q, opt)}
                           className="gloss-interactive"
                           style={{
                             width: '100%',
@@ -946,6 +926,28 @@ export const StudyPanel = ({
                     })}
                   </div>
 
+                  {quizError && (
+                    <p role="alert" style={{ color: tokens.danger }}>
+                      {quizError}
+                    </p>
+                  )}
+                  {answered && (
+                    <p
+                      role="status"
+                      style={{
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color:
+                          selectedOption === q.correctAnswer
+                            ? tokens.success
+                            : tokens.textSecondary,
+                      }}
+                    >
+                      {selectedOption === q.correctAnswer
+                        ? `Correct! +${XP_PER_CORRECT} XP`
+                        : `Answer · ${q.correctAnswer}`}
+                    </p>
+                  )}
                   {answered && (
                     <button
                       type="button"

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { KeyRound, LockKeyhole, X } from 'lucide-react';
 import { exportEncryptedVault, importEncryptedVault, type VaultData } from '@gloss/core/vault';
 import { downloadFile } from './files.ts';
@@ -23,7 +23,7 @@ export function BackupDialog({ action, data, dark, notice, onClose, onRestore }:
   const [backup, setBackup] = useState<Awaited<ReturnType<typeof exportEncryptedVault>>>();
   const creating = action === 'export';
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = dialog.current!;
     node.showModal();
     return () => node.close();

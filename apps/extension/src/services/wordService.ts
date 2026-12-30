@@ -2,6 +2,7 @@ import {
   buildLookupCandidates,
   entryToSavedWord,
   getPhoneticText,
+  isSafeHttpUrl,
   MAX_WORD_LENGTH,
   normalizeAudioUrl,
   preferAccent,
@@ -14,7 +15,14 @@ import {
   normalizeFreeDictionary,
   normalizeWiktionary,
 } from '@gloss/core/dictionarySources';
-import { decryptPractice, encryptPractice, mergePractice, type PracticeSession } from '@gloss/core';
+import {
+  changeDailyGoal,
+  withLegacyGoal,
+  decryptPractice,
+  encryptPractice,
+  mergePractice,
+  type PracticeSession,
+} from '@gloss/core';
 import { mergeImport, mergeStats } from '@gloss/core/syncMerge';
 export * from '@gloss/core/dictionary';
 import { DEFAULT_LEARNING_STATS, DEFAULT_SETTINGS } from '../types/wordType.ts';
@@ -36,7 +44,7 @@ import type {
   ThemeMode,
 } from '../types/wordType.ts';
 import { formatSavedWordsCsv as exportFormatSavedWordsCsv } from './exportService.ts';
-import { reviewWordSRS, updateStatsAfterLookup, updateStatsAfterReview } from './srsService.ts';
+import { scheduleReview, updateStatsAfterLookup, updateStatsAfterReview } from './srsService.ts';
 
 const FREE_DICTIONARY_API_URL = 'https://api.dictionaryapi.dev/api/v2/entries/en/';
 const WIKTIONARY_API_URL = 'https://en.wiktionary.org/api/rest_v1/page/definition/';
@@ -607,6 +615,31 @@ const getSearchHistory = async (): Promise<string[]> => {
   }
 };
 
+// The popup, right-click menu and content scripts can hold different snapshots
+// of the preference. Check it at the write boundary, including on a re-save.
+async function captureContext(
+  meta?: Pick<SaveWordMeta, 'sourceUrl' | 'sourceTitle' | 'contextSentence'>,
+) {
+  try {
+    const result = await chrome.storage.local.get(SETTINGS_KEY);
+    const settings = result[SETTINGS_KEY] as Partial<ExtensionSettings> | undefined;
+    if (settings?.saveContextSentence === false) return null;
+  } catch {
+    return null;
+  }
+  const url = meta?.sourceUrl;
+  let sourceUrl: string | undefined;
+  if (url && url.length <= 2048 && isSafeHttpUrl(url)) {
+    const parsed = new URL(url);
+    if (!parsed.username && !parsed.password) sourceUrl = url;
+  }
+  return {
+    sourceUrl,
+    sourceTitle: meta?.sourceTitle?.slice(0, 500),
+    contextSentence: meta?.contextSentence?.slice(0, 16_000),
+  };
+}
+
 const saveSearchToHistory = async (rawWord: string, meta?: HistoryMeta): Promise<string[]> => {
   const cleaned = sanitizeWord(rawWord);
   if (!cleaned || !canUseStorage()) return getSearchHistory();
@@ -615,6 +648,9 @@ const saveSearchToHistory = async (rawWord: string, meta?: HistoryMeta): Promise
     const lowerKey = cleaned.toLowerCase();
     const existingEntries = await getLookupHistoryEntries();
     const previous = existingEntries.find((item) => item.word.toLowerCase() === lowerKey);
+    const context = await captureContext(meta);
+    const sourceUrl = context?.sourceUrl ?? previous?.sourceUrl;
+    const sourceTitle = context?.sourceTitle ?? previous?.sourceTitle;
     const now = Date.now();
 
     // Preserve proper casing: prefer incoming casing if it has uppercase letters, else previous.
@@ -625,12 +661,8 @@ const saveSearchToHistory = async (rawWord: string, meta?: HistoryMeta): Promise
       word: displayWord,
       lookedUpAt: now,
       count: (previous?.count ?? 0) + 1,
-      ...((meta?.sourceUrl ?? previous?.sourceUrl)
-        ? { sourceUrl: meta?.sourceUrl ?? previous?.sourceUrl }
-        : {}),
-      ...((meta?.sourceTitle ?? previous?.sourceTitle)
-        ? { sourceTitle: meta?.sourceTitle ?? previous?.sourceTitle }
-        : {}),
+      ...(sourceUrl ? { sourceUrl } : {}),
+      ...(sourceTitle ? { sourceTitle } : {}),
       ...((meta?.partOfSpeech ?? previous?.partOfSpeech)
         ? { partOfSpeech: meta?.partOfSpeech ?? previous?.partOfSpeech }
         : {}),
@@ -848,7 +880,13 @@ const toggleSavedWord = async (
       );
     } else {
       saved = true;
-      const newItem = entryToSavedWord(entry, meta);
+      const context = await captureContext(meta);
+      const newItem = entryToSavedWord(entry, {
+        ...meta,
+        sourceUrl: context?.sourceUrl,
+        sourceTitle: context?.sourceTitle,
+        contextSentence: context?.contextSentence,
+      });
       if (existingIdx >= 0) {
         // Re-save over a previous tombstone, clearing deletedAt.
         const prev = raw[existingIdx];
@@ -859,6 +897,11 @@ const toggleSavedWord = async (
           updatedAt: now,
         };
         delete revived.deletedAt;
+        if (!context) {
+          delete revived.contextSentence;
+          delete revived.sourceTitle;
+          delete revived.sourceUrl;
+        }
         nextRaw = [revived, ...raw.filter((_, idx) => idx !== existingIdx)];
       } else {
         nextRaw = [newItem, ...raw];
@@ -974,22 +1017,30 @@ const clearSavedWords = async (): Promise<void> => {
 
 /* ─── Learning Stats & SRS Reviews ─── */
 
+function readStats(result: Record<string, unknown>) {
+  const raw = result[LEARNING_STATS_KEY] as Partial<LearningStats> | undefined;
+  return withLegacyGoal(
+    { ...DEFAULT_LEARNING_STATS, ...raw },
+    (result[SETTINGS_KEY] as Partial<ExtensionSettings>)?.dailyReviewGoal,
+  );
+}
+
 export const getLearningStats = async (): Promise<LearningStats> => {
   if (!canUseStorage()) return { ...DEFAULT_LEARNING_STATS };
   try {
-    const result = await chrome.storage.local.get(LEARNING_STATS_KEY);
-    const raw = result[LEARNING_STATS_KEY] as Partial<LearningStats> | undefined;
-    if (!raw || typeof raw !== 'object') {
-      return { ...DEFAULT_LEARNING_STATS };
-    }
-    return {
-      ...DEFAULT_LEARNING_STATS,
-      ...raw,
-    };
+    const result = await chrome.storage.local.get([LEARNING_STATS_KEY, SETTINGS_KEY]);
+    return readStats(result);
   } catch {
     return { ...DEFAULT_LEARNING_STATS };
   }
 };
+
+export const setDailyGoal = (goal: number) =>
+  withStorageLock(LEARNING_STATS_KEY, async () => {
+    const next = changeDailyGoal(await getLearningStats(), goal);
+    if (canUseStorage()) await chrome.storage.local.set({ [LEARNING_STATS_KEY]: next });
+    return next;
+  });
 
 export const saveLearningStats = async (stats: LearningStats): Promise<LearningStats> => {
   return withStorageLock(LEARNING_STATS_KEY, async () => {
@@ -1009,47 +1060,31 @@ export const recordWordReview = async (
   word: string,
   rating: SRSRating,
 ): Promise<{ word: SavedWord | null; stats: LearningStats; list: SavedWord[] }> => {
-  const now = Date.now();
-  const updatedWord = await withStorageLock(SAVED_WORDS_KEY, async () => {
-    if (!canUseStorage()) return { item: null as SavedWord | null, list: [] as SavedWord[] };
-    const raw = await getAllSavedWordsRaw();
-    const key = word.trim().toLowerCase();
-    const idx = raw.findIndex((item) => item.word.trim().toLowerCase() === key && !item.deletedAt);
-    if (idx < 0) {
-      return { item: null as SavedWord | null, list: raw.filter((w) => !w.deletedAt) };
-    }
-    const nextSrs = reviewWordSRS(raw[idx].srs, rating, now);
-    const updatedItem: SavedWord = {
-      ...raw[idx],
-      srs: nextSrs,
-      updatedAt: now,
-    };
-    const nextRaw = raw.map((entry, i) => (i === idx ? updatedItem : entry));
-    const capped = capSavedWordList(nextRaw);
-    await chrome.storage.local.set({ [SAVED_WORDS_KEY]: capped });
-    return {
-      item: updatedItem,
-      list: capped.filter((entry) => !entry.deletedAt),
-    };
-  });
-
-  const stats = await withStorageLock(LEARNING_STATS_KEY, async () => {
-    const current = await getLearningStats();
-    const next = {
-      ...updateStatsAfterReview(current, rating, now),
-      updatedAt: now,
-    };
-    if (canUseStorage()) {
-      await chrome.storage.local.set({ [LEARNING_STATS_KEY]: next });
-    }
-    return next;
-  });
-
-  return {
-    word: updatedWord.item,
-    stats,
-    list: updatedWord.list,
-  };
+  return withStorageLock(SAVED_WORDS_KEY, () =>
+    withStorageLock(LEARNING_STATS_KEY, async () => {
+      if (!canUseStorage()) throw new Error('Could not save this review.');
+      const stored = await chrome.storage.local.get([
+        SAVED_WORDS_KEY,
+        LEARNING_STATS_KEY,
+        SETTINGS_KEY,
+      ]);
+      const current = readStats(stored);
+      const raw = stored[SAVED_WORDS_KEY] as SavedWord[] | undefined;
+      if (!Array.isArray(raw)) throw new Error('Could not read your existing wordbook.');
+      const key = word.trim().toLowerCase();
+      const item = raw.find((entry) => entry.word.trim().toLowerCase() === key && !entry.deletedAt);
+      if (!item) {
+        return { word: null, stats: current, list: raw.filter((entry) => !entry.deletedAt) };
+      }
+      const now = Date.now();
+      const updated = { ...item, srs: scheduleReview(item.srs, rating, now), updatedAt: now };
+      const list = capSavedWordList(raw.map((entry) => (entry === item ? updated : entry)));
+      const stats = updateStatsAfterReview(current, rating, now);
+      // One write lets other extension pages observe the schedule and XP together.
+      await chrome.storage.local.set({ [SAVED_WORDS_KEY]: list, [LEARNING_STATS_KEY]: stats });
+      return { word: updated, stats, list: list.filter((entry) => !entry.deletedAt) };
+    }),
+  );
 };
 
 export const incrementLookupStat = async (): Promise<LearningStats> => {
@@ -1194,6 +1229,7 @@ export const wordService = {
   clearDictionaryCache,
   getLearningStats,
   saveLearningStats,
+  setDailyGoal,
   recordWordReview,
   incrementLookupStat,
 };

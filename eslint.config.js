@@ -15,7 +15,7 @@ export default defineConfig([
     '**/.vercel',
   ]),
   {
-    files: ['apps/**/*.{ts,tsx}', 'packages/**/*.{ts,tsx}'],
+    files: ['apps/**/*.{ts,tsx}', 'packages/**/*.{ts,tsx}', 'e2e/**/*.ts', 'playwright.config.ts'],
     extends: [
       js.configs.recommended,
       tseslint.configs.recommended,
@@ -30,6 +30,18 @@ export default defineConfig([
     files: ['apps/*/tests/**/*.{ts,tsx}'],
     languageOptions: {
       globals: globals.node,
+    },
+  },
+  {
+    files: ['e2e/firefox/*.mjs'],
+    extends: [js.configs.recommended],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['e2e/firefox/*.js'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.webextensions },
     },
   },
 ]);
