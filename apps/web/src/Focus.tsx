@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  CircleCheck,
   Clock3,
   PencilLine,
   Play,
@@ -15,10 +16,12 @@ import {
   focusWord,
   practiceKey,
   startWordPractice,
+  studyDay,
   XP_PER_CORRECT,
   type Drill,
   type learningProgress,
   type PracticeRound,
+  type PracticeSession,
   type SavedWord,
   type WordProgress,
 } from '@gloss/core';
@@ -30,6 +33,8 @@ import './focus.css';
 
 interface FocusProps {
   word?: SavedWord;
+  caughtUp?: boolean;
+  focus?: { last: boolean; advance: (session: PracticeSession) => void };
   words: SavedWord[];
   now: number;
   busy: boolean;
@@ -37,13 +42,13 @@ interface FocusProps {
   activity: ReturnType<typeof useWordProgress>;
   startDaily: () => void;
   edit: (item: SavedWord) => void;
-  addSentence: (item: SavedWord, draft?: string) => void;
+  addSentence: (item: SavedWord, draft?: string, finishedWord?: PracticeSession) => void;
   saveStarter: () => void;
   onAnswer: (round: PracticeRound, answer: string, item: SavedWord) => Promise<PracticeRound>;
   onPick: (item: SavedWord) => void;
 }
 
-function Sentence({ word, text }: { word: string; text: string }) {
+export function Sentence({ word, text }: { word: string; text: string }) {
   const sentence = text.trim();
   const at = sentence.includes('_____')
     ? -1
@@ -457,6 +462,7 @@ function FocusRound({
   edit,
   addSentence,
   progress,
+  focus,
 }: StudyProps) {
   const [round, setRound] = useState(() => startWordPractice(word, words, skills, now));
   const [later] = useState(
@@ -471,17 +477,24 @@ function FocusRound({
   const index = session.attempts.length;
   const previous = questions[index - 1];
   const next = questions[index];
-  const another = focusWord(words, now, practiceKey(word.word));
+  const another =
+    stage === 'done' && !focus ? focusWord(words, now, practiceKey(word.word)) : undefined;
+  const advance = focus && (
+    <button className="btn primary" onClick={() => focus.advance(session)}>
+      {focus.last ? 'See recap' : 'Next word'} <ArrowRight />
+    </button>
+  );
   const reference = questions.find((q) => q.kind === 'phrase');
   const example = reference?.prompt.replaceAll('_____', () => reference.answer);
   const usage = stage === 'write' || (stage === 'exercise' && drillSkill(next.kind) === 'usage');
   const active =
     stage === 'exercise' ? (later && index === 0 ? 'later' : drillSkill(next.kind)) : undefined;
   const due = !!word.srs && word.srs.status !== 'new' && word.srs.dueAt <= now;
+  const focused = !!focus;
   useEffect(() => {
     const el = article.current;
     if (!el || document.querySelector('dialog[open]')) return;
-    if (!index) {
+    if (!index && !focused) {
       // Scope number shortcuts to the exercise without preselecting an answer.
       if (document.activeElement === document.body) el.focus({ preventScroll: true });
       return;
@@ -490,8 +503,8 @@ function FocusRound({
       'input,textarea,.focus-options button,.tile-bank button,.focus-actions .primary',
     );
     (target ?? el).focus({ preventScroll: true });
-    el.scrollIntoView({ block: 'nearest' });
-  }, [index, stage]);
+    if (index) el.scrollIntoView({ block: 'nearest' });
+  }, [index, stage, focused]);
 
   async function submit(value: string) {
     if (saving.current || busy || stage !== 'exercise') return;
@@ -565,6 +578,13 @@ function FocusRound({
                 <button className="btn primary" onClick={() => setStage('exercise')}>
                   {nextLabel(next)} <ArrowRight />
                 </button>
+              ) : focus ? (
+                <>
+                  {advance}
+                  <button className="link-btn" onClick={() => setStage('write')}>
+                    Write your own <PencilLine />
+                  </button>
+                </>
               ) : (
                 <>
                   <button className="btn primary" onClick={() => setStage('write')}>
@@ -610,7 +630,7 @@ function FocusRound({
             {!word.contextSentence && (line || !word.example) && (
               <button
                 className="link-btn practice-sentence"
-                onClick={() => addSentence(word, line)}
+                onClick={() => addSentence(word, line, focus ? session : undefined)}
               >
                 <PencilLine />
                 {line ? 'Practice my sentence' : 'Add a practice sentence'}
@@ -631,20 +651,81 @@ function FocusRound({
               </p>
             )}
             <div className="focus-actions">
+              {advance}
               {another && (
                 <button className="btn primary" onClick={() => onPick(another)}>
                   Next word <ArrowRight />
                 </button>
               )}
-              <a href="#progress" className="link-btn">
-                See progress <ArrowRight />
-              </a>
+              {!focus && (
+                <a href="#progress" className={another ? 'link-btn' : 'btn primary'}>
+                  See progress <ArrowRight />
+                </a>
+              )}
             </div>
           </>
         )}
         {error && <p role="alert">{error}</p>}
       </article>
       <WordSteps current={active} skills={skills} />
+    </section>
+  );
+}
+
+function CaughtUp({ words, now, onPick, word }: FocusProps & { word: SavedWord }) {
+  const today = studyDay(now);
+  const recent = words
+    .filter((item) => item.srs?.lastReviewedAt && studyDay(item.srs.lastReviewedAt) === today)
+    .sort((a, b) => (b.srs?.lastReviewedAt ?? 0) - (a.srs?.lastReviewedAt ?? 0));
+  const date = new Date(word.srs!.dueAt);
+  return (
+    <section className="caught-up" aria-label="Review schedule">
+      <div>
+        <div className="word-origin">
+          <CircleCheck /> No reviews due
+        </div>
+        <h2>You’re caught up.</h2>
+        <p>
+          Next review{' '}
+          <time dateTime={date.toISOString()}>
+            {studyDay(date.getTime()) === today
+              ? 'today'
+              : date.toLocaleDateString(undefined, {
+                  weekday: 'long',
+                  month: 'short',
+                  day: 'numeric',
+                })}{' '}
+            at {date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}
+          </time>
+        </p>
+        <div className="focus-actions">
+          <a className="btn primary" href="#progress">
+            See progress <ArrowRight />
+          </a>
+          <button className="link-btn" onClick={() => onPick(word)}>
+            Practice early
+          </button>
+        </div>
+      </div>
+      {recent.length > 0 && (
+        <div className="studied-today">
+          <h3>
+            Practiced today · {recent.length} {recent.length === 1 ? 'word' : 'words'}
+          </h3>
+          <div>
+            {recent.slice(0, 6).map((item) => (
+              <button key={item.word} onClick={() => onPick(item)} title="Practice this word">
+                {item.word}
+              </button>
+            ))}
+          </div>
+          {recent.length > 6 && (
+            <a className="link-btn" href="#wordbook">
+              All words <ArrowRight />
+            </a>
+          )}
+        </div>
+      )}
     </section>
   );
 }
@@ -681,27 +762,31 @@ export function TodayFocus(props: FocusProps) {
     <>
       {activity.error ? (
         <p role="alert">{activity.error}</p>
+      ) : activity.sessions && props.caughtUp ? (
+        <CaughtUp {...props} word={word} />
       ) : activity.sessions ? (
         <FocusRound {...props} word={word} skills={skills} />
       ) : (
         <p role="status">Opening practice history…</p>
       )}
-      <section className="daily-link" aria-label="Daily session">
-        <div>
-          <strong>Daily session</strong>
-          <p>
-            8 mixed exercises ·{' '}
-            {progress.remaining
-              ? progress.remaining +
-                (progress.remaining === 1 ? ' review' : ' reviews') +
-                ' to reach your goal'
-              : 'Daily goal reached'}
-          </p>
-        </div>
-        <button className="btn primary" disabled={busy || !!activity.error} onClick={startDaily}>
-          <Play /> {progress.remaining ? 'Start daily session' : 'Practice again'}
-        </button>
-      </section>
+      {!props.focus && (
+        <section className="daily-link" aria-label="Daily session">
+          <div>
+            <strong>Daily session</strong>
+            <p>
+              8 mixed exercises ·{' '}
+              {progress.remaining
+                ? progress.remaining +
+                  (progress.remaining === 1 ? ' review' : ' reviews') +
+                  ' to reach your goal'
+                : 'Daily goal reached'}
+            </p>
+          </div>
+          <button className="btn primary" disabled={busy || !!activity.error} onClick={startDaily}>
+            <Play /> {progress.remaining ? 'Start daily session' : 'Practice again'}
+          </button>
+        </section>
+      )}
     </>
   );
 }

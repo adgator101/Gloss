@@ -19,8 +19,8 @@ import {
   checkAnswer,
   formatInterval,
   getWordSRS,
-  practiceKey,
-  practiceStats,
+  activePracticeStats,
+  wordActivity,
   XP_PER_CORRECT,
   type learningProgress,
   type Drill,
@@ -48,28 +48,22 @@ const titles = {
   form: { label: 'Word forms', title: 'Choose the right form', Icon: Layers },
 };
 
-function activeResults(sessions: PracticeSession[], words: SavedWord[]) {
-  const byKey = new Map(words.map((w) => [practiceKey(w.word), w]));
-  return practiceStats(sessions).flatMap((result) => {
-    const item = byKey.get(practiceKey(result.word));
-    return item ? [{ ...result, item }] : [];
-  });
-}
-
 export function PracticeHistory({
+  now,
   sessions,
   words,
   onClose,
   start,
   error,
 }: {
+  now: number;
   sessions: PracticeSession[];
   words: SavedWord[];
   onClose: () => void;
   start: Start;
   error: string;
 }) {
-  const weak = activeResults(sessions, words).filter((result) => result.misses);
+  const { revisit: weak } = wordActivity(words, sessions, now);
   return (
     <Modal title="Practice history" onClose={onClose}>
       <div className="session-history">
@@ -84,7 +78,7 @@ export function PracticeHistory({
             <h3>Words to revisit</h3>
             {weak.length ? (
               <>
-                <p>First attempts missed across your recent sessions</p>
+                <p>First tries missed in your last 10 sessions</p>
                 <ul>
                   {weak.slice(0, 8).map((row) => (
                     <li key={row.word}>
@@ -108,7 +102,7 @@ export function PracticeHistory({
                 </button>
               </>
             ) : (
-              <p>No missed words in your collection.</p>
+              <p>No recent misses left to revisit.</p>
             )}
             <h3>Recent sessions</h3>
             <ul>
@@ -158,7 +152,7 @@ function Summary({
   onClose: () => void;
   start: Start;
 }) {
-  const rows = activeResults([session], words);
+  const rows = activePracticeStats([session], words);
   const misses = rows.filter((row) => row.misses);
   const right = session.attempts.filter((a) => a.correct).length;
   const first = session.attempts.filter((a) => !a.retry);

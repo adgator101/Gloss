@@ -1,4 +1,5 @@
 import * as z from 'zod/mini';
+import type { SavedWord } from './wordType.ts';
 
 const stamp = z.int().check(z.nonnegative(), z.maximum(8_640_000_000_000_000));
 const attempt = z.strictObject({
@@ -43,6 +44,20 @@ export function mergePractice(...logs: PracticeSession[][]): PracticeSession[] {
 }
 
 export const practiceKey = (word: string) => word.trim().toLowerCase();
+
+// Keep historical sessions intact, but only recommend practice for attempts
+// made since the current copy of a word was saved.
+export function activePracticeStats(sessions: PracticeSession[], words: SavedWord[]) {
+  const saved = new Map(words.filter((w) => !w.deletedAt).map((w) => [practiceKey(w.word), w]));
+  const current = sessions.map((session) => ({
+    ...session,
+    attempts: session.attempts.filter((attempt) => {
+      const item = saved.get(practiceKey(attempt.word));
+      return item && item.savedAt <= session.startedAt;
+    }),
+  }));
+  return practiceStats(current).map((row) => ({ ...row, item: saved.get(practiceKey(row.word))! }));
+}
 
 // Only first attempts count towards weakness. A retry measures recovery separately.
 export function practiceStats(sessions: PracticeSession[]) {

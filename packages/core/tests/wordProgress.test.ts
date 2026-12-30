@@ -4,10 +4,12 @@ import {
   DEFAULT_LEARNING_STATS,
   createInitialSRS,
   focusWord,
+  focusSet,
   gradePractice,
   practiceSchema,
   startPractice,
   startWordPractice,
+  wordActivity,
   wordProgress,
   type DrillKind,
   type PracticeSession,
@@ -124,6 +126,59 @@ test('later recall requires a previous success and a first encounter typed on an
   assert.equal(later(session(after + day, ['typing', false]), typing, learn), 'miss');
 });
 
+test('word history combines sessions by local day without carrying over skills or counting later recall twice', () => {
+  const learn = session(before, ['meaning', true], ['typing', false], ['typing', true, true]);
+  const later = session(after, ['context', false], ['context', true, true]);
+  const again = session(after + 500, ['phrase', true], ['typing', true]);
+  const log = [again, later, learn];
+  const { skills, history } = wordActivity([word, other], log, after + day);
+  assert.deepEqual([...history.keys()], ['lucid']);
+  assert.deepEqual(history.get('lucid'), [
+    {
+      day: '2026-03-08',
+      lastSessionAt: before,
+      attempts: 3,
+      correct: 2,
+      skills: { meaning: 'first', recall: 'retry' },
+    },
+    {
+      day: '2026-03-09',
+      lastSessionAt: after + 500,
+      attempts: 4,
+      correct: 3,
+      skills: { recall: 'first', later: 'miss', usage: 'first' },
+    },
+  ]);
+  assert.deepEqual(skills.get('lucid'), {
+    meaning: 'first',
+    recall: 'first',
+    later: 'miss',
+    usage: 'first',
+    readyForLater: true,
+  });
+  const fresh = wordActivity([{ ...word, savedAt: after }], log, after);
+  assert.equal(fresh.history.get('lucid')?.length, 1);
+  assert.equal(fresh.skills.get('lucid')?.later, undefined);
+  assert.equal(wordActivity([{ ...word, deletedAt: after }], log, after).history.size, 0);
+  assert.equal(log[0], again);
+});
+
+test('revisit suggestions clear per skill, with separate evidence for later recall', () => {
+  const learn = session(before, ['meaning', true], ['typing', false], ['typing', true, true]);
+  const missed = session(after, ['context', false], ['context', true, true]);
+  const sameDay = session(after + 1, ['typing', true]);
+  const next = session(after + day, ['typing', true]);
+  const suggestions = (...log: PracticeSession[]) =>
+    wordActivity([word], log, after).revisit.map((row) => row.item.word);
+  assert.deepEqual(suggestions(learn), ['lucid']);
+  assert.deepEqual(suggestions(missed, learn, sameDay), ['lucid']);
+  assert.deepEqual(suggestions(missed, learn, sameDay, next), []);
+  assert.deepEqual(suggestions(learn, session(before + 1, ['typing', true])), []);
+  const otherSkills = Array.from({ length: 10 }, (_, i) => session(after + i, ['phrase', true]));
+  assert.deepEqual(suggestions(learn, ...otherSkills.slice(1)), ['lucid']);
+  assert.deepEqual(suggestions(learn, ...otherSkills), []);
+});
+
 test('focus selection prioritizes overdue reviews and recent saves without mutating the library', () => {
   const review = { ...word, srs: { ...createInitialSRS(before), status: 'review' as const } };
   const later = { ...review, srs: { ...review.srs, dueAt: after + day } };
@@ -134,6 +189,35 @@ test('focus selection prioritizes overdue reviews and recent saves without mutat
   assert.equal(focusWord([later, other], after), other);
   assert.equal(focusWord([word, other], after), other);
   assert.equal(focusWord([{ ...other, deletedAt: after }], after), undefined);
+});
+
+test('a focus set keeps the current word, then takes up to two distinct due or new words', () => {
+  const scheduled = (name: string, dueAt: number) => ({
+    ...word,
+    word: name,
+    srs: { ...createInitialSRS(before), status: 'review' as const, dueAt },
+  });
+  const current = scheduled('lucid', after + day);
+  const future = scheduled('quiet', after + 100);
+  const oldest = scheduled('glide', before);
+  const recent = scheduled('eager', after);
+  const removed = { ...oldest, word: 'deleted', deletedAt: before };
+  const fresh = { ...other, word: 'glow' };
+  const items = [current, fresh, removed, recent, future, oldest];
+  assert.deepEqual(focusSet(items, current, after), [current, oldest, recent]);
+  assert.deepEqual(focusSet([current, fresh, future, recent], current, after), [
+    current,
+    recent,
+    fresh,
+  ]);
+  assert.deepEqual(focusSet([current, word, future, removed], current, after), [current]);
+  assert.equal(focusWord([current, future], after, 'lucid'), undefined);
+  assert.equal(focusWord([current, future], after), future);
+  assert.equal(focusWord([current, future], after + 100, 'lucid'), future);
+  assert.deepEqual(focusSet([current, fresh, { ...fresh, word: 'GLOW' }], current, after), [
+    current,
+    fresh,
+  ]);
 });
 
 test('one word can be learned, recalled and used without storing the answers or giving extra intervals', () => {

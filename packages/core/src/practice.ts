@@ -7,8 +7,8 @@ import {
   shuffle,
   updateStatsAfterReview,
 } from './srsService.ts';
-import { practiceKey, practiceStats, type DrillKind, type PracticeSession } from './practiceLog.ts';
-import type { WordProgress } from './wordProgress.ts';
+import { practiceKey, type DrillKind, type PracticeSession } from './practiceLog.ts';
+import { wordActivity, type WordProgress } from './wordProgress.ts';
 import type { LearningStats, SavedWord, SRSRating } from './wordType.ts';
 
 type Random = () => number;
@@ -448,9 +448,7 @@ export function startPractice(
   const active = words.filter((w) => !w.deletedAt && w.word.trim() && w.definition.trim());
   if (!active.length) throw new Error('Save a word before starting a session.');
   const weak = new Map(
-    practiceStats(history.slice(0, 10))
-      .filter((w) => w.misses)
-      .map((w, i) => [practiceKey(w.word), i]),
+    wordActivity(active, history, now).revisit.map((w, i) => [practiceKey(w.word), i]),
   );
   const priority = (w: SavedWord) => weak.get(practiceKey(w.word)) ?? Number.MAX_SAFE_INTEGER;
   const due = getDueWords(active, now).sort((a, b) => priority(a) - priority(b));

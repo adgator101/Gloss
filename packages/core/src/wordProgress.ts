@@ -1,4 +1,9 @@
-import { practiceKey, type DrillKind, type PracticeSession } from './practiceLog.ts';
+import {
+  activePracticeStats,
+  practiceKey,
+  type DrillKind,
+  type PracticeSession,
+} from './practiceLog.ts';
 import { studyDay } from './progress.ts';
 import { getWordSRS } from './srsService.ts';
 import type { SavedWord } from './wordType.ts';
@@ -7,6 +12,13 @@ export const wordSkills = ['meaning', 'recall', 'usage', 'later'] as const;
 export type WordSkill = (typeof wordSkills)[number];
 export type SkillResult = 'first' | 'retry' | 'miss';
 export type WordProgress = Partial<Record<WordSkill, SkillResult>> & { readyForLater?: true };
+export interface WordPracticeDay {
+  day: string;
+  lastSessionAt: number;
+  skills: WordProgress;
+  attempts: number;
+  correct: number;
+}
 
 export function drillSkill(kind: DrillKind): Exclude<WordSkill, 'later'> {
   if (kind === 'meaning' || kind === 'word') return 'meaning';
@@ -17,55 +29,95 @@ export function drillSkill(kind: DrillKind): Exclude<WordSkill, 'later'> {
 // Use the events we can actually observe. Flashcard ratings, lookups and
 // aggregate XP cannot tell us what a learner typed or when they saw a prompt.
 export function wordProgress(words: SavedWord[], sessions: PracticeSession[], now: number) {
+  return wordActivity(words, sessions, now).skills;
+}
+
+// Use one chronological pass for both the current state and the timeline.
+// Daily results only describe skills practiced that day. Previous results
+// carry forward on the word, never into the next day's entry.
+export function wordActivity(words: SavedWord[], sessions: PracticeSession[], now: number) {
   const saved = new Map(
     words.filter((w) => !w.deletedAt).map((w) => [practiceKey(w.word), w.savedAt]),
   );
-  const results = new Map<string, WordProgress>();
-  const seen = new Map<string, string>();
+  const skills = new Map<string, WordProgress>();
+  const history = new Map<string, WordPracticeDay[]>();
   const learned = new Set<string>();
-  for (const session of sessions.toSorted(
+  const ordered = sessions.toSorted(
     (a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id),
-  )) {
+  );
+  // A retry still needs an independent success. Count missed skills only
+  // within the recommendation window, while using older days for retention.
+  const pending = new Map<string, Set<WordSkill>>();
+  const recent = ordered.slice(-10);
+  for (const [index, session] of ordered.entries()) {
     const day = studyDay(session.startedAt);
     for (const attempt of session.attempts) {
       const key = practiceKey(attempt.word);
       const savedAt = saved.get(key);
       // A removed and re-saved word starts fresh.
       if (savedAt === undefined || savedAt > session.startedAt) continue;
-      const state = results.get(key) ?? {};
+      const state = skills.get(key) ?? {};
+      const days = history.get(key) ?? [];
+      let entry = days.at(-1);
+      const firstToday = entry?.day !== day;
+      if (!entry || firstToday) {
+        entry = { day, lastSessionAt: session.startedAt, skills: {}, attempts: 0, correct: 0 };
+        days.push(entry);
+        history.set(key, days);
+      }
+      entry.lastSessionAt = session.startedAt;
+      entry.attempts++;
       const skill = drillSkill(attempt.kind);
       const result = !attempt.correct ? 'miss' : attempt.retry ? 'retry' : 'first';
       state[skill] = result;
+      entry.skills[skill] = result;
       // Only the first encounter of a later local day can show retention.
       // If a meaning question revealed the word first, this is ordinary recall.
-      if (skill === 'recall' && !attempt.retry && learned.has(key) && seen.get(key) !== day)
+      const later = skill === 'recall' && !attempt.retry && learned.has(key) && firstToday;
+      if (later) {
         state.later = result;
-      if (attempt.correct) learned.add(key);
-      seen.set(key, day);
-      results.set(key, state);
+        entry.skills.later = result;
+      }
+      if (index >= ordered.length - recent.length && !attempt.retry) {
+        const missed = pending.get(key) ?? new Set<WordSkill>();
+        const action = attempt.correct ? 'delete' : 'add';
+        missed[action](skill);
+        if (later) missed[action]('later');
+        pending.set(key, missed);
+      }
+      if (attempt.correct) {
+        entry.correct++;
+        learned.add(key);
+      }
+      skills.set(key, state);
     }
   }
   const today = studyDay(now);
-  for (const [key, state] of results) {
-    if (learned.has(key) && seen.get(key)! < today) state.readyForLater = true;
+  for (const key of learned) {
+    if (history.get(key)!.at(-1)!.day < today) skills.get(key)!.readyForLater = true;
   }
-  return results;
+  const revisit = activePracticeStats(recent.reverse(), words).filter(
+    (row) => pending.get(practiceKey(row.word))?.size,
+  );
+  return { skills, history, revisit };
 }
 
-// Start with an overdue review, then a new capture. Extra practice can fill
-// gaps in words already scheduled for later, without changing their due dates.
+// Opening Studio can offer an early review. Advancing from a finished word
+// should stop once there are no new or due words left.
 export function focusWord(
   words: SavedWord[],
   now = Date.now(),
-  previous?: string,
+  previous?: string | ReadonlySet<string>,
 ): SavedWord | undefined {
+  const seen = typeof previous === 'string' ? new Set([previous]) : previous;
   let next: SavedWord | undefined;
   let rank = Infinity;
   let time = Infinity;
   for (const item of words) {
-    if (item.deletedAt || practiceKey(item.word) === previous) continue;
+    if (item.deletedAt || seen?.has(practiceKey(item.word))) continue;
     const srs = getWordSRS(item, now);
     const priority = srs.status === 'new' ? 1 : srs.dueAt <= now ? 0 : 2;
+    if (seen && priority === 2) continue;
     const ordered = priority === 1 ? -item.savedAt : srs.dueAt;
     if (priority < rank || (priority === rank && ordered < time)) {
       rank = priority;
@@ -74,4 +126,18 @@ export function focusWord(
     }
   }
   return next;
+}
+
+// Keep the current exercise, even if grading its first question already
+// moved the review date. Never fill a short set with future reviews.
+export function focusSet(words: SavedWord[], current: SavedWord, now: number) {
+  const set = [current];
+  const seen = new Set([practiceKey(current.word)]);
+  while (set.length < 3) {
+    const next = focusWord(words, now, seen);
+    if (!next) break;
+    set.push(next);
+    seen.add(practiceKey(next.word));
+  }
+  return set;
 }
