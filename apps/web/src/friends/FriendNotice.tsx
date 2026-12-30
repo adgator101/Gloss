@@ -1,3 +1,4 @@
+import './updates.css';
 import { useEffect, useState } from 'react';
 import { BellRing, X } from 'lucide-react';
 import { accountApi } from '../../../../packages/account/src/account.ts';

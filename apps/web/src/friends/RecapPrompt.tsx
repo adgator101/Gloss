@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { ArrowRight } from 'lucide-react';
 import type { LearningStats, PracticeSession } from '@gloss/core';
 import { Link } from '../Link.tsx';
-import { Artwork } from './PosterView.tsx';
+import { Artwork } from './Artwork.tsx';
 import { recapSuggestion, describeCard } from './recap.ts';
 
 export function RecapPrompt({

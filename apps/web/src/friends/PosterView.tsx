@@ -1,144 +1,138 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Download, Send, Share2 } from 'lucide-react';
-import type { Circle, Period, Poster, SocialAction } from '@gloss/core/social';
+import { useMemo, useRef, useState } from 'react';
+import { LockKeyhole, Send } from 'lucide-react';
+import type { Friend, Period } from '@gloss/core/social';
 import { periods } from '@gloss/core/social';
 import type { LearningStats, PracticeSession } from '@gloss/core';
-import { makeRecap, periodNames, initialCard } from './recap.ts';
-import { paint, toFile } from './poster.ts';
+import type { CircleState } from './useCircle.ts';
+import { makeRecap, dateRange, periodNames } from './recap.ts';
+import { fileName } from './poster.ts';
+import { CardExport } from './CardExport.tsx';
+import { Artwork } from './Artwork.tsx';
 
-export function Artwork({ card, mini = false }: { card: Poster; mini?: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useLayoutEffect(() => {
-    const canvas = ref.current!;
-    let active = true;
-    paint(canvas, card);
-    void document.fonts.ready.then(() => {
-      if (active) paint(canvas, card);
-    });
-    return () => {
-      active = false;
-    };
-  }, [card]);
-  return <canvas ref={ref} role="img" width={mini ? 152 : 1080} height={mini ? 190 : 1350} />;
-}
-
-type Props = {
+export type Activity = {
   stats: LearningStats;
   log: PracticeSession[];
   now: number;
-  friends: Circle['friends'];
-  busy: boolean;
-  perform: (action: SocialAction) => Promise<boolean>;
 };
-export function PosterView({ stats, log, now, friends, busy, perform }: Props) {
-  const [period, setPeriod] = useState<Period>(() => initialCard(location.hash).period);
-  const [previous, setPrevious] = useState<boolean>(() => initialCard(location.hash).previous);
-  const [friend, setFriend] = useState('');
-  const [error, setError] = useState('');
-  const frame = useRef<HTMLDivElement>(null);
+
+export type RecapOptions = {
+  period: Period;
+  previous?: boolean;
+  recipient?: string;
+};
+
+type Props = Activity & {
+  friends: Friend[];
+  circle: CircleState;
+  initial: RecapOptions;
+  close: () => void;
+};
+
+export function PosterView({ stats, log, now, friends, circle, initial, close }: Props) {
+  const [period, setPeriod] = useState(initial.period);
+  const [previous, setPrevious] = useState(initial.previous ?? false);
+  const [friend, setFriend] = useState(initial.recipient ?? '');
+  const canvas = useRef<HTMLCanvasElement>(null);
   const card = useMemo(
     () => makeRecap(stats, log, now, period, previous),
     [stats, log, now, period, previous],
   );
   const recipient = friends.find((f) => f.id === friend);
-  const native =
-    typeof navigator.share === 'function' &&
-    navigator.canShare?.({ files: [new File([], 'gloss.png', { type: 'image/png' })] });
-  async function share(external: boolean) {
-    setError('');
-    try {
-      const file = await toFile(frame.current!.querySelector('canvas')!, card);
-      if (external) {
-        await navigator.share({ files: [file], title: 'My Gloss recap' });
-        return;
-      }
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(file);
-      a.download = file.name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-    } catch (cause) {
-      if (!(cause instanceof DOMException && cause.name === 'AbortError'))
-        setError('Couldn’t share the picture. Save the PNG and try your social app directly.');
-    }
-  }
   return (
-    <section className="card recap-studio" aria-label="Share a recap">
-      <div ref={frame} className="recap-art">
-        <Artwork card={card} />
+    <div className="recap-studio">
+      <div className="recap-art">
+        <Artwork canvasRef={canvas} card={card} />
       </div>
       <div className="recap-tools">
-        <h2>Your share card</h2>
         <div className="recap-picker" role="group" aria-label="Card type">
           {periods.map((p) => (
             <button
               key={p}
               aria-pressed={period === p}
+              disabled={circle.busy}
               onClick={() => {
-                setPeriod(p);
-                setPrevious(false);
+                if (p !== period) {
+                  setPeriod(p);
+                  setPrevious(false);
+                }
               }}
             >
               {periodNames[p]}
             </button>
           ))}
         </div>
-        {period !== 'trophies' && (
-          <label className="earlier">
-            <input
-              type="checkbox"
-              checked={previous}
-              onChange={(e) => setPrevious(e.target.checked)}
-            />
-            {period === 'today' ? 'Show yesterday' : 'Show last ' + period}
-          </label>
-        )}
-        <p>
-          {period === 'trophies'
-            ? 'Every medal tier you’ve earned counts. Your collection stays with you even if a streak ends.'
-            : 'Each word recalled correctly counts once across your last 250 saved sessions. Flashcard ratings add reviews and XP.'}
-        </p>
-        <div className="export-actions">
-          <button className="btn" onClick={() => void share(false)}>
-            <Download />
-            Save PNG
-          </button>
-          {native && (
-            <button className="btn" onClick={() => void share(true)}>
-              <Share2 />
-              Share
-            </button>
+        <div className="card-date">
+          <strong aria-live="polite">{dateRange(card)}</strong>
+          {period !== 'trophies' && (
+            <label className="earlier">
+              <input
+                type="checkbox"
+                checked={previous}
+                disabled={circle.busy}
+                onChange={(e) => setPrevious(e.target.checked)}
+              />
+              {period === 'today' ? 'Show yesterday' : 'Show last ' + period}
+            </label>
           )}
         </div>
-        {error && <p role="alert">{error}</p>}
+        <CardExport key={JSON.stringify(card)} canvas={canvas} filename={fileName(card)} />
         {friends.length > 0 && (
           <div className="send-card">
-            <label>
-              Share privately with
-              <select value={recipient?.id ?? ''} onChange={(e) => setFriend(e.target.value)}>
+            <label htmlFor="recap-recipient">
+              <LockKeyhole size={16} aria-hidden />
+              Send privately in Gloss
+            </label>
+            <div>
+              <select
+                id="recap-recipient"
+                disabled={circle.busy}
+                value={recipient?.id ?? ''}
+                onChange={(e) => setFriend(e.target.value)}
+              >
                 <option value="">Choose a friend</option>
                 {friends.map((f) => (
                   <option key={f.id} value={f.id}>
-                    @{f.handle}
+                    {f.name}
                   </option>
                 ))}
               </select>
-            </label>
-            <button
-              className="btn primary"
-              disabled={!recipient || busy}
-              onClick={() => recipient && void perform({ action: 'share', card, id: recipient.id })}
-            >
-              <Send />
-              Send card
-            </button>
+              <button
+                className="btn primary"
+                disabled={!recipient || circle.busy}
+                onClick={async () => {
+                  if (
+                    recipient &&
+                    (await circle.perform(
+                      { action: 'share', card, id: recipient.id },
+                      'Card sent to ' + recipient.name + '!',
+                    ))
+                  )
+                    close();
+                }}
+              >
+                <Send />
+                Send card
+              </button>
+            </div>
+            <small>
+              Only the figures on this card are shared with Gloss and your friend. Sending replaces
+              the last card of this type you sent them.
+            </small>
           </div>
         )}
-        <small>
-          {friends.length ? 'Sending replaces your last card of this type for that friend. ' : ''}
-          Only the figures shown leave your device when you share. No words or sentences.
-        </small>
+        <details>
+          <summary>What’s on this card?</summary>
+          <p>
+            {period === 'trophies'
+              ? 'Every medal tier you’ve earned counts. Your collection stays with you even if a streak ends.'
+              : 'Each word recalled correctly counts once across your last 250 saved sessions. Flashcard ratings add reviews and XP.'}
+            {card.period !== 'trophies' &&
+              card.partialRecall &&
+              ' The + marks a minimum because some review details are no longer in your history.'}{' '}
+            Your name, words and sentences stay off the image.
+          </p>
+        </details>
       </div>
-    </section>
+    </div>
   );
 }

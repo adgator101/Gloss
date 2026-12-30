@@ -1,18 +1,23 @@
-import type { SavedWord, weekRecap } from '@gloss/core';
+import type { SavedWord } from '@gloss/core';
 import { clothFor, flatSize } from './books.ts';
 
-// Drawn on this device. The picture shows words and counts, never notes,
-// sentences or sources, and it is only saved when the learner asks for it.
-export async function drawWeek(
-  recap: ReturnType<typeof weekRecap>,
-  headline: string,
-  facts: [string, string][],
-  words: SavedWord[],
-) {
-  await Promise.all([
-    document.fonts.load('800 80px Figtree'),
-    document.fonts.load('600 30px Figtree'),
-  ]);
+export function pictureBooks(words: SavedWord[]) {
+  return words.slice(0, 6).map((item) => ({
+    word: item.word,
+    color: clothFor(item),
+    width: 520 + 400 * flatSize(item).part,
+  }));
+}
+
+export interface WeekPicture {
+  start: string;
+  headline: string;
+  facts: [string, string][];
+  books: ReturnType<typeof pictureBooks>;
+}
+
+// This local-only picture can include words. The shared Friends recap cannot.
+export function drawWeek({ start, headline, facts, books }: WeekPicture) {
   const canvas = document.createElement('canvas');
   const [W, H] = [1080, 1350];
   canvas.width = W;
@@ -29,7 +34,7 @@ export async function drawWeek(
   ctx.font = '600 32px Figtree';
   const date = (day: string) =>
     new Date(day + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
-  ctx.fillText('My week in words, from ' + date(recap.days[0].day), 80, 120);
+  ctx.fillText('My week in words, from ' + date(start), 80, 120);
   ctx.font = '750 88px Figtree';
   let y = 236;
   let line = '';
@@ -46,11 +51,11 @@ export async function drawWeek(
   const thick = 76;
   let top = board;
   // The longest-lasting words carry the pile.
-  for (const item of words.slice(0, 6)) {
+  for (const item of books) {
     top -= thick;
     if (top < y + 40) break;
-    const width = 520 + 400 * flatSize(item).part;
-    ctx.fillStyle = color(clothFor(item));
+    const width = item.width;
+    ctx.fillStyle = color(item.color);
     ctx.beginPath();
     ctx.roundRect(80, top + 3, width, thick - 3, 6);
     ctx.fill();
@@ -72,9 +77,5 @@ export async function drawWeek(
   });
   ctx.font = '800 36px Figtree';
   ctx.fillText('Gloss', 80, 1280);
-  return new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((blob) =>
-      blob ? resolve(blob) : reject(new Error('Could not draw the picture.')),
-    ),
-  );
+  return canvas;
 }

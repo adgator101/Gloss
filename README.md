@@ -57,7 +57,7 @@ npm ci
 npm run dev
 ```
 
-Open [Gloss](http://localhost:5173) and choose **Continue with local account**. Create a passphrase and save the recovery key. The development launcher runs Vite, a loopback API on 8787 and a private socket-only PostgreSQL cluster under `$XDG_STATE_HOME/gloss-studio` (default `~/.local/state/gloss-studio`). Ctrl+C stops the services and preserves this database. It ignores `DATABASE_URL`. This single-user development account is accessible to local processes. Only run it on a trusted workstation. The deployable API has no local login route.
+Open [Gloss](http://localhost:5173) and choose **Continue with local account**. Create a passphrase and save the recovery key. The development launcher runs Vite, a loopback API on 8787 and a private socket-only PostgreSQL cluster under `$XDG_STATE_HOME/gloss-studio` (default `~/.local/state/gloss-studio`). Ctrl+C stops the services and preserves this database. It ignores `DATABASE_URL`. The two fixed test accounts are accessible to local processes. Only run it on a trusted workstation. The deployable API has no local login route.
 
 If Vite is already running on localhost port 5173, run `npm run dev:local-api` in another terminal. Running only `dev:web` requires an API at 127.0.0.1 port 8787. For live Google sign-in and hosted accounts, use the [API setup](apps/api/README.md#postgresql-setup).
 
@@ -81,13 +81,18 @@ For local Chromium, run `npm run build:local` and load `apps/extension/dist` unp
 
 Today offers a card when you reach your goal. At the start of a week or month it also looks for a completed recap with activity. Progress links directly to the relevant week and the trophy collection. Opening a preview keeps it on your device.
 
-Open **Friends** to preview a day, week (starting Monday), month or all-time trophy collection. Switch to the previous period for a completed recap. Save the illustrated 1080 × 1350 PNG or use the device share sheet where file sharing is supported. You can export without creating a handle.
+Open **Friends** to preview a day, week (starting Monday), month or all-time trophy collection. Switch to the previous period for a completed recap. Gloss prepares the illustrated 1080 × 1350 PNG as the preview opens. Save it, copy the image or open the device share sheet where supported. You can export without inviting anyone. The separate **Save picture with words** action on Progress includes up to six words.
 
-**Words recalled** counts distinct correct answers from up to 250 retained sessions. Self-rated flashcards count toward reviews and XP only. Heavy use can make the recall count a lower bound. Cards use the device’s calendar.
+**Words recalled** counts distinct correct answers from up to 250 retained sessions. Self-rated flashcards count toward reviews and XP only. A session with only ratings highlights completed reviews. A plus sign marks a minimum when more reviews are recorded than the saved attempts cover. Cards use the device’s calendar.
 
-To share inside Gloss, choose a permanent handle and send an invitation link or enter an exact handle. Both people must agree before exchanging cards or nudges. Today shows new requests and recent activity. Each friend can receive one nudge from you per 24 hours. In **Privacy & nudges**, pause requests or nudges independently. To prevent future requests from someone, block them when declining a request or removing a friend. Unblocking lets either person send a fresh request.
+[Preview Friends on desktop](docs/studio-friends.png)
 
-The local launcher represents one person. Test sharing between two people with separate hosted accounts or the isolated browser suite.
+1. Open **Friends → Add friend**. Review the name other people will see. Gloss uses your account display name when possible and suggests a private nickname if you haven’t set a suitable name. No separate signup is required.
+2. Choose **Copy invite link** and send the link to someone you know. They open it, sign in, review your name and send a request. You can accept or decline it. On a hosted site you can also enter an exact account email if the recipient has enabled **Find me by email**. Requests arrive in Gloss. No email is sent.
+3. Use the paper plane beside a friend to send a recap. Select **Nudge** to remind them to practice once per 24 hours. Today shows recent activity. Open a shared card to reply or withdraw your own.
+4. Under **Privacy & nudges**, pause requests or reminders, reset your invite link or unblock someone. Resetting invalidates existing links while keeping friends. Use the menu beside a request or friend to block them. When you change your account name, choose whether to update the name friends see.
+
+**Testing locally** works in two browser sessions. Copy your invitation into a private window on the same computer, choose **Use second local account** and create a separate test wordbook. Send the request and accept it in the first window. This second sign-in exists only on the development server. A localhost link cannot connect people on different computers.
 
 Sending a card makes the selected summary readable to Gloss and that friend. Words, sentences and email stay off the card. The latest card replaces the previous one of its kind for that friend. Withdraw a card or remove a connection to clear it for both people. Copies saved elsewhere remain outside Gloss.
 
@@ -197,6 +202,8 @@ npm run test:postgres    # Private PostgreSQL security suite
 npm run test:account     # Rebuild and test the real account path through PostgreSQL
 npm run test:firefox-account # Two clean Firefox profiles using that account build
 ```
+
+The [GitHub checks](.github/workflows/checks.yml) run the Chromium and Firefox suites in that build order. They finish with a production build against `https://studio.example.test` to verify release settings. The workflow does not publish artifacts.
 
 The app regression build uses its own dist-regression directory. The extension and account tests overwrite dist directories. Never distribute them. The older app and extension regression suites explicitly enable the beta storage path with `GLOSS_OFFLINE_TEST=1`. The separate account test uses PostgreSQL and two browser profiles with external Google and dictionary fixtures. Run a fresh production build before packaging. Chromium exercises page selection, popup controls, messaging, accessibility, account storage and shared progress. Firefox uses WebDriver BiDi and a temporary copy of the add-on to verify practice history, legacy Drive migration, automatic uploads and locking. The PostgreSQL suite creates a temporary socket-only cluster and runs the API under a restricted database role. It ignores `DATABASE_URL`. See the [release checklist](SECURITY.md#before-release) for live checks.
 

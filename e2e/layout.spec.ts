@@ -255,7 +255,7 @@ test('Progress describes the collection and saves a picture of the week on this 
   const week = page.getByRole('region', { name: 'This week' });
   await expect(week.getByRole('heading')).toHaveText('You collected 5 words this week');
   const pending = page.waitForEvent('download');
-  await click(page, 'Save as a picture');
+  await page.getByRole('link', { name: 'Save as a picture' }).click();
   expect((await pending).suggestedFilename()).toBe('gloss-week-2026-03-02.png');
   await page.getByRole('button', { name: 'L, 2' }).click();
   await expect(page.locator('.collection-facts .word-links')).toContainText('linger');

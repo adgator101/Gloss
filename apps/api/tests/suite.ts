@@ -250,8 +250,9 @@ export async function startFixture(
     failures,
     base,
     config,
-    oauthForBrowser(nonce: string, sub: string) {
+    oauthForBrowser(nonce: string, sub: string, email = 'learner@example.com') {
       lastNonce = nonce;
+      nextEmail = email;
       nextSub = sub;
     },
     store,

@@ -1,0 +1,75 @@
+.friend-update {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 12px;
+  padding: 6px 10px 6px 16px;
+  margin-bottom: 16px;
+  background: var(--sun);
+  font-weight: 700;
+}
+.friend-update a:hover {
+  text-decoration: underline;
+}
+.friend-update svg {
+  width: 20px;
+  flex: none;
+}
+.friend-update button {
+  margin-left: auto;
+  min-width: 40px;
+  min-height: 40px;
+  display: grid;
+  place-items: center;
+}
+
+.recap-prompt {
+  background: white;
+  border: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  margin-top: 18px;
+  padding: 13px 22px;
+  border-radius: 16px;
+}
+.recap-prompt:hover {
+  border-color: var(--brand);
+}
+.recap-prompt canvas {
+  display: block;
+  width: 56px;
+  height: auto;
+  transform: rotate(-5deg);
+  border-radius: 5px;
+  box-shadow: 1px 3px 6px #1b1d3f25;
+}
+.recap-prompt strong {
+  font-size: 20px;
+  font-weight: 760;
+}
+.recap-prompt small {
+  display: block;
+  color: var(--muted);
+  font-size: 15px;
+}
+.recap-prompt b {
+  color: var(--brand);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.recap-prompt svg {
+  width: 18px;
+}
+@media (max-width: 600px) {
+  .recap-prompt {
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 4px 14px;
+    padding: 14px;
+  }
+  .recap-prompt span:first-child {
+    grid-row: span 2;
+  }
+}

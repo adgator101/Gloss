@@ -187,7 +187,7 @@ export class PostgresApiStore implements ApiStore {
            AND NOT has_schema_privilege(current_user,'public','CREATE')
            AND current_setting('server_version_num')::int >= 150000 AS active
        FROM unnest(ARRAY['users','sessions','vaults','vault_records','usage_quotas','account_libraries',
-          'library_entries','library_words','library_practice_sessions','library_activity_days','library_stats','friend_profiles','friendships','friend_cards','friend_blocks']) t(name)
+          'library_entries','library_words','library_practice_sessions','library_activity_days','library_stats','friend_profiles','friendships','friend_cards','friend_blocks','friend_invites']) t(name)
        JOIN pg_class c ON c.oid=t.name::regclass`,
     );
     if (!result.rows[0]?.active) {
@@ -272,6 +272,10 @@ export class PostgresApiStore implements ApiStore {
 
   async upsertGoogleUser(googleSub: string, email: string): Promise<UserRow> {
     return this.withScope('app.google_sub', googleSub, async (client) => {
+      const previous = await client.query<{ email: string }>(
+        'SELECT email FROM users WHERE google_sub=$1 FOR UPDATE',
+        [googleSub],
+      );
       const res = await client.query<{ id: string; google_sub: string; email: string }>(
         `INSERT INTO users (google_sub, email)
          VALUES ($1, $2)
@@ -280,6 +284,10 @@ export class PostgresApiStore implements ApiStore {
         [googleSub, email],
       );
       const r = res.rows[0];
+      if (previous.rows[0] && previous.rows[0].email.toLowerCase() !== email.toLowerCase()) {
+        await client.query("SELECT set_config('app.current_user_id',$1,true)", [r.id]);
+        await scopedAccount(client, r.id).forgetAddress();
+      }
       return { id: r.id, googleSub: r.google_sub, email: r.email };
     });
   }

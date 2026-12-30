@@ -1,0 +1,246 @@
+.recap-gallery > p {
+  margin: 4px 0 18px;
+}
+.recap-options {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.recap-gallery button {
+  border-radius: 8px;
+}
+.recap-gallery button span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 16px;
+  font-weight: 720;
+}
+.recap-gallery button:hover {
+  color: var(--brand);
+}
+.recap-gallery button:hover canvas {
+  transform: translateY(-3px);
+  box-shadow: 0 5px 14px #1b1d3f20;
+}
+.recap-gallery canvas,
+.recap-art canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.recap-gallery canvas {
+  border-radius: 8px;
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s;
+}
+.recap-starter {
+  margin: 16px 0;
+  padding: 22px 16px 14px;
+  text-align: center;
+  background: var(--soft);
+  border-radius: 12px;
+}
+.recap-starter > svg {
+  width: min(220px, 100%);
+  margin: auto;
+}
+.recap-starter h3 {
+  font-size: 20px;
+  font-weight: 770;
+  margin-block: 18px 6px;
+}
+.recap-starter p {
+  font-size: 15px;
+  max-width: 28ch;
+  margin: auto;
+}
+.recap-starter .link-btn {
+  margin-top: 6px;
+}
+.recap-starter + .recap-options {
+  gap: 10px;
+}
+.recap-starter + .recap-options button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--edge);
+  padding: 12px;
+  min-height: 48px;
+}
+.recap-starter + .recap-options button:hover {
+  background: var(--soft);
+}
+.recap-starter + .recap-options button > svg {
+  width: 19px;
+  height: 19px;
+  color: var(--brand);
+}
+.recap-starter + .recap-options button span {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+}
+@media (max-width: 375px) {
+  .recap-starter + .recap-options button {
+    padding: 9px;
+  }
+  .recap-starter + .recap-options button span svg {
+    display: none;
+  }
+}
+.studio-modal.dialog-recap {
+  width: min(848px, 94%);
+}
+.recap-studio {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(340px, 1fr);
+  align-items: center;
+  gap: 30px;
+}
+.recap-art {
+  width: 100%;
+  max-width: min(360px, 54dvh);
+  margin: auto;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 5px 14px #1b1d3f14;
+}
+.recap-tools,
+.send-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.recap-picker,
+.export-actions,
+.send-card > div,
+.send-card label,
+.card-date,
+.earlier,
+.export-result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.recap-picker {
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 4px;
+  gap: 2px;
+}
+.recap-picker button {
+  flex: 1;
+  padding: 10px 6px;
+  font-size: 15px;
+  font-weight: 720;
+  border-radius: 8px;
+}
+.recap-picker button[aria-pressed='true'] {
+  background: var(--ink);
+  color: white;
+}
+.card-date {
+  justify-content: space-between;
+  font-size: 15px;
+}
+.earlier {
+  cursor: pointer;
+  min-height: 34px;
+}
+.earlier input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand);
+}
+.export-actions .btn {
+  padding-inline: 11px;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  font-size: 15px;
+}
+.export-actions .btn svg {
+  width: 17px;
+  height: 17px;
+}
+.recap-tools .export-result {
+  font-size: 14px;
+  color: var(--good);
+}
+.send-card {
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.send-card label {
+  font-weight: 700;
+}
+.send-card select {
+  flex: 1 1 145px;
+  text-overflow: ellipsis;
+}
+.send-card .btn {
+  flex: 1 1 auto;
+  min-height: 46px;
+  padding-inline: 12px;
+}
+.recap-tools summary {
+  font-weight: 660;
+  font-size: 15px;
+}
+.recap-tools details p {
+  margin-top: 6px;
+}
+.recap-tools p,
+.recap-tools small {
+  font-size: 14px;
+}
+@media (min-width: 591px) and (max-width: 830px) {
+  .recap-options {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .recap-studio {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .studio-modal.dialog-recap {
+    width: min(440px, 94%);
+    padding: 18px;
+  }
+  .recap-art {
+    max-width: min(236px, 29dvh);
+  }
+  .recap-tools {
+    gap: 10px;
+  }
+  .recap-picker button {
+    font-size: 14px;
+    padding-inline: 3px;
+    min-height: 40px;
+  }
+  .card-date {
+    font-size: 14px;
+    gap: 4px 10px;
+  }
+  .send-card {
+    padding-top: 12px;
+  }
+  .export-actions .btn {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 390px) {
+  .recap-picker button {
+    font-size: 13px;
+  }
+  .send-card .btn {
+    padding-inline: 7px;
+  }
+}

@@ -1,124 +1,193 @@
-import { useState } from 'react';
-import { BellRing, RefreshCw } from 'lucide-react';
-import type { LearningStats, PracticeSession, learningProgress } from '@gloss/core';
+import { distinguish } from './labels.ts';
+import { useEffect, useMemo, useState } from 'react';
+import { RefreshCw, Settings2, UserPlus } from 'lucide-react';
+import type { learningProgress } from '@gloss/core';
+import { friendName, periods } from '@gloss/core/social';
 import { Modal } from '../Dialogs.tsx';
 import { MedalShelf } from '../Medals.tsx';
-import { Artwork, PosterView } from './PosterView.tsx';
-import { Contacts } from './Contacts.tsx';
+import { onNavigate, route, routeHref } from '../route.ts';
+import { Recaps } from './Recaps.tsx';
+import { PosterView, type Activity, type RecapOptions } from './PosterView.tsx';
+import { Contacts, ManageFriend, Welcome, type Manage } from './Contacts.tsx';
+import { Moments, SharedCard } from './Moments.tsx';
+import { InviteDialog } from './InviteDialog.tsx';
+import { Preferences } from './Preferences.tsx';
 import { useCircle } from './useCircle.ts';
-import { describeCard, periodNames } from './recap.ts';
+import { hasHighlights, initialCard, makeRecap } from './recap.ts';
 import { invitation } from './invite.ts';
 import './friends.css';
+import './friendDialogs.css';
+import './recaps.css';
+
+type Dialog =
+  | { kind: 'invite'; key?: string }
+  | { kind: 'preferences' }
+  | { kind: 'view'; id: string }
+  | ({ kind: 'manage' } & Manage)
+  | ({ kind: 'recap' } & RecapOptions);
+
+function entryDialog(): Dialog | undefined {
+  const key = invitation();
+  if (key) return { kind: 'invite', key };
+  if (/^#(friends\?)?recap=/.test(location.hash))
+    return { kind: 'recap', ...initialCard(location.hash) };
+}
+
+const titles = {
+  invite: 'Add friend',
+  preferences: 'Privacy & nudges',
+  view: 'Shared card',
+  manage: 'Manage friendship',
+  recap: 'Share recap',
+};
 
 export function Friends({
   owner,
+  displayName,
   stats,
   log,
   now,
   progress,
-}: {
+}: Activity & {
   owner: string;
-  stats: LearningStats;
-  log: PracticeSession[];
-  now: number;
+  displayName?: string;
   progress: ReturnType<typeof learningProgress>;
 }) {
   const circle = useCircle(owner);
-  const { data, busy, perform, more, notice, error, setError } = circle;
-  const [view, setView] = useState<string>();
-  const friends = data?.friends.filter((f) => f.status === 'friends') ?? [];
-  const selected = data?.cards.items.find((c) => c.id === view);
-  return (
-    <div className="friends-layout" data-invited={!!invitation() || !!data?.requests.items.length}>
-      <div className="friends-main">
-        <PosterView {...{ stats, log, now, friends, busy, perform }} />
-        <section className="card friend-mail" aria-label="Shared moments">
-          <div className="friend-heading">
-            <h2>Shared moments</h2>
-            <button className="link-btn" onClick={() => void perform()} disabled={busy}>
-              <RefreshCw />
-              Refresh
-            </button>
-          </div>
-          {!data?.cards.items.length ? (
-            <p>Cards and nudges you exchange with friends will appear here.</p>
-          ) : (
-            <ul>
-              {data.cards.items.map((entry) => {
-                const person = friends.find((f) => f.id === entry.friendship);
-                if (!person) return null;
-                const nudge = entry.card.period === 'nudge';
-                return (
-                  <li key={entry.id}>
-                    {entry.card.period === 'nudge' ? (
-                      <span className="bell">
-                        <BellRing />
-                      </span>
-                    ) : (
-                      <button
-                        className="mini-card"
-                        aria-label={
-                          'View ' +
-                          periodNames[entry.card.period] +
-                          ' card from ' +
-                          (entry.mine ? 'you' : person.handle)
-                        }
-                        onClick={() => setView(entry.id)}
-                      >
-                        <Artwork card={entry.card} mini />
-                      </button>
-                    )}
-                    <div>
-                      <strong>
-                        {entry.mine ? 'You → @' + person.handle : '@' + person.handle + ' → You'}
-                      </strong>
-                      <p>
-                        {entry.card.period === 'nudge'
-                          ? 'Time for a little practice?'
-                          : describeCard(entry.card)}
-                      </p>
-                      <small>{new Date(entry.sent).toLocaleString()}</small>
-                    </div>
-                    {entry.mine && !nudge && (
-                      <button
-                        className="link-btn"
-                        disabled={busy}
-                        onClick={() => void perform({ action: 'withdraw', id: entry.id })}
-                      >
-                        Withdraw
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {data?.cards.next && (
-            <button className="link-btn" disabled={busy} onClick={() => void more('cards')}>
-              Show more
-            </button>
-          )}
-        </section>
-        <MedalShelf progress={progress} />
+  const { data, busy, perform, notice, setNotice, error, setError } = circle;
+  const [dialog, setDialog] = useState<Dialog | undefined>(entryDialog);
+  useEffect(
+    () =>
+      onNavigate(() => {
+        if (route() === 'friends') setDialog(entryDialog());
+      }),
+    [],
+  );
+  const friends = distinguish(data?.friends.filter((f) => f.status === 'friends') ?? []);
+  const empty = data && !data.friends.length && !data.requests.items.length;
+  const accountName = friendName(owner, displayName);
+  const name = data?.profile.name ?? accountName;
+  const entry =
+    dialog?.kind === 'view' ? data?.cards.items.find((c) => c.id === dialog.id) : undefined;
+  const person = friends.find((f) => f.id === entry?.friendship);
+  const activity = { stats, log, now };
+  const cards = useMemo(
+    () => periods.map((period) => makeRecap(stats, log, now, period, false)),
+    [stats, log, now],
+  );
+
+  function open(next: Dialog) {
+    if (data) setError('');
+    setNotice('');
+    setDialog(next);
+  }
+  function close() {
+    setDialog(undefined);
+    if (entryDialog()) history.replaceState(null, '', routeHref('friends'));
+  }
+  function share(recipient?: string) {
+    open({ kind: 'recap', period: cards.find(hasHighlights)?.period ?? 'today', recipient });
+  }
+  const invite = () => open({ kind: 'invite' });
+  const alert = error && (
+    <div className="friend-notice" role="alert">
+      {error}
+      <div className="friend-actions">
+        <button disabled={busy} onClick={() => void perform()}>
+          Try refreshing
+        </button>
+        {data && <button onClick={() => setError('')}>Dismiss</button>}
       </div>
-      <Contacts circle={circle} now={now} />
-      {notice && !error && (
+    </div>
+  );
+  return (
+    <div className="friends-page">
+      <div className="page-heading friends-heading">
+        <h1>Friends</h1>
+        <div className="friend-actions">
+          <button
+            className="btn icon"
+            onClick={() => void perform()}
+            aria-label="Refresh friends"
+            title="Refresh friends"
+            disabled={busy}
+          >
+            <RefreshCw />
+          </button>
+          <button
+            className="btn icon"
+            aria-label="Privacy & nudges"
+            title="Privacy & nudges"
+            disabled={busy || !data}
+            onClick={() => open({ kind: 'preferences' })}
+          >
+            <Settings2 />
+            <span>Privacy &amp; nudges</span>
+          </button>
+          {data && !empty && (
+            <button className="btn primary" onClick={invite} disabled={busy}>
+              <UserPlus />
+              Add friend
+            </button>
+          )}
+        </div>
+      </div>
+      {!dialog && alert}
+      <div className="friends-layout">
+        <div className="friends-main">
+          {!data && !error && <p role="status">Loading friends…</p>}
+          {empty && <Welcome invite={invite} />}
+          <Contacts
+            {...{ circle, friends, now, share }}
+            manage={(item) => open({ kind: 'manage', ...item })}
+          />
+          <Moments {...{ circle, friends, now, share }} view={(id) => open({ kind: 'view', id })} />
+          <MedalShelf progress={progress} />
+        </div>
+        <Recaps cards={cards} open={(period) => open({ kind: 'recap', period })} />
+      </div>
+      {!dialog && notice && !error && (
         <p className="toast" role="status">
           {notice}
         </p>
       )}
-      {error && (
-        <div className="toast friend-notice" role="alert">
-          {error}{' '}
-          <button disabled={busy} onClick={() => void perform()}>
-            Refresh friends
-          </button>{' '}
-          <button onClick={() => setError('')}>Dismiss</button>
-        </div>
-      )}
-      {selected && selected.card.period !== 'nudge' && (
-        <Modal title="Shared card" className="card-viewer" onClose={() => setView(undefined)}>
-          <Artwork card={selected.card} />
+      {dialog && (
+        <Modal
+          key={dialog.kind}
+          title={
+            dialog.kind === 'invite' && dialog.key
+              ? 'Friend invitation'
+              : dialog.kind === 'manage' && dialog.request
+                ? 'Manage request'
+                : titles[dialog.kind]
+          }
+          className={'friends-dialog dialog-' + dialog.kind}
+          busy={busy}
+          onClose={close}
+        >
+          {dialog.kind === 'invite' && (
+            <InviteDialog {...{ circle, owner, name, close }} initial={dialog.key} />
+          )}
+          {dialog.kind === 'preferences' && <Preferences {...{ circle, name, accountName }} />}
+          {dialog.kind === 'manage' && (
+            <ManageFriend
+              {...{ circle, close }}
+              contact={dialog.contact}
+              request={dialog.request}
+            />
+          )}
+          {dialog.kind === 'recap' && (
+            <PosterView {...{ circle, friends, close, ...activity }} initial={dialog} />
+          )}
+          {dialog.kind === 'view' && (
+            <SharedCard {...{ circle, entry, person, close }} reply={share} />
+          )}
+          {alert}
+          {notice && !error && (
+            <p role="status" className="setting-saved">
+              {notice}
+            </p>
+          )}
         </Modal>
       )}
     </div>

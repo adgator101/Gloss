@@ -15,8 +15,8 @@ function api(server: ViteDevServer | PreviewServer) {
   });
 }
 
-export default defineConfig({
-  define: accountBuild,
+export default defineConfig(({ command }) => ({
+  define: { ...accountBuild, __GLOSS_LOCAL_FRIENDS__: JSON.stringify(command === 'serve') },
   server: { proxy: { '/v1': 'http://127.0.0.1:8787' } },
   preview: {
     proxy: { '/v1': 'http://127.0.0.1:8787' },
@@ -29,4 +29,4 @@ export default defineConfig({
     tailwindcss(),
     { name: 'gloss-api', configureServer: api, configurePreviewServer: api },
   ],
-});
+}));

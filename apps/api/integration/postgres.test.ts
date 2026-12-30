@@ -1,3 +1,4 @@
+import { testFriends } from './friends.ts';
 import { migrateDatabase } from '../src/migrations.ts';
 import { pruneTransientRows } from '../src/maintenance.ts';
 import assert from 'node:assert/strict';
@@ -73,7 +74,7 @@ describe('PostgreSQL security integration', () => {
       assert.equal(
         (await setup.query('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations')).rows[0]
           .n,
-        4,
+        5,
       );
       await assert.rejects(new PostgresApiStore(setup).checkRowSecurity(), /row security/);
     } finally {
@@ -95,7 +96,7 @@ describe('PostgreSQL security integration', () => {
       await setup.query('CREATE DATABASE gloss_fresh');
       await Promise.all([migrateDatabase(fresh), migrateDatabase(fresh)]);
       const journal = await fresh.query('SELECT hash FROM drizzle.__drizzle_migrations');
-      assert.equal(journal.rowCount, 4);
+      assert.equal(journal.rowCount, 5);
       await fresh.query("UPDATE drizzle.__drizzle_migrations SET hash = 'altered' WHERE id = 1");
       await assert.rejects(migrateDatabase(fresh), /Migration history/);
     } finally {
@@ -154,6 +155,14 @@ describe('PostgreSQL security integration', () => {
         await e2e.browserAccount(store);
       },
     );
+    it(
+      'connects two Gloss accounts, exchanges private recaps and manages invitations',
+      { timeout: 90000 },
+      async () => {
+        const e2e = await import(new URL('../../../e2e/friends.ts', import.meta.url).href);
+        await e2e.browserFriends(store);
+      },
+    );
   }
 
   it('reserves session management and pairing approval for the website', async () => {
@@ -190,179 +199,7 @@ describe('PostgreSQL security integration', () => {
     }
   });
 
-  it('requires mutual acceptance, scopes shared cards, limits nudges and cascades removal', async () => {
-    const fixture = await startFixture(store);
-    try {
-      async function member(name: string) {
-        const cookie = await fixture.signIn('social-' + name, name + '@example.test');
-        const headers = {
-          Cookie: cookie,
-          Origin: 'https://studio.example.com',
-          'Content-Type': 'application/json',
-        };
-        const url = fixture.base + '/v1/friends';
-        const get = async () =>
-          (await (await fetch(url, { headers })).json()) as {
-            owner: string;
-            circle: import('@gloss/core/social').Circle;
-          };
-        const { owner } = await get();
-        const post = async (change: unknown, expected = 200) => {
-          const r = await fetch(url, {
-            headers,
-            method: 'POST',
-            body: JSON.stringify({ owner, change }),
-          });
-          assert.equal(r.status, expected);
-          return (await r.json()) as { ok: boolean; reason?: string };
-        };
-        assert.ok((await post({ action: 'join', handle: name })).ok);
-        return { get, post, owner, headers };
-      }
-      const a = await member('reader_a'),
-        b = await member('reader_b'),
-        c = await member('reader_c');
-      assert.ok((await a.post({ action: 'invite', handle: 'reader_b' })).ok);
-      const pending = (await b.get()).circle.requests.items[0];
-      assert.equal(pending.handle, 'reader_a');
-      const id = pending.id;
-      assert.equal((await a.post({ action: 'accept', id })).ok, false);
-      assert.equal((await a.post({ action: 'nudge', id })).ok, false);
-      assert.ok((await b.post({ action: 'accept', id })).ok);
-      const card = { period: 'today', through: '2026-12-29', reviews: 3, recalled: 2, xp: 15 };
-      await a.post({ action: 'share', id, card: { ...card, word: 'private' } }, 400);
-      assert.ok((await a.post({ action: 'share', id, card })).ok);
-      assert.equal((await c.post({ action: 'share', id, card })).ok, false);
-      const received = (await b.get()).circle;
-      assert.deepEqual(received.cards.items[0].card, card);
-      assert.doesNotMatch(JSON.stringify(received), /example.test|@|social-reader/);
-      assert.deepEqual((await c.get()).circle.cards.items, []);
-      await b.post({ action: 'withdraw', id: received.cards.items[0].id });
-      assert.equal((await a.get()).circle.cards.items.length, 1);
-      await a.post({ action: 'withdraw', id: received.cards.items[0].id });
-      assert.equal((await b.get()).circle.cards.items.length, 0);
-      await b.post({ action: 'nudges', enabled: false });
-      assert.equal((await a.get()).circle.friends[0].nudges, false);
-      assert.equal((await a.post({ action: 'nudge', id })).ok, false);
-      await b.post({ action: 'nudges', enabled: true });
-      assert.ok((await a.post({ action: 'nudge', id })).ok);
-      assert.equal((await a.post({ action: 'nudge', id })).reason, 'daily');
-      await b.post({ action: 'block', id });
-      const blocked = (await b.get()).circle.blocked.items[0];
-      assert.equal(blocked.handle, 'reader_a');
-      assert.deepEqual((await a.get()).circle.blocked.items, []);
-      await a.post({ action: 'unblock', id: blocked.id });
-      assert.equal((await a.post({ action: 'invite', handle: 'reader_b' })).ok, false);
-      assert.equal((await b.post({ action: 'invite', handle: 'reader_a' })).ok, false);
-      await b.post({ action: 'unblock', id: blocked.id });
-      assert.ok((await a.post({ action: 'invite', handle: 'reader_b' })).ok);
-      const renewed = (await b.get()).circle.requests.items[0];
-      await b.post({ action: 'remove', id: renewed.id });
-      assert.deepEqual((await a.get()).circle.cards.items, []);
-      assert.equal((await a.post({ action: 'nudge', id })).ok, false);
-      await b.post({ action: 'requests', enabled: false });
-      assert.equal((await a.post({ action: 'invite', handle: 'reader_b' })).ok, false);
-      const devices = fixture.base + '/v1/devices';
-      const request = (body?: unknown) =>
-        fetch(devices, {
-          headers: a.headers,
-          ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
-        });
-      const list = (await (await request()).json()) as {
-        devices: import('@gloss/core/social').Device[];
-      };
-      assert.equal(list.devices.length, 1);
-      assert.ok(list.devices[0].current);
-      assert.equal(
-        (await request({ action: 'delete', owner: b.owner, confirm: 'DELETE' })).status,
-        409,
-      );
-      assert.equal(
-        (await request({ action: 'delete', owner: a.owner, confirm: 'DELETE' })).status,
-        200,
-      );
-      assert.equal((await request()).status, 401);
-      assert.equal(await store.getUserById(a.owner), null);
-      assert.ok(await store.getUserById(b.owner));
-    } finally {
-      await fixture.close();
-    }
-  });
-
-  it('pages large inboxes independently of contacts, keeping ties and nudge limits intact', async () => {
-    const user = await store.upsertGoogleUser('busy-inbox', 'inbox@example.test');
-    const adminPool = new Pool({ ...db, user: admin });
-    try {
-      // Give every request and card the same timestamp to exercise the cursor tie breaker.
-      await adminPool.query("INSERT INTO friend_profiles(user_id,handle) VALUES ($1,'inbox')", [
-        user.id,
-      ]);
-      await adminPool.query(`
-        WITH peers AS (
-          INSERT INTO users(google_sub,email)
-          SELECT 'friend_'||i, 'friend_'||i||'@example.test' FROM generate_series(1,131) i
-          RETURNING id,google_sub
-        )
-        INSERT INTO friend_profiles(user_id,handle) SELECT id,google_sub FROM peers`);
-      await adminPool.query(
-        `
-        WITH links AS (
-          INSERT INTO friendships(sender,recipient,accepted_at)
-          SELECT user_id,$1,CASE WHEN substring(handle,8)::int <= 100 THEN now() END
-          FROM friend_profiles WHERE handle LIKE 'friend_%'
-          RETURNING id,accepted_at
-        )
-        INSERT INTO friend_cards(friendship_id,author,slot,payload)
-        SELECT id,$1,'nudge','{"period":"nudge"}'::jsonb FROM links WHERE accepted_at IS NOT NULL`,
-        [user.id],
-      );
-    } finally {
-      await adminPool.end();
-    }
-    const circle = await store.account(user.id, (q) => q.circle());
-    assert.equal(circle.friends.length, 100);
-    assert.ok(circle.friends.every((friend) => friend.lastNudge));
-    assert.equal(circle.requests.items.length, 12);
-    assert.equal(circle.cards.items.length, 12);
-    const overflow = await store.account(user.id, (q) =>
-      q.change({ action: 'accept', id: circle.requests.items[0].id }),
-    );
-    assert.deepEqual(overflow, { ok: false, reason: 'full' });
-    const outsider = await store.upsertGoogleUser('no-friends', 'other@example.test');
-    for (const [list, count] of [
-      ['requests', 31],
-      ['cards', 100],
-    ] as const) {
-      const ids = new Set(circle[list].items.map((row) => row.id));
-      let next = circle[list].next;
-      assert.ok(next);
-      const hidden = await store.account(outsider.id, (q) => q.more(list, circle[list].next!));
-      assert.deepEqual(hidden.items, []);
-      while (next) {
-        const before: string = next;
-        const page = await store.account(user.id, (q) => q.more(list, before));
-        assert.ok(page.items.length <= 12);
-        for (const row of page.items) {
-          assert.equal(ids.has(row.id), false);
-          ids.add(row.id);
-        }
-        next = page.next;
-      }
-      assert.equal(ids.size, count);
-    }
-    for (const contact of circle.requests.items)
-      assert.ok(
-        (await store.account(user.id, (q) => q.change({ action: 'block', id: contact.id }))).ok,
-      );
-    const remaining = await store.account(user.id, (q) => q.circle());
-    await store.account(user.id, (q) =>
-      q.change({ action: 'block', id: remaining.requests.items[0].id }),
-    );
-    const blocked = await store.account(user.id, (q) => q.circle());
-    assert.equal(blocked.blocked.items.length, 12);
-    const last = await store.account(user.id, (q) => q.more('blocked', blocked.blocked.next!));
-    assert.equal(last.items.length, 1);
-  });
+  testFriends(store, { ...db, user: admin });
 
   testApi('HTTP with a restricted database role', () => store);
 
@@ -521,6 +358,7 @@ describe('PostgreSQL security integration', () => {
         'friendships',
         'friend_cards',
         'friend_blocks',
+        'friend_invites',
       ]) {
         assert.equal((await client.query(`SELECT * FROM ${table}`)).rowCount, 0, table);
       }

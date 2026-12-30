@@ -1,5 +1,7 @@
+import { ProfileEditor } from './ProfileEditor.tsx';
+import type { SocialResult } from '@gloss/core/social';
 import { invitation } from './friends/invite.ts';
-import { AccountSecurity, ConnectButton } from './AccountSecurity.tsx';
+import { AccountSecurity, ApprovalProvider, ExtensionApproval } from './AccountSecurity.tsx';
 import { UserError, userMessage } from '@gloss/core/errors';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
@@ -26,6 +28,7 @@ import {
 } from '@gloss/core';
 import {
   api,
+  accountApi,
   identity,
   inspectAccount,
   prepareAccount,
@@ -46,12 +49,19 @@ import { go, route } from './route.ts';
 import { notifySignIn, signOut, useWebSession } from './webSession.ts';
 
 const User = createContext<Profile | null>(null);
+declare const __GLOSS_LOCAL_FRIENDS__: boolean;
+
 type Stage = 'loading' | 'signin' | 'create' | 'confirm' | 'unlock' | 'ready' | 'offline';
 const message = (cause: unknown) => userMessage(cause, 'Unable to reach Gloss.');
 
 export function AccountGate({ children }: { children: ReactNode }) {
   const closing = useWebSession();
-  if (!closing) return <AccountAccess>{children}</AccountAccess>;
+  if (!closing)
+    return (
+      <ApprovalProvider>
+        <AccountAccess>{children}</AccountAccess>
+      </ApprovalProvider>
+    );
   return (
     <main className="account-gate">
       <div className="gate-banner">
@@ -189,7 +199,8 @@ function AccountAccess({ children }: { children: ReactNode }) {
           apply(await inspectAccount());
         } else {
           if (development) {
-            await api('local/session', {});
+            const second = __GLOSS_LOCAL_FRIENDS__ && data.get('local') === 'friend';
+            await api(second ? 'local/session/friend' : 'local/session', {});
             notifySignIn();
             apply(await inspectAccount());
             return;
@@ -200,6 +211,7 @@ function AccountAccess({ children }: { children: ReactNode }) {
           // OAuth returns to the home page. Remember only the requested destination.
           if (route() === 'link' || route() === 'account' || route() === 'friends')
             sessionStorage.setItem('glossReturn', route());
+          else sessionStorage.removeItem('glossReturn');
           if (invitation()) sessionStorage.setItem('glossInvite', invitation());
           else sessionStorage.removeItem('glossInvite');
           location.assign(url);
@@ -241,11 +253,18 @@ function AccountAccess({ children }: { children: ReactNode }) {
           </strong>
         )}
         <h1>{title}</h1>
+        {invitation() && (
+          <p>
+            Someone invited you to be friends on Gloss. You’ll see their name after you unlock. You
+            decide whether to send a request.
+          </p>
+        )}
         {profile && <p>{profile.email}</p>}
         {profile && stage === 'unlock' && !embedded && route() === 'link' && (
           <div className="account-block">
-            <p>Approve this browser extension here. Unlock inside the extension to start saving.</p>
-            <ConnectButton owner={profile.id} />
+            <ExtensionApproval owner={profile.id}>
+              Approve this browser extension here. Unlock inside the extension to start saving.
+            </ExtensionApproval>
           </div>
         )}
         <form
@@ -253,7 +272,7 @@ function AccountAccess({ children }: { children: ReactNode }) {
           key={stage}
           onSubmit={(e) => {
             e.preventDefault();
-            void submit(new FormData(e.currentTarget));
+            void submit(new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter));
           }}
         >
           {stage === 'signin' &&
@@ -393,6 +412,15 @@ function AccountAccess({ children }: { children: ReactNode }) {
                         : 'Retry'}
             </button>
           )}
+          {__GLOSS_LOCAL_FRIENDS__ &&
+            development &&
+            stage === 'signin' &&
+            !embedded &&
+            route() === 'friends' && (
+              <button type="submit" name="local" value="friend" className="btn" disabled={busy}>
+                Use second local account
+              </button>
+            )}
           {profile && (
             <button
               type="button"
@@ -436,12 +464,10 @@ export function AccountControl({
 }
 
 function Pairing({
-  onConnected,
   busy,
   run,
 }: {
   busy: boolean;
-  onConnected: () => void;
   run: (operation: () => Promise<void>) => Promise<void>;
 }) {
   const profile = useContext(User);
@@ -529,18 +555,16 @@ function Pairing({
           </div>
         </>
       ) : (
-        <>
-          <p>
-            Connect the Gloss extension installed in this browser to {profile?.email}. Unlock it
+        profile && (
+          <ExtensionApproval
+            owner={profile.id}
+            busy={busy}
+            onCode={firefox ? undefined : () => void run(generate)}
+          >
+            Connect the Gloss extension installed in this browser to {profile.email}. Unlock it
             separately to keep your words private.
-          </p>
-          {profile && <ConnectButton owner={profile.id} onConnected={onConnected} />}
-          {!firefox && (
-            <button className="link-btn" disabled={busy} onClick={() => void run(generate)}>
-              Use a linking code instead
-            </button>
-          )}
-        </>
+          </ExtensionApproval>
+        )
       )}
     </section>
   );
@@ -568,7 +592,6 @@ export function AccountPage({
   editGoal: () => void;
 }) {
   const profile = useContext(User);
-  const [connected, setConnected] = useState(0);
   const [editing, setEditing] = useState(false);
   const [status, setStatus] = useState('');
   const [legacy, setLegacy] = useState<Library>();
@@ -591,7 +614,7 @@ export function AccountPage({
       setPending(false);
     }
   }
-  async function rename(value: string) {
+  async function rename(value: string, shared?: string) {
     const account = library.account;
     if (!account) return;
     const displayName = value.trim() || undefined;
@@ -601,7 +624,23 @@ export function AccountPage({
     });
     onChange(next);
     setEditing(false);
-    setStatus('Profile saved.');
+    if (shared) {
+      try {
+        const result = await accountApi<SocialResult>('friends', {
+          owner: account.ownerId,
+          change: { action: 'name', name: shared },
+        });
+        if (!result.ok) throw new UserError('Could not update Friends.');
+      } catch (cause) {
+        const reference = cause instanceof UserError ? cause.reference : undefined;
+        throw new UserError(
+          'Profile saved. Check your name in Friends under Privacy & nudges. We couldn’t confirm that update.',
+          'unavailable',
+          reference,
+        );
+      }
+    }
+    setStatus(shared ? 'Profile and Friends updated.' : 'Profile saved.');
   }
   async function migrate() {
     if (!legacy || !library.account) return;
@@ -651,39 +690,14 @@ export function AccountPage({
           <div>
             <h2>{name || profile?.email.split('@')[0]}</h2>
             <p>{profile?.email}</p>
-            {editing ? (
-              <form
-                className="editor"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const value = String(new FormData(e.currentTarget).get('name') ?? '');
-                  void run(() => rename(value));
-                }}
-              >
-                <label>
-                  Display name
-                  <input
-                    name="name"
-                    autoFocus
-                    maxLength={40}
-                    defaultValue={name}
-                    placeholder="Use account name"
-                  />
-                </label>
-                <div className="pair-actions">
-                  <button className="btn primary" disabled={pending}>
-                    Save profile
-                  </button>
-                  <button
-                    type="button"
-                    className="link-btn"
-                    disabled={pending}
-                    onClick={() => setEditing(false)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
+            {editing && library.account ? (
+              <ProfileEditor
+                owner={library.account.ownerId}
+                initial={name}
+                pending={pending}
+                save={(value, shared) => void run(() => rename(value, shared))}
+                cancel={() => setEditing(false)}
+              />
             ) : (
               <button className="link-btn" disabled={pending} onClick={() => setEditing(true)}>
                 <Pencil /> Edit profile
@@ -718,8 +732,8 @@ export function AccountPage({
         </section>
       </aside>
       <div className="account-stack">
-        <Pairing busy={pending} run={run} onConnected={() => setConnected((n) => n + 1)} />
-        {!embedded && profile && <AccountSecurity owner={profile.id} connected={connected} />}
+        <Pairing busy={pending} run={run} />
+        {!embedded && profile && <AccountSecurity owner={profile.id} />}
         <section className="card account-block">
           <h2>
             <ShieldCheck /> Wordbook &amp; backups

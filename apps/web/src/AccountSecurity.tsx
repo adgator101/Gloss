@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { KeyRound, Monitor, Trash2 } from 'lucide-react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { CircleCheck, KeyRound, Monitor, Trash2 } from 'lucide-react';
 import type { Device } from '@gloss/core/social';
 import { UserError, userMessage } from '@gloss/core/errors';
 import { api, prepareRotation } from '../../../packages/account/src/account.ts';
@@ -13,15 +13,32 @@ const approvalErrors = {
   limited: 'Too many attempts. Wait a minute and try again.',
   failed: 'Couldn’t finish connecting. Check your connection and try again.',
 };
-type ApprovalStatus =
-  | 'idle'
-  | 'waiting'
-  | 'approving'
-  | 'linked'
-  | 'connected'
-  | keyof typeof approvalErrors;
+type ApprovalStatus = 'idle' | 'waiting' | 'approving' | 'linked' | keyof typeof approvalErrors;
 
-export function ConnectButton({ owner, onConnected }: { owner: string; onConnected?: () => void }) {
+// Remember a confirmed approval across the locked screen and account page
+// for this tab only. An extension on another device is a separate session.
+const Approval = createContext<{
+  approved: string | null;
+  setApproved: (owner: string | null) => void;
+} | null>(null);
+
+export function ApprovalProvider({ children }: { children: ReactNode }) {
+  const [approved, setApproved] = useState<string | null>(null);
+  return <Approval.Provider value={{ approved, setApproved }}>{children}</Approval.Provider>;
+}
+
+export function ExtensionApproval({
+  owner,
+  children,
+  busy,
+  onCode,
+}: {
+  owner: string;
+  children: ReactNode;
+  busy?: boolean;
+  onCode?: () => void;
+}) {
+  const { approved, setApproved } = useContext(Approval)!;
   const [status, setStatus] = useState<ApprovalStatus>('idle');
   useEffect(() => {
     if (status !== 'waiting' && status !== 'approving') return;
@@ -38,11 +55,12 @@ export function ConnectButton({ owner, onConnected }: { owner: string; onConnect
         return;
       const result = e.data.status;
       if (result === 'approving') return setStatus('approving');
-      if (result === 'connected') onConnected?.();
+      if (result === 'connected') {
+        setApproved(owner);
+        return setStatus('idle');
+      }
       setStatus(
-        result === 'connected' ||
-          result === 'linked' ||
-          (typeof result === 'string' && Object.hasOwn(approvalErrors, result))
+        result === 'linked' || (typeof result === 'string' && Object.hasOwn(approvalErrors, result))
           ? result
           : 'failed',
       );
@@ -52,35 +70,48 @@ export function ConnectButton({ owner, onConnected }: { owner: string; onConnect
       clearTimeout(timer);
       window.removeEventListener('message', receive);
     };
-  }, [status, onConnected]);
-  if (status === 'connected')
-    return <p role="status">Connected! Open Gloss in your toolbar and unlock your wordbook.</p>;
+  }, [status, owner, setApproved]);
+  if (approved === owner)
+    return (
+      <p className="extension-approved" role="status">
+        <CircleCheck aria-hidden />
+        <span>
+          <strong>Extension connected</strong>Open Gloss in your toolbar and unlock your wordbook.
+        </span>
+      </p>
+    );
   if (status === 'linked')
     return (
       <p role="status">
         This extension is connected to another account. Sign out in the extension to switch.
       </p>
     );
+  const pending = status === 'waiting' || status === 'approving';
   return (
     <>
+      <p>{children}</p>
       <button
         id="gloss-connect"
         type="button"
         data-owner={owner}
         className="btn primary"
-        disabled={status === 'waiting' || status === 'approving'}
+        disabled={busy || pending}
         onClick={() => setStatus('waiting')}
       >
-        {status === 'waiting' || status === 'approving' ? 'Connecting…' : 'Connect extension'}
+        {pending ? 'Connecting…' : 'Connect extension'}
       </button>
-      {status !== 'idle' && status !== 'waiting' && status !== 'approving' && (
-        <p role="alert">{approvalErrors[status]}</p>
+      {status !== 'idle' && !pending && <p role="alert">{approvalErrors[status]}</p>}
+      {onCode && !pending && (
+        <button className="link-btn" disabled={busy} onClick={onCode}>
+          Use a linking code instead
+        </button>
       )}
     </>
   );
 }
 
-export function AccountSecurity({ owner, connected }: { owner: string; connected: number }) {
+export function AccountSecurity({ owner }: { owner: string }) {
+  const { approved, setApproved } = useContext(Approval)!;
   const [devices, setDevices] = useState<Device[]>();
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -104,7 +135,7 @@ export function AccountSecurity({ owner, connected }: { owner: string; connected
     return () => {
       live = false;
     };
-  }, [owner, revision, connected]);
+  }, [owner, revision, approved]);
   function close() {
     setPanel(undefined);
     setRotation(undefined);
@@ -194,6 +225,7 @@ export function AccountSecurity({ owner, connected }: { owner: string; connected
                 onClick={() =>
                   void run(async () => {
                     await api('devices', { owner, action: 'revoke', id: d.id });
+                    if (d.kind === 'extension') setApproved(null);
                     setRevision((n) => n + 1);
                   })
                 }

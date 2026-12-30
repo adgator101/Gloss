@@ -2,7 +2,13 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_LEARNING_STATS, type PracticeSession } from '@gloss/core';
 import { poster } from '@gloss/core/social';
-import { makeRecap, recapSuggestion, initialCard } from '../src/friends/recap.ts';
+import {
+  describeCard,
+  initialCard,
+  makeRecap,
+  recapHeadline,
+  recapSuggestion,
+} from '../src/friends/recap.ts';
 
 const now = new Date(2027, 0, 1, 11).getTime();
 const previous = new Date(2026, 11, 31, 13).getTime();
@@ -62,6 +68,25 @@ it('shares only earned tiers for trophy cards', () => {
     period: 'trophies',
     tiers: [3, 2, 1],
   });
+});
+
+it('leads with completed reviews on a flashcard day without suggesting failed recall', () => {
+  const ratings = [{ ...log[0], attempts: [log[0].attempts[3]] }];
+  const day = { ...stats, activity: [{ day: '2027-01-01', reviews: 1, xp: 5 }] };
+  const card = makeRecap(day, ratings, now, 'today', false);
+  assert.deepEqual(recapHeadline(card), { kind: 'reviews', value: '1', label: 'review completed' });
+  assert.equal(describeCard(card), '1 review · 5 XP');
+  assert.equal(recapHeadline({ period: 'trophies', tiers: [1, 0, 0] }).label, 'trophy earned');
+});
+
+it('marks a lower bound when the daily ledger covers more reviews than the detailed history', () => {
+  const month = { ...stats, activity: [{ day: '2027-01-01', reviews: 260, xp: 1000 }] };
+  const card = makeRecap(month, log, now, 'month', false);
+  assert.ok(poster.safeParse(card).success);
+  assert.equal(recapHeadline(card).value, '1+');
+  assert.equal(describeCard(card), 'At least 1 word recalled · 260 reviews · 1000 XP');
+  assert.equal(poster.safeParse({ ...card, partialRecall: 'private' }).success, false);
+  assert.equal(recapHeadline(makeRecap(month, [], now, 'month', false)).value, '260');
 });
 
 it('suggests a completed month or week before today and never promotes an empty card', () => {

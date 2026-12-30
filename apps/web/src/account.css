@@ -122,6 +122,22 @@
   color: var(--brand);
   flex: none;
 }
+.account-block .extension-approved {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  color: var(--good);
+  background: var(--good-soft);
+}
+.extension-approved strong {
+  display: block;
+  margin-bottom: 3px;
+}
+.extension-approved svg {
+  flex-shrink: 0;
+}
 .account-block label {
   width: 100%;
   font-weight: 700;
@@ -158,6 +174,25 @@
 .learner-card .editor {
   margin-top: 12px;
   text-align: left;
+}
+.learner-card .editor small,
+.learner-card .profile-share {
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.learner-card .profile-share {
+  display: flex;
+  align-items: start;
+  gap: 9px;
+  font-weight: 500;
+}
+.profile-share input {
+  margin-top: 2px;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand);
 }
 .learner-card .editor button {
   margin: 0;
@@ -207,6 +242,9 @@
   }
 }
 
+.account-security ul {
+  width: 100%;
+}
 .account-security li {
   display: flex;
   justify-content: space-between;

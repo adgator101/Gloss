@@ -1,31 +1,12 @@
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, type Page } from '@playwright/test';
-import { preview } from 'vite';
-import { startFixture } from '../apps/api/tests/suite.ts';
+import { testStudio, base, phrase, click, unlock, createWordbook } from './accountFixture.ts';
 import type { ApiStore } from '../apps/api/src/store.ts';
 import { accessibilityIssues } from './accessibility.ts';
+import { entryPoints } from './friends.ts';
 import { tooltip } from './tooltip.ts';
 
-const root = fileURLToPath(new URL('../apps/web', import.meta.url));
 const extension = fileURLToPath(new URL('../apps/extension/dist', import.meta.url));
-const base = 'http://127.0.0.1:4396';
-const phrase = 'river snowy woods summer noon';
-function click(page: Page, name: string) {
-  return page.getByRole('button', { name, exact: true }).click();
-}
-async function createWordbook(page: Page) {
-  await page.getByLabel('Passphrase', { exact: true }).fill(phrase);
-  await page.getByLabel('Confirm passphrase').fill(phrase);
-  await click(page, 'Create recovery key');
-  await page.getByRole('checkbox').check();
-  await click(page, 'Create wordbook');
-}
-async function unlock(page: Page) {
-  await page.getByLabel('Passphrase', { exact: true }).fill(phrase);
-  await click(page, 'Unlock');
-  await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible();
-}
-
 // Only the external identity provider and dictionary are fixtures. Use the
 // built clients, real API, real cookies, and the integration suite's private PG.
 export async function browserAccount(store: ApiStore) {
@@ -40,37 +21,8 @@ export async function browserAccount(store: ApiStore) {
     context.setDefaultTimeout(7500);
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
     const origin = 'chrome-extension://' + new URL(worker.url()).host;
-    const fx = await startFixture(store, {
-      GLOSS_WEB_ORIGIN: base,
-      GLOSS_EXTENSION_ORIGINS: origin,
-    });
-    fx.config.apiOrigin = base;
-    cleanup.push(fx.close);
-    const server = await preview({
-      root,
-      logLevel: 'error',
-      preview: { host: '127.0.0.1', port: 4396, strictPort: true, proxy: { '/v1': fx.base } },
-    });
-    cleanup.push(() => server.close());
     const subject = 'browser-account-test';
-    const errors: string[] = [];
-    const login = async (page: Page, sub = subject, path = '') => {
-      page.setDefaultTimeout(7500);
-      page.on('pageerror', (err) => errors.push(err.message));
-      await page.route('https://accounts.google.com/**', (route) => {
-        const args = new URL(route.request().url()).searchParams;
-        expect(args.get('redirect_uri')).toBe(base + '/v1/auth/google/callback');
-        fx.oauthForBrowser(args.get('nonce')!, sub);
-        return route.fulfill({
-          status: 302,
-          headers: {
-            Location: base + '/v1/auth/google/callback?code=fixture&state=' + args.get('state'),
-          },
-        });
-      });
-      await page.goto(base + path);
-      await click(page, 'Sign in with Google');
-    };
+    const { login, errors } = await testStudio(store, cleanup, subject, origin);
     const studio = await context.newPage();
     await login(studio, subject, '/link');
     await createWordbook(studio);
@@ -172,7 +124,10 @@ export async function browserAccount(store: ApiStore) {
     await expect(bundled.getByRole('link', { name: 'Connect with Gloss' })).toBeVisible();
     await studio.bringToFront();
     await click(studio, 'Connect extension');
-    await expect(studio.getByText(/Connected! Open Gloss/)).toBeVisible({ timeout: 20000 });
+    const approved = studio.getByText('Extension connected', { exact: true });
+    await expect(approved).toBeVisible({ timeout: 20000 });
+    await expect(studio.getByText('Use a linking code instead')).toHaveCount(0);
+    await expect(studio.getByText(/Connect the Gloss extension installed/)).toHaveCount(0);
     await expect(
       studio.locator('.account-security li').filter({ hasText: 'Browser extension' }),
     ).toHaveCount(1);
@@ -201,6 +156,17 @@ export async function browserAccount(store: ApiStore) {
     await popup.goto(origin + '/index.html');
     await expect(popup.getByRole('region', { name: 'Recent words' })).toContainText('crescent');
     expect(await worker.evaluate(() => chrome.storage.local.get(null))).toEqual({});
+    await studio.bringToFront();
+    // Finish saving under the original approval before deliberately replacing the grant.
+    await click(studio, 'Revoke');
+    await expect(link).toBeVisible();
+    await expect(
+      studio.locator('.account-security li').filter({ hasText: 'Browser extension' }),
+    ).toHaveCount(0);
+    await click(studio, 'Connect extension');
+    await expect(approved).toBeVisible({ timeout: 20000 });
+    await bundled.reload();
+    await unlock(bundled);
     await studio.bringToFront();
     await click(studio, 'Lock this tab');
     await unlock(studio);
@@ -361,6 +327,14 @@ export async function browserAccount(store: ApiStore) {
         ],
       }),
     );
+    await bundled.getByRole('navigation').getByRole('link', { name: 'Friends' }).click();
+    await click(bundled, 'Open Today recap');
+    const dayDownload = bundled.waitForEvent('download');
+    await bundled.getByRole('link', { name: 'Save PNG' }).click();
+    const dayImage = await dayDownload;
+    expect(dayImage.suggestedFilename()).toMatch(/^gloss-today-.*[.]png$/);
+    expect(await dayImage.failure()).toBeNull();
+    await click(bundled, 'Close');
     const beforeImport = await library();
     await click(bundled, 'Account');
     await click(bundled, 'Import previous browser data');
@@ -462,126 +436,14 @@ export async function browserAccount(store: ApiStore) {
     await click(bundled, 'Sign out');
     await expect(bundled.getByRole('alert')).toContainText('could not confirm');
     expect(await worker.evaluate(() => chrome.storage.session.get('glossAccount'))).toEqual({});
-    await sharingJourney(studio, other);
+    await studio.goto(base + '/friends');
+    await unlock(studio);
+    await entryPoints(studio);
     await rotateCredentials(studio);
     expect(errors).toEqual([]);
   } finally {
     for (const close of cleanup.reverse()) await close();
   }
-}
-
-async function sharingJourney(a: Page, b: Page) {
-  for (const [page, handle] of [
-    [a, 'juniper'],
-    [b, 'marigold'],
-  ] as const) {
-    await page.goto(base + '/friends');
-    await unlock(page);
-    await page.getByPlaceholder('your_handle').fill(handle);
-    await click(page, 'Create handle');
-    await expect(page.getByText('@' + handle, { exact: true })).toBeVisible();
-  }
-  await a.goto(base + '/friends#invite=marigold');
-  await a.reload();
-  await unlock(a);
-  await expect(a.getByPlaceholder('friend_handle')).toHaveValue('marigold');
-  await click(a, 'Send request');
-  await expect(a.getByText('Pending', { exact: true })).toBeVisible();
-  await click(b, 'Refresh');
-  await expect(b.getByRole('heading', { name: 'Friend requests' })).toBeVisible();
-  expect(await accessibilityIssues(b)).toEqual([]);
-  await click(b, 'Accept');
-  await expect(b.getByRole('button', { name: 'Nudge' })).toBeVisible();
-  await b.getByText('Privacy & nudges').click();
-  const nudges = b.getByRole('checkbox', { name: 'Allow practice nudges' });
-  await b.route(
-    '**/v1/friends',
-    (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()),
-    { times: 1 },
-  );
-  await nudges.uncheck();
-  await expect(b.getByRole('alert')).toContainText('Cannot reach Gloss');
-  await expect(nudges).toBeChecked();
-  await click(b, 'Dismiss');
-  await nudges.uncheck();
-  await expect(nudges).toBeEnabled();
-  await expect(nudges).not.toBeChecked();
-  await click(a, 'Refresh');
-  await expect(a.getByRole('button', { name: 'Nudges off' })).toBeDisabled();
-  await nudges.check();
-  await expect(nudges).toBeEnabled();
-  await expect(nudges).toBeChecked();
-  await click(a, 'Refresh');
-  await expect(a.getByRole('button', { name: 'Nudge' })).toBeEnabled();
-  await click(a, 'Week');
-  await a.getByRole('combobox').selectOption({ label: '@marigold' });
-  await click(a, 'Send card');
-  await expect(a.getByText('Card sent!')).toBeVisible();
-  await click(a, 'Nudge');
-  await expect(a.getByRole('button', { name: 'Nudged' })).toBeDisabled();
-  await b.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
-  await b.getByRole('link', { name: /A friend nudged/ }).click();
-  await expect(b.getByText('Time for a little practice?')).toBeVisible();
-  await click(b, 'View Week card from juniper');
-  await expect(b.getByRole('dialog').locator('canvas')).toBeVisible();
-  await click(b, 'Close');
-  await expect(b.getByRole('main')).not.toContainText(/crescent|lantern|learner@example/);
-
-  expect(await accessibilityIssues(a)).toEqual([]);
-  for (const width of [320, 390, 768, 970, 1024]) {
-    await a.setViewportSize({ width, height: 800 });
-    expect(await a.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-  }
-  await a.setViewportSize({ width: 1280, height: 820 });
-  await click(a, 'Month');
-  const download = a.waitForEvent('download');
-  await click(a, 'Save PNG');
-  const png = await download;
-  expect(png.suggestedFilename()).toMatch(/^gloss-month-.*[.]png$/);
-  await click(a, 'Trophies');
-  await expect(a.locator('.recap-art canvas')).toHaveAccessibleName(/trophies earned/);
-  await click(a, 'Withdraw');
-  await expect(a.getByText('Card removed for both of you.')).toBeVisible();
-  await click(b, 'Refresh');
-  await expect(b.locator('.mini-card')).toHaveCount(0);
-  await click(b, 'Remove');
-  await click(b, 'Remove friend');
-  await expect(b.getByText('Connection removed.')).toBeVisible();
-  await click(a, 'Refresh');
-  await a.getByPlaceholder('friend_handle').fill('marigold');
-  await click(a, 'Send request');
-  await expect(a.getByText('Pending', { exact: true })).toBeVisible();
-  await click(b, 'Refresh');
-  await click(b, 'Block');
-  await click(b, 'Confirm block');
-  await expect(b.getByText(/Blocked. You won’t/)).toBeVisible();
-  await click(a, 'Refresh');
-  await a.getByPlaceholder('friend_handle').fill('marigold');
-  await click(a, 'Send request');
-  await expect(a.getByRole('alert')).toContainText('unavailable');
-  await click(a, 'Dismiss');
-  await b.getByText('Privacy & nudges').click();
-  await click(b, 'Unblock');
-  await expect(b.getByText(/Unblocked. You can/)).toBeVisible();
-  const nav = a.getByRole('navigation');
-  await nav.getByRole('link', { name: 'Progress' }).click();
-  await a.getByRole('link', { name: 'Share weekly recap' }).click();
-  await expect(a.getByRole('button', { name: 'Week', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await nav.getByRole('link', { name: 'Progress' }).click();
-  await a.getByRole('link', { name: 'Share trophy collection' }).click();
-  await expect(a.getByRole('button', { name: 'Trophies' })).toHaveAttribute('aria-pressed', 'true');
-  await nav.getByRole('link', { name: 'Today' }).click();
-  await click(a, 'Edit daily goal');
-  await a.getByLabel('Reviews per day').fill('1');
-  await click(a, 'Save goal');
-  await a.getByRole('link', { name: /Preview card/ }).click();
-  await expect(a.getByRole('button', { name: 'Today', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
 }
 
 async function rotateCredentials(page: Page) {

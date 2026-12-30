@@ -30,18 +30,23 @@ export function makeRecap(
   const through = previous ? dayLabel(dayIndex(start(period, today)) - 1) : today;
   const from = start(period, through);
   const days = mergeActivity(stats).filter((row) => row.day >= from && row.day <= through);
+  const reviews = days.reduce((n, d) => n + d.reviews, 0);
   const recalled = new Set<string>();
+  let attempts = 0;
   for (const session of log)
     for (const attempt of session.attempts) {
-      if (attempt.kind === 'card' || !attempt.correct) continue;
       const day = studyDay(attempt.at ?? session.startedAt);
-      if (day >= from && day <= through) recalled.add(practiceKey(attempt.word));
+      if (day < from || day > through) continue;
+      attempts++;
+      if (attempt.kind !== 'card' && attempt.correct) recalled.add(practiceKey(attempt.word));
     }
   return {
     period,
     through,
     recalled: recalled.size,
-    reviews: days.reduce((n, d) => n + d.reviews, 0),
+    // Daily totals can outlive the underlying sessions.
+    ...(recalled.size && attempts < reviews ? { partialRecall: true as const } : {}),
+    reviews,
     xp: days.reduce((n, d) => n + (d.xp ?? 0), 0),
   };
 }
@@ -57,19 +62,47 @@ export function dateRange(card: Poster) {
     });
   return (card.through === from ? '' : fmt(from, false) + ' – ') + fmt(card.through, true);
 }
+export function recapHeadline(card: Poster) {
+  if (card.period === 'trophies') {
+    const total = card.tiers.reduce((a, b) => a + b, 0);
+    return {
+      kind: 'trophies',
+      value: String(total),
+      label: total === 1 ? 'trophy earned' : 'trophies earned',
+    };
+  }
+  if (!card.recalled && card.reviews)
+    return {
+      kind: 'reviews',
+      value: String(card.reviews),
+      label: card.reviews === 1 ? 'review completed' : 'reviews completed',
+    };
+  return {
+    kind: 'recall',
+    value: card.recalled + (card.partialRecall ? '+' : ''),
+    label: card.recalled === 1 && !card.partialRecall ? 'word recalled' : 'words recalled',
+  };
+}
+
+export function hasHighlights(card: Poster) {
+  return card.period === 'trophies'
+    ? card.tiers.some(Boolean)
+    : card.reviews > 0 || card.recalled > 0 || card.xp > 0;
+}
+
 export function describeCard(card: Poster) {
-  if (card.period === 'trophies')
-    return card.tiers.reduce((a, b) => a + b, 0) + ' of 12 trophies earned';
-  return (
-    card.recalled +
-    ' ' +
-    (card.recalled === 1 ? 'word' : 'words') +
-    ' recalled · ' +
-    card.reviews +
-    ' reviews · ' +
-    card.xp +
-    ' XP'
-  );
+  const headline = recapHeadline(card);
+  if (card.period === 'trophies') return headline.value + ' of 12 trophies earned';
+  const summary = [];
+  if (headline.kind === 'recall') {
+    const words = card.recalled === 1 ? 'word' : 'words';
+    summary.push(
+      (card.partialRecall ? 'At least ' : '') + card.recalled + ' ' + words + ' recalled',
+    );
+  }
+  summary.push(card.reviews + (card.reviews === 1 ? ' review' : ' reviews'));
+  summary.push(card.xp ? card.xp + ' XP' : '0 XP recorded');
+  return summary.join(' · ');
 }
 
 const choices = {

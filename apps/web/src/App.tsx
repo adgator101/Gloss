@@ -1,11 +1,10 @@
 import { FriendNotice } from './friends/FriendNotice.tsx';
-import { Friends } from './friends/Friends.tsx';
 import { UserError, userMessage } from '@gloss/core/errors';
 import { StreakPicker } from './Medals.tsx';
 import { dailyRecall } from './dailyRecall.ts';
 import { accounts, readAccount } from '../../../packages/account/src/account.ts';
 import { AccountControl, AccountPage } from './Account.tsx';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Download, Import, LockKeyhole, Maximize2, Plus } from 'lucide-react';
 import { MorePractice, StarterWords } from './MorePractice.tsx';
 import { ProgressPage } from './Progress.tsx';
@@ -62,6 +61,25 @@ import { Goal } from './Goal.tsx';
 import { PipLevel } from '../../../packages/mascot/src/rank.ts';
 import { setMuted } from './sound.ts';
 import { GoalPicker, Modal, SentenceSetup, WordEditor } from './Dialogs.tsx';
+
+const Friends = lazy(async () => {
+  try {
+    return { default: (await import('./friends/Friends.tsx')).Friends };
+  } catch {
+    return {
+      default: function FriendsUnavailable() {
+        return (
+          <div role="alert">
+            Friends couldn’t load. Check your connection and reload Gloss.{' '}
+            <button className="link-btn" onClick={() => location.reload()}>
+              Reload Gloss
+            </button>
+          </div>
+        );
+      },
+    };
+  }
+});
 
 type Panel =
   | { editor: SavedWord | undefined }
@@ -511,7 +529,7 @@ export default function App() {
                 <Maximize2 /> Focus
               </button>
             </div>
-          ) : today ? null : (
+          ) : today || (page.id === 'friends' && library.account) ? null : (
             <div className="page-heading">
               <div>
                 <h1>{page.title}</h1>
@@ -647,14 +665,17 @@ export default function App() {
               </div>
             </>
           ) : page.id === 'friends' && library.account ? (
-            <Friends
-              key={library.account.ownerId}
-              owner={library.account.ownerId}
-              stats={stats}
-              progress={progress}
-              log={activity.sessions ?? []}
-              now={now}
-            />
+            <Suspense fallback={<p role="status">Loading friends…</p>}>
+              <Friends
+                key={library.account.ownerId}
+                owner={library.account.ownerId}
+                displayName={library.account.data.displayName}
+                stats={stats}
+                progress={progress}
+                log={activity.sessions ?? library.account.data.practice ?? []}
+                now={now}
+              />
+            </Suspense>
           ) : page.id === 'account' ? (
             <AccountPage
               library={library}

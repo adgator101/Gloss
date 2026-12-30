@@ -1,10 +1,12 @@
 import { and, desc, eq, gt, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Circle, Contact, FriendUpdate, Moment, Page, SocialList } from '@gloss/core/social';
-import { blocks, cards, connections, profiles } from './schema.ts';
+import { visibleName } from './friendInvites.ts';
+import { blocks, cards, connections, profiles, invites } from './schema.ts';
 
 const pageSize = 12;
 const circleLimit = 100;
+const sharedLabel = sql<string | null>`coalesce(${profiles.name},${profiles.handle})`;
 
 function page<T extends { id: string }>(rows: T[]): Page<T> {
   const items = rows.slice(0, pageSize);
@@ -66,7 +68,7 @@ export function friendLists(db: NodePgDatabase, owner: string) {
   async function requests(before?: string): Promise<Page<Contact>> {
     return page(
       await db
-        .select({ id: connections.id, handle: profiles.handle })
+        .select({ id: connections.id, name: visibleName })
         .from(connections)
         .innerJoin(profiles, eq(profiles.owner, connections.sender))
         .where(and(incoming, older(connections, before)))
@@ -78,7 +80,7 @@ export function friendLists(db: NodePgDatabase, owner: string) {
   async function blocked(before?: string): Promise<Page<Contact>> {
     return page(
       await db
-        .select({ id: blocks.id, handle: profiles.handle })
+        .select({ id: blocks.id, name: visibleName })
         .from(blocks)
         .innerJoin(profiles, eq(profiles.owner, blocks.blocked))
         .where(and(eq(blocks.owner, owner), older(blocks, before)))
@@ -116,18 +118,48 @@ export function friendLists(db: NodePgDatabase, owner: string) {
     return { cards: moments, requests, blocked }[view](before);
   }
 
-  async function circle(): Promise<Circle> {
+  async function sharedName() {
     const [profile] = await db
-      .select({ handle: profiles.handle, accepts: profiles.accepts, nudges: profiles.nudges })
+      .select({ name: sharedLabel })
       .from(profiles)
       .where(eq(profiles.owner, owner));
-    if (!profile)
-      return { profile: null, friends: [], requests: page([]), blocked: page([]), cards: page([]) };
+    return profile?.name ?? null;
+  }
+
+  async function circle(ownAddress?: string): Promise<Circle> {
+    const [settings] = await db
+      .select({
+        name: sharedLabel,
+        legacy: sql<boolean>`${profiles.handle} is not null`,
+        accepts: profiles.accepts,
+        nudges: profiles.nudges,
+      })
+      .from(profiles)
+      .where(eq(profiles.owner, owner));
+    const routes = settings
+      ? await db
+          .select({ kind: invites.kind, key: invites.key })
+          .from(invites)
+          .where(eq(invites.owner, owner))
+      : [];
+    const token = routes.find((r) => r.kind === 'link')?.key ?? null;
+    const profile = {
+      name: settings?.name ?? null,
+      accepts: settings?.accepts ?? true,
+      nudges: settings?.nudges ?? true,
+      token,
+      canReset: !!token || !!settings?.legacy,
+      discoverable: routes.some((r) => r.kind === 'email' && r.key === ownAddress),
+      emailAvailable: !!ownAddress,
+    };
+    if (!settings)
+      return { profile, friends: [], requests: page([]), blocked: page([]), cards: page([]) };
     const rows = await db
       .select({
         id: connections.id,
-        handle: profiles.handle,
+        name: visibleName,
         accepted: connections.accepted,
+        created: connections.created,
         nudges: profiles.nudges,
         lastNudge: cards.created,
       })
@@ -138,14 +170,15 @@ export function friendLists(db: NodePgDatabase, owner: string) {
         and(eq(cards.friendship, connections.id), eq(cards.author, owner), eq(cards.slot, 'nudge')),
       )
       .where(active)
-      .orderBy(isNull(connections.accepted), profiles.handle)
+      .orderBy(isNull(connections.accepted), visibleName, connections.id)
       .limit(circleLimit);
     return {
       profile,
       friends: rows.map((r) => ({
         id: r.id,
-        handle: r.handle,
+        name: r.name,
         status: r.accepted ? 'friends' : 'outgoing',
+        since: (r.accepted ?? r.created).toISOString(),
         nudges: r.nudges,
         lastNudge: r.lastNudge?.toISOString() ?? null,
       })),
@@ -154,5 +187,5 @@ export function friendLists(db: NodePgDatabase, owner: string) {
       cards: rows.some((r) => r.accepted) ? await moments() : page([]),
     };
   }
-  return { updates, full, more, circle };
+  return { updates, full, more, circle, sharedName };
 }
