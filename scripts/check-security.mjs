@@ -109,6 +109,9 @@ for (const dir of [
     const file = join(dir, name);
     const body = read(file);
     assert.ok(!credentials.test(body), `Possible credential in ${file}`);
+    if (dir.endsWith('/dist') || dir.endsWith('/dist-firefox')) {
+      assert.ok(!body.includes('local/session/friend'), `Local test login in ${file}`);
+    }
     if (!isServerDir) {
       assert.ok(!clientCredentialNames.test(body), `Server credential identifier in ${file}`);
     }

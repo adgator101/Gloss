@@ -100,7 +100,8 @@ const api = createServer(async (req, res) => {
   try {
     if (req.url === '/v1/auth/me') res.setHeader('X-Gloss-Development', 'private-postgres');
     if (req.url === '/v1/local/link') return await linkLocally(req, res);
-    if (req.url !== '/v1/local/session') return await handle(req, res);
+    const friend = req.url === '/v1/local/session/friend';
+    if (!friend && req.url !== '/v1/local/session') return await handle(req, res);
     res.setHeader('Cache-Control', 'no-store');
     if (
       req.method !== 'POST' ||
@@ -112,8 +113,10 @@ const api = createServer(async (req, res) => {
       res.end();
       return;
     }
-    // The fixed principal exists exclusively in this OS user's private cluster.
-    const user = await store.upsertGoogleUser('local-workstation', 'local@gloss.test');
+    // Two fixed identities let a private browser window accept a local invitation.
+    const user = friend
+      ? await store.upsertGoogleUser('local-friend', 'friend@gloss.test')
+      : await store.upsertGoogleUser('local-workstation', 'local@gloss.test');
     const token = randomBytes(32).toString('base64url');
     await store.createSession(
       user.id,
@@ -133,17 +136,24 @@ const api = createServer(async (req, res) => {
 });
 let started = false;
 let web;
-let closing = false;
 let stopMaintenance;
-async function close() {
-  if (closing) return;
-  closing = true;
+let stopping;
+async function stopServices() {
   stopMaintenance?.();
-  await web?.close();
-  api.close();
+  if (api.listening) await new Promise((resolve) => api.close(resolve));
   await db.end();
   if (started) pg('pg_ctl', 'stop', '-D', data, '-m', 'fast', '-w');
   rmdirSync(host);
+}
+function shutdown() {
+  return (stopping ??= stopServices());
+}
+async function close() {
+  try {
+    await web?.close();
+  } finally {
+    await shutdown();
+  }
 }
 try {
   pg(
@@ -179,6 +189,15 @@ try {
     web = await createVite({
       root: fileURLToPath(new URL('../apps/web/', import.meta.url)),
       server: { host: 'localhost', port: 5173, strictPort: true },
+      plugins: [
+        {
+          name: 'gloss-local-services',
+          // Vite also handles SIGTERM. Its close promise must include PostgreSQL.
+          closeServer({ reason }) {
+            if (reason === 'close') return shutdown();
+          },
+        },
+      ],
     });
     await web.listen();
   }

@@ -192,6 +192,15 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
     .update('gloss/rate-limit/v1')
     .digest();
 
+  const sessionKey = config.sessionKey;
+  const addressKey = sessionKey
+    ? (email: string) =>
+        createHmac('sha256', sessionKey)
+          .update('gloss/friend-discovery/v1\0')
+          .update(email.trim().toLowerCase())
+          .digest('hex')
+    : undefined;
+
   async function sealFlow(flow: z.infer<typeof flowSchema>) {
     if (!config.sessionKey) throw new HttpError(503, 'Google sign-in is not configured.');
     const value = await new EncryptJWT(flow)
@@ -317,6 +326,7 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
             encryptedVaultSync: true,
             libraryRecords: true,
             friends: Boolean(store.account),
+            accountInvites: Boolean(store.account),
           },
         });
       }
@@ -469,6 +479,11 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         if (path === '/v1/friends') {
           if (method === 'GET') {
             const view = url.searchParams.get('view');
+            if (view === 'name')
+              return send(200, {
+                owner: user.id,
+                name: await store.account(user.id, (q) => q.sharedName()),
+              });
             if (view === 'updates')
               return send(200, {
                 owner: user.id,
@@ -477,7 +492,7 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
             if (view === null)
               return send(200, {
                 owner: user.id,
-                circle: await store.account(user.id, (q) => q.circle()),
+                circle: await store.account(user.id, (q) => q.circle(addressKey?.(user.email))),
               });
             const list = socialList.safeParse(view);
             const before = z.uuid().safeParse(url.searchParams.get('before'));
@@ -491,9 +506,11 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
           if (!parsed.success) throw new HttpError(400, 'Invalid friend action.');
           const { owner, change } = parsed.data;
           if (owner !== user.id) throw new HttpError(409, 'Account changed.');
-          if (change.action === 'invite' || change.action === 'join')
+          if (change.action === 'invite' || change.action === 'email')
             await enforceRateLimit('invite:' + user.id, 20, 3600000);
-          return send(200, await store.account(owner, (q) => q.change(change)));
+          if (change.action === 'preview')
+            await enforceRateLimit('preview:' + user.id, 60, 3600000);
+          return send(200, await store.account(owner, (q) => q.change(change, addressKey)));
         }
         if (req.headers.authorization || session.kind === 'extension')
           throw new HttpError(403, 'Manage sessions on the website.');

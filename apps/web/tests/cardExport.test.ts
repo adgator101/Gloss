@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { fileName, toFile } from '../src/friends/poster.ts';
+import { toFile } from '../src/usePng.ts';
+import { fileName } from '../src/friends/poster.ts';
 
 const name = fileName({ period: 'month', through: '2026-12-31', recalled: 1, reviews: 1, xp: 10 });
 function canvas(toBlob: HTMLCanvasElement['toBlob'], toDataURL?: HTMLCanvasElement['toDataURL']) {

@@ -1,16 +1,34 @@
-import { handlePattern } from '@gloss/core/social';
+import { inviteKey } from '@gloss/core/social';
 import { extensionPage, studioOrigin } from '../../../../packages/account/src/account.ts';
 
-export function inviteLink(handle: string) {
-  return (extensionPage ? studioOrigin : location.origin) + '/friends#invite=' + handle;
+function site() {
+  return extensionPage ? studioOrigin : location.origin;
 }
 
-export function invitation() {
-  const handle = location.hash.slice('#invite='.length);
-  return !extensionPage &&
-    location.pathname === '/friends' &&
-    location.hash.startsWith('#invite=') &&
-    handlePattern.test(handle)
-    ? handle
-    : '';
+export function inviteLink(token: string) {
+  return site() + '/friends#invite=' + token;
+}
+
+// Only accept a complete link from this installation. The fragment stays out
+// of access logs and is submitted to the API in a signed-in request body.
+export function parseInvite(value: string, origin: string) {
+  try {
+    const url = new URL(value);
+    if (
+      url.username ||
+      url.password ||
+      url.origin !== origin ||
+      url.pathname !== '/friends' ||
+      url.search ||
+      !url.hash.startsWith('#invite=')
+    )
+      return '';
+    return inviteKey.safeParse(url.hash.slice('#invite='.length)).data ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function invitation(value = location.href) {
+  return parseInvite(value, site() ?? '');
 }

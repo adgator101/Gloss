@@ -1,8 +1,7 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { Check, Copy, Download, Share2 } from 'lucide-react';
-import { toFile } from './poster.ts';
+import { usePng } from '../usePng.ts';
 
-type Image = { file: File; url: string };
 type Message = { kind: 'error' | 'done'; text: string };
 
 function canShare(file: File) {
@@ -13,8 +12,6 @@ function canShare(file: File) {
   }
 }
 
-// The parent keys this component by the visible figures. Card switches retire
-// the previous URL and a late encoder callback cannot change the new download.
 export function CardExport({
   canvas,
   filename,
@@ -22,36 +19,8 @@ export function CardExport({
   canvas: RefObject<HTMLCanvasElement | null>;
   filename: string;
 }) {
-  const [image, setImage] = useState<Image>();
   const [message, setMessage] = useState<Message>();
-  const [attempt, setAttempt] = useState(0);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const frame = canvas.current;
-    if (!frame) return;
-    const controller = new AbortController();
-    let url: string | undefined;
-    async function prepare(target: HTMLCanvasElement) {
-      if (!document.fonts.check('900 32px Figtree')) {
-        await Promise.race([
-          document.fonts.load('900 32px Figtree').catch(() => undefined),
-          new Promise((resolve) => setTimeout(resolve, 400)),
-        ]);
-      }
-      if (controller.signal.aborted) return;
-      const file = await toFile(target, filename, controller.signal);
-      if (controller.signal.aborted) return;
-      url = URL.createObjectURL(file);
-      setImage({ file, url });
-    }
-    void prepare(frame).catch(() => {
-      if (!controller.signal.aborted) setFailed(true);
-    });
-    return () => {
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [canvas, filename, attempt]);
+  const { image, failed, retry } = usePng(filename, () => canvas.current);
   useEffect(() => {
     if (!message) return;
     const timer = setTimeout(() => setMessage(undefined), 4000);
@@ -81,13 +50,7 @@ export function CardExport({
     return (
       <div role="alert">
         Couldn’t prepare the PNG.{' '}
-        <button
-          className="link-btn"
-          onClick={() => {
-            setFailed(false);
-            setAttempt((n) => n + 1);
-          }}
-        >
+        <button className="link-btn" onClick={retry}>
           Try again
         </button>
       </div>

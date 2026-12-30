@@ -9,7 +9,7 @@ import {
   type SavedWord,
   type WordSkill,
 } from '@gloss/core';
-import { downloadFile } from '@gloss/backup-ui/files';
+import { usePng } from './usePng.ts';
 import { MedalShelf } from './Medals.tsx';
 import { Goal } from './Goal.tsx';
 import { LevelCard, Ranks } from './Level.tsx';
@@ -17,7 +17,7 @@ import { Activity } from './Activity.tsx';
 import { minutes } from './books.ts';
 import { Collection, Forecast, Memory, Records } from './Insights.tsx';
 import { RevisitList } from './Revisit.tsx';
-import { drawWeek } from './shareWeek.ts';
+import { drawWeek, pictureBooks, type WeekPicture } from './shareWeek.ts';
 import { RecentPractice } from './WordHistory.tsx';
 import type { DashboardProps } from './MorePractice.tsx';
 import type { useWordProgress } from './useWordProgress.ts';
@@ -64,8 +64,34 @@ const inFirstPerson = (line: string) =>
     .replace(/^Your /, 'My ')
     .replace(' to you', ' to me');
 
+function WeekDownload({ picture }: { picture: WeekPicture }) {
+  const { image, failed, retry } = usePng('gloss-week-' + picture.start + '.png', () =>
+    drawWeek(picture),
+  );
+  if (failed)
+    return (
+      <p role="alert">
+        Couldn’t prepare the picture.{' '}
+        <button className="link-btn" onClick={retry}>
+          Try again
+        </button>
+      </p>
+    );
+  if (!image)
+    return (
+      <button className="btn" disabled>
+        <ImageDown />
+        Preparing picture…
+      </button>
+    );
+  return (
+    <a className="btn" href={image.url} download={image.file.name}>
+      <ImageDown /> {accounts ? 'Save picture with words' : 'Save as a picture'}
+    </a>
+  );
+}
+
 function Week({ words, stats, activity, now, progress }: PageProps) {
-  const [failed, setFailed] = useState(false);
   const recap = weekRecap(words, stats, activity.sessions ?? [], now);
   const { now: week, before, longest, past } = recap;
   const headline = headlineFor(recap);
@@ -87,6 +113,12 @@ function Week({ words, stats, activity, now, progress }: PageProps) {
       note: change(week.added, before.added, past),
     },
   ];
+  const picture: WeekPicture = {
+    start,
+    headline: inFirstPerson(headline),
+    facts: facts.map((f) => [f.label, f.value]),
+    books: pictureBooks(practiced),
+  };
   const [accuracy, previous] = [week, before].map((w) =>
     w.correct && w.reviews ? Math.round((100 * w.correct) / w.reviews) : 0,
   );
@@ -105,30 +137,12 @@ function Week({ words, stats, activity, now, progress }: PageProps) {
       <div>
         <h2>{headline}</h2>
         {lines.length > 0 && <p>{lines.join(' ')}</p>}
-        {week.reviews > 0 && (
-          <button
-            className="btn"
-            onClick={() => {
-              setFailed(false);
-              drawWeek(
-                recap,
-                inFirstPerson(headline),
-                facts.map((f) => [f.label, f.value]),
-                practiced,
-              )
-                .then((blob) => downloadFile('gloss-week-' + start + '.png', blob, 'image/png'))
-                .catch(() => setFailed(true));
-            }}
-          >
-            <ImageDown /> {accounts ? 'Save picture with words' : 'Save as a picture'}
-          </button>
-        )}
+        {week.reviews > 0 && <WeekDownload key={JSON.stringify(picture)} picture={picture} />}
         {accounts && (
           <Link className="btn" to="friends" recap={past ? 'last-week' : 'week'}>
             Share weekly recap
           </Link>
         )}
-        {failed && <p role="alert">Could not draw the picture. Try again.</p>}
       </div>
       <dl>
         {facts.map(({ label, value, note }) => (

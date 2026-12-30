@@ -4,16 +4,22 @@ import type { Circle, Page, SocialAction, SocialList, SocialResult } from '@glos
 import { accountApi } from '../../../../packages/account/src/account.ts';
 
 const errors = {
-  taken: 'That handle is taken. Try a different one.',
-  unavailable: 'This action is unavailable. Check the handle or refresh your friends.',
+  unavailable: 'This invitation or connection is no longer available.',
   daily: 'You can nudge the same friend once every 24 hours.',
-  full: 'Your friend list is full. Remove a sent request or friend to make room.',
+  full: 'You have 100 friends or sent requests. Remove one to make room.',
+  self: 'That’s your own account. Try a friend’s invitation.',
+  friends: 'You’re already friends.',
+  pending: 'You’ve already sent a request. Check Sent requests.',
+  incoming: 'They’ve already invited you. Check Friend requests.',
 };
 const success = {
-  join: 'Your handle is ready.',
   requests: 'Request settings saved.',
   nudges: 'Nudge settings saved.',
+  discovery: 'Email preference saved.',
+  name: 'Friends can now see your updated name.',
+  link: '',
   invite: 'Friend request sent.',
+  email: 'Friend request sent.',
   accept: 'You’re now friends!',
   remove: 'Connection removed.',
   block: 'Blocked. You won’t get new requests from this person.',
@@ -23,11 +29,36 @@ const success = {
   withdraw: 'Card removed for both of you.',
 };
 
+type Change = Exclude<SocialAction, { action: 'preview' }>;
+function preferenceChange(change?: Change): Partial<Circle['profile']> | undefined {
+  switch (change?.action) {
+    case 'requests':
+      return { accepts: change.enabled };
+    case 'nudges':
+      return { nudges: change.enabled };
+    case 'discovery':
+      return change.enabled ? { discoverable: true, name: change.name } : { discoverable: false };
+    case 'name':
+      return { name: change.name };
+  }
+}
+
 async function read<T extends { owner: string }>(owner: string, path: string) {
   const result = await accountApi<T>(path);
   if (result.owner !== owner) throw new UserError('Account changed. Refresh Gloss.');
   return result;
 }
+
+export async function previewInvite(owner: string, key: string) {
+  const result = await accountApi<SocialResult>('friends', {
+    owner,
+    change: { action: 'preview', key },
+  });
+  if (!result.ok || !result.invitation)
+    throw new UserError('That invitation is unavailable. Ask your friend for a fresh link.');
+  return result.invitation;
+}
+
 function append<T extends { id: string }>(page: Page<T>, next: Page<T>) {
   const ids = new Set(page.items.map((item) => item.id));
   return {
@@ -39,55 +70,100 @@ function append<T extends { id: string }>(page: Page<T>, next: Page<T>) {
 export function useCircle(owner: string) {
   const [data, setData] = useState<Circle>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [refreshError, setRefreshError] = useState('');
+  const error = actionError || refreshError;
+  function setError(message: string) {
+    setActionError(message);
+    setRefreshError('');
+  }
   const [notice, setNotice] = useState('');
   const updating = useRef(false);
   const generation = useRef(0);
+  const expanded = useRef(false);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(''), 4000);
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const load = useCallback(async () => {
-    const request = ++generation.current;
-    const result = await read<{ owner: string; circle: Circle }>(owner, 'friends');
-    if (request === generation.current) setData(result.circle);
-  }, [owner]);
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      const request = ++generation.current;
+      const result = await read<{ owner: string; circle: Circle }>(owner, 'friends');
+      if (typeof result.circle?.profile?.emailAvailable !== 'boolean')
+        throw new UserError(
+          'Friends is being updated. You can still save a recap. Try again shortly.',
+        );
+      if (!signal?.aborted && request === generation.current) {
+        setRefreshError('');
+        expanded.current = false;
+        setData(result.circle);
+      }
+    },
+    [owner],
+  );
   useEffect(() => {
+    const controller = new AbortController();
+    let pending = false;
     const refresh = () => {
-      if (updating.current) return;
-      void load().catch((cause) => setError(userMessage(cause, 'Could not refresh friends.')));
+      if (document.hidden || updating.current || expanded.current || pending) return;
+      pending = true;
+      const reading = load(controller.signal);
+      const request = generation.current;
+      void reading
+        .catch((cause) => {
+          if (!controller.signal.aborted && request === generation.current)
+            setRefreshError(userMessage(cause, 'Could not refresh friends.'));
+        })
+        .finally(() => {
+          pending = false;
+        });
     };
     refresh();
+    const timer = setInterval(refresh, 60000);
     window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
+      controller.abort();
+      clearInterval(timer);
       window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
     };
   }, [load]);
 
-  async function perform(change?: SocialAction) {
-    if (updating.current) return false;
+  async function perform(change?: Change, confirmation?: string) {
+    if (updating.current) return;
     updating.current = true;
     generation.current++;
     setBusy(true);
     setNotice('');
     setError('');
-    const preference = change?.action === 'nudges' || change?.action === 'requests';
-    if (preference && data?.profile) {
-      const key = change.action === 'nudges' ? 'nudges' : 'accepts';
-      setData({ ...data, profile: { ...data.profile, [key]: change.enabled } });
-    }
-    let saved = false;
+    const preference = preferenceChange(change);
+    if (preference && data) setData({ ...data, profile: { ...data.profile, ...preference } });
+    let saved: Extract<SocialResult, { ok: true }> | undefined;
     try {
       if (change) {
         const result = await accountApi<SocialResult>('friends', { owner, change });
-        if (!result.ok) throw new UserError(errors[result.reason]);
-        saved = true;
+        if (!result.ok) {
+          if (change.action === 'email' && result.reason === 'unavailable')
+            throw new UserError(
+              'Can’t send to this address. Check it or share your invitation link instead.',
+            );
+          throw new UserError(errors[result.reason]);
+        }
+        saved = result;
       }
-      await load();
-      if (change) setNotice(success[change.action]);
-      return true;
+      if (data && change?.action === 'link' && saved?.token) {
+        setData({
+          ...data,
+          profile: { ...data.profile, name: change.name, token: saved.token, canReset: true },
+        });
+      } else if (!preference || !data) {
+        await load();
+      }
+      if (change) setNotice(confirmation ?? success[change.action]);
+      return saved ?? { ok: true as const };
     } catch (cause) {
       if (!saved && preference) setData(data);
       setError(
@@ -117,8 +193,10 @@ export function useCircle(owner: string) {
         owner,
         'friends?view=' + view + '&before=' + encodeURIComponent(before),
       );
-      if (request === generation.current)
+      if (request === generation.current) {
+        expanded.current = true;
         setData({ ...data, [view]: append<Circle[K]['items'][number]>(data[view], result.page) });
+      }
     } catch (cause) {
       setError(userMessage(cause, 'Could not load more. Try again.'));
     } finally {

@@ -1,4 +1,4 @@
-import { boolean, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, jsonb, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import type { SharedCard } from '@gloss/core/social';
 
 const stamp = (name: string) => timestamp(name, { withTimezone: true });
@@ -21,10 +21,22 @@ export const profiles = pgTable('friend_profiles', {
   owner: uuid('user_id')
     .primaryKey()
     .references(() => users.id, { onDelete: 'cascade' }),
-  handle: text('handle').notNull().unique(),
+  handle: text('handle').unique(),
+  name: text('display_name'),
   accepts: boolean('accepts_requests').notNull().default(true),
   nudges: boolean('accepts_nudges').notNull().default(true),
 });
+export const invites = pgTable(
+  'friend_invites',
+  {
+    owner: uuid('owner_id')
+      .notNull()
+      .references(() => profiles.owner, { onDelete: 'cascade' }),
+    kind: text('kind').$type<'link' | 'email'>().notNull(),
+    key: text('lookup_key').notNull().unique(),
+  },
+  (table) => [primaryKey({ columns: [table.owner, table.kind] })],
+);
 export const connections = pgTable('friendships', {
   id: uuid('id').primaryKey().defaultRandom(),
   sender: uuid('sender')

@@ -180,37 +180,3 @@ export function paint(canvas: HTMLCanvasElement, card: Poster) {
 export function fileName(card: Poster) {
   return 'gloss-' + card.period + ('through' in card ? '-' + card.through : '') + '.png';
 }
-
-export function toFile(canvas: HTMLCanvasElement, filename: string, signal: AbortSignal) {
-  return new Promise<File>((resolve, reject) => {
-    let finished = false;
-    function finish(blob: Blob | null) {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      signal.removeEventListener('abort', cancel);
-      if (signal.aborted) return reject(signal.reason);
-      try {
-        // Some engines defer toBlob until idle. Only use a synchronous read if
-        // that encoder stalls on this fixed-size canvas.
-        const data =
-          blob ??
-          Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (c) =>
-            c.charCodeAt(0),
-          );
-        resolve(new File([data], filename, { type: 'image/png' }));
-      } catch (error) {
-        reject(error);
-      }
-    }
-    const cancel = () => finish(null);
-    const timer = setTimeout(() => finish(null), 650);
-    signal.addEventListener('abort', cancel, { once: true });
-    if (signal.aborted) return cancel();
-    try {
-      canvas.toBlob(finish, 'image/png');
-    } catch {
-      finish(null);
-    }
-  });
-}

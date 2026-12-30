@@ -29,6 +29,13 @@
       "when": 1798502403000,
       "tag": "004_friend_controls",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798502404000,
+      "tag": "005_account_invites",
+      "breakpoints": true
     }
   ]
 }

@@ -1,54 +1,37 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Send } from 'lucide-react';
-import type { Circle, Period, Poster, SocialAction } from '@gloss/core/social';
+import { useMemo, useRef, useState } from 'react';
+import { LockKeyhole, Send } from 'lucide-react';
+import type { Friend, Period } from '@gloss/core/social';
 import { periods } from '@gloss/core/social';
 import type { LearningStats, PracticeSession } from '@gloss/core';
-import { makeRecap, periodNames, initialCard } from './recap.ts';
-import { paint, fileName } from './poster.ts';
+import type { CircleState } from './useCircle.ts';
+import { makeRecap, dateRange, periodNames } from './recap.ts';
+import { fileName } from './poster.ts';
 import { CardExport } from './CardExport.tsx';
-import type { RefObject } from 'react';
+import { Artwork } from './Artwork.tsx';
 
-export function Artwork({
-  card,
-  mini = false,
-  canvasRef,
-}: {
-  card: Poster;
-  mini?: boolean;
-  canvasRef?: RefObject<HTMLCanvasElement | null>;
-}) {
-  const own = useRef<HTMLCanvasElement>(null);
-  const ref = canvasRef ?? own;
-  useLayoutEffect(() => {
-    const canvas = ref.current!;
-    let active = true;
-    paint(canvas, card);
-    if (!document.fonts.check('900 32px Figtree'))
-      void document.fonts
-        .load('900 32px Figtree')
-        .then(() => {
-          if (active) paint(canvas, card);
-        })
-        .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [card, ref]);
-  return <canvas ref={ref} role="img" width={mini ? 152 : 1080} height={mini ? 190 : 1350} />;
-}
-
-type Props = {
+export type Activity = {
   stats: LearningStats;
   log: PracticeSession[];
   now: number;
-  friends: Circle['friends'];
-  busy: boolean;
-  perform: (action: SocialAction) => Promise<boolean>;
 };
-export function PosterView({ stats, log, now, friends, busy, perform }: Props) {
-  const [period, setPeriod] = useState<Period>(() => initialCard(location.hash).period);
-  const [previous, setPrevious] = useState<boolean>(() => initialCard(location.hash).previous);
-  const [friend, setFriend] = useState('');
+
+export type RecapOptions = {
+  period: Period;
+  previous?: boolean;
+  recipient?: string;
+};
+
+type Props = Activity & {
+  friends: Friend[];
+  circle: CircleState;
+  initial: RecapOptions;
+  close: () => void;
+};
+
+export function PosterView({ stats, log, now, friends, circle, initial, close }: Props) {
+  const [period, setPeriod] = useState(initial.period);
+  const [previous, setPrevious] = useState(initial.previous ?? false);
+  const [friend, setFriend] = useState(initial.recipient ?? '');
   const canvas = useRef<HTMLCanvasElement>(null);
   const card = useMemo(
     () => makeRecap(stats, log, now, period, previous),
@@ -56,73 +39,100 @@ export function PosterView({ stats, log, now, friends, busy, perform }: Props) {
   );
   const recipient = friends.find((f) => f.id === friend);
   return (
-    <section className="card recap-studio" aria-label="Share a recap">
+    <div className="recap-studio">
       <div className="recap-art">
         <Artwork canvasRef={canvas} card={card} />
       </div>
       <div className="recap-tools">
-        <h2>Your share card</h2>
         <div className="recap-picker" role="group" aria-label="Card type">
           {periods.map((p) => (
             <button
               key={p}
               aria-pressed={period === p}
+              disabled={circle.busy}
               onClick={() => {
-                setPeriod(p);
-                setPrevious(false);
+                if (p !== period) {
+                  setPeriod(p);
+                  setPrevious(false);
+                }
               }}
             >
               {periodNames[p]}
             </button>
           ))}
         </div>
-        {period !== 'trophies' && (
-          <label className="earlier">
-            <input
-              type="checkbox"
-              checked={previous}
-              onChange={(e) => setPrevious(e.target.checked)}
-            />
-            {period === 'today' ? 'Show yesterday' : 'Show last ' + period}
-          </label>
-        )}
-        <p>
-          {period === 'trophies'
-            ? 'Every medal tier you’ve earned counts. Your collection stays with you even if a streak ends.'
-            : 'Each word recalled correctly counts once across your last 250 saved sessions. Flashcard ratings add reviews and XP.'}
-          {card.period !== 'trophies' &&
-            card.partialRecall &&
-            ' The + marks a minimum because some review details are no longer in your history.'}
-        </p>
+        <div className="card-date">
+          <strong aria-live="polite">{dateRange(card)}</strong>
+          {period !== 'trophies' && (
+            <label className="earlier">
+              <input
+                type="checkbox"
+                checked={previous}
+                disabled={circle.busy}
+                onChange={(e) => setPrevious(e.target.checked)}
+              />
+              {period === 'today' ? 'Show yesterday' : 'Show last ' + period}
+            </label>
+          )}
+        </div>
         <CardExport key={JSON.stringify(card)} canvas={canvas} filename={fileName(card)} />
         {friends.length > 0 && (
           <div className="send-card">
-            <label>
-              Share privately with
-              <select value={recipient?.id ?? ''} onChange={(e) => setFriend(e.target.value)}>
+            <label htmlFor="recap-recipient">
+              <LockKeyhole size={16} aria-hidden />
+              Send privately in Gloss
+            </label>
+            <div>
+              <select
+                id="recap-recipient"
+                disabled={circle.busy}
+                value={recipient?.id ?? ''}
+                onChange={(e) => setFriend(e.target.value)}
+              >
                 <option value="">Choose a friend</option>
                 {friends.map((f) => (
                   <option key={f.id} value={f.id}>
-                    @{f.handle}
+                    {f.name}
                   </option>
                 ))}
               </select>
-            </label>
-            <button
-              className="btn primary"
-              disabled={!recipient || busy}
-              onClick={() => recipient && void perform({ action: 'share', card, id: recipient.id })}
-            >
-              <Send />
-              Send card
-            </button>
+              <button
+                className="btn primary"
+                disabled={!recipient || circle.busy}
+                onClick={async () => {
+                  if (
+                    recipient &&
+                    (await circle.perform(
+                      { action: 'share', card, id: recipient.id },
+                      'Card sent to ' + recipient.name + '!',
+                    ))
+                  )
+                    close();
+                }}
+              >
+                <Send />
+                Send card
+              </button>
+            </div>
+            <small>
+              Only the figures on this card are shared with Gloss and your friend. Sending replaces
+              the last card of this type you sent them.
+            </small>
           </div>
         )}
-        <small>
-          {friends.length ? 'Sending replaces your last card of this type for that friend. ' : ''}
-          Only the figures shown leave your device when you share. No words or sentences.
-        </small>
+        <details>
+          <summary>What’s on this card?</summary>
+          <p>
+            {period === 'trophies'
+              ? 'Every medal tier you’ve earned counts. Your collection stays with you even if a streak ends.'
+              : 'Each word recalled correctly counts once across your last 250 saved sessions. Flashcard ratings add reviews and XP.'}
+            {card.period !== 'trophies' &&
+              card.partialRecall &&
+              ' The + marks a minimum because some review details are no longer in your history.'}{' '}
+            Your name, words and sentences stay off the image.
+          </p>
+        </details>
       </div>
-    </section>
+    </div>
   );
 }

@@ -1,326 +1,330 @@
+import { distinguish } from './labels.ts';
 import { useState } from 'react';
-import { BellRing, Check, UserPlus, Users } from 'lucide-react';
-import { handlePattern, type Contact, type SocialAction } from '@gloss/core/social';
+import {
+  BellRing,
+  Check,
+  Ellipsis,
+  Search,
+  Send,
+  SendHorizontal,
+  ShieldBan,
+  Sparkle,
+  UserMinus,
+  UserPlus,
+} from 'lucide-react';
+import type { Contact, Friend } from '@gloss/core/social';
 import { Pip } from '../../../../packages/mascot/src/Pip.tsx';
-import { Modal } from '../Dialogs.tsx';
-import { invitation, inviteLink } from './invite.ts';
+import { Avatar } from './Avatar.tsx';
 import type { CircleState } from './useCircle.ts';
 
-function HandleForm({
-  joined,
-  busy,
-  perform,
-}: {
-  joined: boolean;
-  busy: boolean;
-  perform: (action: SocialAction) => Promise<boolean>;
-}) {
-  const [handle, setHandle] = useState(() => (joined ? invitation() : ''));
-  const valid = handlePattern.test(handle);
+export function Welcome({ invite }: { invite: () => void }) {
   return (
-    <form
-      className="handle-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (valid)
-          void perform({ action: joined ? 'invite' : 'join', handle }).then((ok) => {
-            if (ok) {
-              setHandle('');
-              if (joined && invitation()) history.replaceState(null, '', location.pathname);
-            }
-          });
-      }}
-    >
-      <label>
-        {joined ? 'Add by exact handle' : 'Choose a friend handle'}
-        <span>
-          @
-          <input
-            placeholder={joined ? 'friend_handle' : 'your_handle'}
-            autoComplete="off"
-            maxLength={24}
-            value={handle}
-            onChange={(e) => setHandle(e.target.value.trim().toLowerCase().replace(/^@/, ''))}
+    <section className="card friends-welcome">
+      <div className="invite-art" aria-hidden>
+        <svg viewBox="0 0 210 112" fill="none" stroke="currentColor" strokeWidth="2">
+          <path
+            d="M13 105c-9-36 12-67 63-67s36 45 13 32C62 55 108 10 165 19"
+            strokeDasharray="4 6"
+            strokeLinecap="round"
           />
-        </span>
-      </label>
-      {(!joined || (!!handle && !valid)) && (
-        <small>3–24 letters, digits or underscores. Start with a letter.</small>
-      )}
-      <button className="btn primary" disabled={busy || !valid}>
-        <UserPlus />
-        {joined ? 'Send request' : 'Create handle'}
-      </button>
-    </form>
+        </svg>
+        <Send className="paper-plane" fill="white" />
+        <Sparkle className="star" fill="white" />
+        <Pip mood="happy" />
+      </div>
+      <div>
+        <h2>Bring a friend along</h2>
+        <p>
+          Send each other a practice nudge or celebrate a good week with a recap. You choose what to
+          share.
+        </p>
+        <button className="btn primary" onClick={invite}>
+          <UserPlus />
+          Add friend
+        </button>
+      </div>
+    </section>
   );
 }
 
-type Confirm = { action: 'remove' | 'block'; contact: Contact };
-
-export function Contacts({ circle, now }: { circle: CircleState; now: number }) {
-  const { data, error, busy, perform, more, setNotice } = circle;
-  const [confirm, setConfirm] = useState<Confirm>();
-  const [link, setLink] = useState('');
-  const [search, setSearch] = useState('');
-  const joined = data?.friends.filter((friend) => friend.status === 'friends') ?? [];
-  const sent = data?.friends.filter((friend) => friend.status === 'outgoing') ?? [];
-  const visible =
-    joined.length > 6
-      ? joined.filter((friend) =>
-          friend.handle.includes(search.trim().toLowerCase().replace(/^@/, '')),
-        )
-      : joined;
+function Nudge({ person, now, circle }: { person: Friend; now: number; circle: CircleState }) {
+  const until = person.lastNudge ? new Date(person.lastNudge).getTime() + 86400000 : 0;
+  const waiting = until > now;
+  const hint = !person.nudges
+    ? 'This friend has turned off practice nudges.'
+    : waiting
+      ? 'Nudge again ' +
+        new Date(until).toLocaleString(undefined, {
+          weekday: 'short',
+          hour: 'numeric',
+          minute: '2-digit',
+        })
+      : 'Send a practice reminder in Gloss. Once per friend every 24 hours.';
+  const label = !person.nudges ? 'Nudges off' : waiting ? 'Nudged' : 'Nudge';
   return (
-    <aside className="card friend-list">
-      <div className="friend-heading">
-        <h2>
-          <Users /> Your circle
-        </h2>
-        <b>{joined.length}</b>
-      </div>
-      {!data && !error && <p>Loading friends…</p>}
-      {data && !data.profile && (
-        <>
-          <div className="circle-welcome">
-            <Pip mood="happy" />
-            <strong>Learn together</strong>
-          </div>
-          {invitation() && (
-            <strong>@{invitation()} invited you. Choose your handle to send a request.</strong>
-          )}
-          <p>
-            Friends can find you by your exact handle. Pick one you want to keep. Your name, email
-            and wordbook stay private.
-          </p>
-          <HandleForm joined={false} {...{ busy, perform }} />
-          <small>
-            Joining is optional. You can save and share a picture without a handle. Sent stats are
-            visible to Gloss and the chosen friend.
-          </small>
-        </>
-      )}
-      {data?.profile && (
-        <>
-          <strong className="friend-handle">@{data.profile.handle}</strong>
-          <button
-            className="link-btn"
-            onClick={async () => {
-              const url = inviteLink(data.profile!.handle);
-              try {
-                await navigator.clipboard.writeText(url);
-                setNotice('Invite link copied!');
-              } catch {
-                setLink(url);
-              }
-            }}
-          >
-            Copy invite link
-          </button>
-          {link && <small className="invite-copy">{link}</small>}
+    <button
+      className="nudge"
+      title={hint}
+      aria-label={label + ' · ' + person.name}
+      aria-description={hint}
+      disabled={!person.nudges || waiting || circle.busy}
+      onClick={() =>
+        void circle.perform(
+          { action: 'nudge', id: person.id },
+          'Practice nudge sent to ' + person.name + '.',
+        )
+      }
+    >
+      {waiting && person.nudges ? <Check /> : <BellRing />}
+      {label}
+    </button>
+  );
+}
 
-          <details className="friend-controls">
-            <summary>Privacy &amp; nudges</summary>
-            <label className="earlier">
-              <input
-                type="checkbox"
-                checked={data.profile.accepts}
-                disabled={busy}
-                onChange={(e) => void perform({ action: 'requests', enabled: e.target.checked })}
-              />
-              Allow new requests
-            </label>
-            <label className="earlier">
-              <input
-                type="checkbox"
-                checked={data.profile.nudges}
-                disabled={busy}
-                onChange={(e) => void perform({ action: 'nudges', enabled: e.target.checked })}
-              />
-              Allow practice nudges
-            </label>
-            {!!data.blocked.items.length && (
-              <>
-                <h3>Blocked</h3>
-                <ul>
-                  {data.blocked.items.map((contact) => (
-                    <li key={contact.id}>
-                      <strong>@{contact.handle}</strong>
-                      <button
-                        className="link-btn"
-                        disabled={busy}
-                        onClick={() => void perform({ action: 'unblock', id: contact.id })}
-                      >
-                        Unblock
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {data.blocked.next && (
-                  <button className="link-btn" disabled={busy} onClick={() => void more('blocked')}>
-                    Show more blocked people
+export type Manage = { contact: Contact; request: boolean };
+
+export function Contacts({
+  circle,
+  now,
+  friends,
+  share,
+  manage,
+}: {
+  circle: CircleState;
+  now: number;
+  friends: Friend[];
+  share: (id: string) => void;
+  manage: (item: Manage) => void;
+}) {
+  const { data, busy, perform, more } = circle;
+  const [search, setSearch] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  if (!data) return null;
+  const incoming = distinguish(data.requests.items);
+  const sent = distinguish(data.friends.filter((f) => f.status === 'outgoing'));
+  const searchable = friends.length > 6;
+  const query = searchable ? search.trim().toLocaleLowerCase() : '';
+  const visible = query
+    ? friends.filter((f) => f.name.toLocaleLowerCase().includes(query))
+    : searchable && !expanded
+      ? friends.slice(0, 6)
+      : friends;
+  function options(contact: Contact, request: boolean) {
+    const label = (request ? 'Manage request from ' : 'Manage friendship with ') + contact.name;
+    return (
+      <button
+        className="btn icon"
+        aria-label={label}
+        title={label}
+        disabled={busy}
+        onClick={() => manage({ contact, request })}
+      >
+        <Ellipsis />
+      </button>
+    );
+  }
+  return (
+    <>
+      {incoming.length > 0 && (
+        <section className="card friend-requests" aria-label="Friend requests">
+          <h2>
+            Friend requests{' '}
+            <b>
+              {incoming.length}
+              {data.requests.next && '+'}
+            </b>
+          </h2>
+          <ul className="people">
+            {incoming.map((person) => (
+              <li key={person.id}>
+                <div className="person">
+                  <Avatar name={person.name} />
+                  <strong>{person.name}</strong>
+                </div>
+                <div className="friend-actions">
+                  <button
+                    className="btn primary"
+                    disabled={busy}
+                    onClick={() =>
+                      void perform(
+                        { action: 'accept', id: person.id },
+                        'You and ' + person.name + ' are now friends!',
+                      )
+                    }
+                  >
+                    <Check /> Accept
                   </button>
-                )}
-              </>
-            )}
-          </details>
-          {!!data.requests.items.length && (
-            <section className="friend-requests">
-              <h3>Friend requests</h3>
-              <ul>
-                {data.requests.items.map((contact) => (
-                  <li key={contact.id}>
-                    <strong>@{contact.handle}</strong>
-                    <div className="friend-actions">
-                      <button
-                        className="link-btn"
-                        disabled={busy}
-                        onClick={() => void perform({ action: 'accept', id: contact.id })}
-                      >
-                        <Check /> Accept
-                      </button>
-                      <button
-                        className="link-btn"
-                        disabled={busy}
-                        onClick={() => void perform({ action: 'remove', id: contact.id })}
-                      >
-                        Decline
-                      </button>
-                      <button
-                        className="link-btn"
-                        disabled={busy}
-                        onClick={() => setConfirm({ action: 'block', contact })}
-                      >
-                        Block
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              {data.requests.next && (
-                <button className="link-btn" disabled={busy} onClick={() => void more('requests')}>
-                  Show more requests
+                  <button
+                    className="btn"
+                    disabled={busy}
+                    onClick={() =>
+                      void perform({ action: 'remove', id: person.id }, 'Request declined.')
+                    }
+                  >
+                    Decline
+                  </button>
+                  {options(person, true)}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {data.requests.next && (
+            <button className="link-btn" disabled={busy} onClick={() => void more('requests')}>
+              Show more requests
+            </button>
+          )}
+        </section>
+      )}
+      {friends.length > 0 && (
+        <section className="card friend-list" aria-label="Your friends">
+          <h2>
+            Your friends <b>{friends.length}</b>
+          </h2>
+          {searchable && (
+            <label className="friend-filter">
+              <Search aria-hidden size={18} />
+              <input
+                type="search"
+                aria-label="Search friends"
+                placeholder="Search friends"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+          )}
+          <ul className="people">
+            {visible.map((person) => (
+              <li key={person.id}>
+                <div className="person">
+                  <Avatar name={person.name} />
+                  <div>
+                    <strong>{person.name}</strong>
+                    <small className="friend-since">
+                      Friends since{' '}
+                      {new Date(person.since).toLocaleDateString(undefined, {
+                        month: 'short',
+                        year: 'numeric',
+                      })}
+                    </small>
+                  </div>
+                </div>
+                <div className="friend-actions">
+                  <Nudge {...{ person, now, circle }} />
+                  <button
+                    className="btn icon"
+                    title="Send a recap"
+                    aria-label={'Send a recap to ' + person.name}
+                    disabled={busy}
+                    onClick={() => share(person.id)}
+                  >
+                    <SendHorizontal />
+                  </button>
+                  {options(person, false)}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {visible.length === 0 && <p role="status">No friends match your search.</p>}
+          {searchable && !query && (
+            <button
+              className="link-btn"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((value) => !value)}
+            >
+              {expanded ? 'Show fewer friends' : 'Show all ' + friends.length + ' friends'}
+            </button>
+          )}
+        </section>
+      )}
+      {sent.length > 0 && (
+        <section className="card friend-list" aria-label="Sent requests">
+          <h2>
+            Sent requests <b>{sent.length}</b>
+          </h2>
+          <ul className="people">
+            {sent.map((person) => (
+              <li key={person.id}>
+                <div className="person">
+                  <Avatar name={person.name} />
+                  <div>
+                    <strong>{person.name}</strong>
+                    <small>Waiting for a reply</small>
+                  </div>
+                </div>
+                <button
+                  className="link-btn"
+                  disabled={busy}
+                  onClick={() =>
+                    void perform({ action: 'remove', id: person.id }, 'Request cancelled.')
+                  }
+                >
+                  Cancel request
                 </button>
-              )}
-            </section>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
+export function ManageFriend({
+  circle,
+  contact,
+  request,
+  close,
+}: Manage & { circle: CircleState; close: () => void }) {
+  const [action, setAction] = useState<'block' | 'remove'>();
+  const blocked = action === 'block';
+  return (
+    <div className="circle-form">
+      <div className="identity-preview">
+        <Avatar name={contact.name} />
+        <div>
+          <strong>{contact.name}</strong>
+          <small>Connection reference · {contact.id.slice(0, 6).toUpperCase()}</small>
+        </div>
+      </div>
+      {!action ? (
+        <>
+          {!request && (
+            <button className="btn" onClick={() => setAction('remove')}>
+              <UserMinus />
+              Remove friend
+            </button>
           )}
-          <HandleForm joined {...{ busy, perform }} />
-          <small>
-            Only the stats you send are visible to Gloss and that friend. You can nudge a friend
-            once every 24 hours.
-          </small>
-          {!!sent.length && (
-            <section>
-              <h3>Sent requests</h3>
-              <ul>
-                {sent.map((friend) => (
-                  <li key={friend.id}>
-                    <strong>@{friend.handle}</strong>
-                    <div className="friend-actions">
-                      <small>Pending</small>
-                      <button
-                        className="link-btn"
-                        disabled={busy}
-                        onClick={() => void perform({ action: 'remove', id: friend.id })}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {!!joined.length && (
-            <section>
-              <h3>Friends</h3>
-              {joined.length > 6 && (
-                <input
-                  className="friend-filter"
-                  type="search"
-                  aria-label="Filter friends"
-                  placeholder="Filter friends"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              )}
-              {!visible.length && <p>No matching friends.</p>}
-              <ul>
-                {visible.map((friend) => {
-                  const waiting =
-                    !!friend.lastNudge && now - Date.parse(friend.lastNudge) < 86400000;
-                  return (
-                    <li key={friend.id}>
-                      <strong>@{friend.handle}</strong>
-                      <div className="friend-actions">
-                        <button
-                          className="link-btn"
-                          disabled={busy || waiting || !friend.nudges}
-                          onClick={() => void perform({ action: 'nudge', id: friend.id })}
-                        >
-                          <BellRing />
-                          {!friend.nudges ? 'Nudges off' : waiting ? 'Nudged' : 'Nudge'}
-                        </button>
-                        <button
-                          className="link-btn"
-                          disabled={busy}
-                          onClick={() => setConfirm({ action: 'remove', contact: friend })}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          )}
+          <button className="btn danger" onClick={() => setAction('block')}>
+            <ShieldBan />
+            Block this person
+          </button>
+        </>
+      ) : (
+        <>
+          <p>
+            {request
+              ? 'This request will disappear.'
+              : 'You’ll no longer be friends. Your shared cards and nudges will disappear for both of you.'}{' '}
+            {blocked
+              ? 'They can’t invite you again unless you unblock them.'
+              : 'Either of you can send a new request.'}
+          </p>
+          <div className="friend-actions">
+            <button
+              className="btn danger"
+              disabled={circle.busy}
+              onClick={async () => {
+                if (await circle.perform({ action, id: contact.id })) close();
+              }}
+            >
+              {blocked ? 'Confirm block' : 'Confirm removal'}
+            </button>
+            <button className="btn" disabled={circle.busy} onClick={close}>
+              Cancel
+            </button>
+          </div>
         </>
       )}
-      {confirm && (
-        <Modal
-          title={
-            (confirm.action === 'block' ? 'Block @' : 'Remove @') + confirm.contact.handle + '?'
-          }
-          onClose={() => setConfirm(undefined)}
-        >
-          {confirm.action === 'remove' ? (
-            <>
-              <p>Both of you will lose access to your shared cards and nudges.</p>
-              <button
-                className="btn primary"
-                onClick={() => {
-                  void perform({ action: 'remove', id: confirm.contact.id });
-                  setConfirm(undefined);
-                }}
-              >
-                Remove friend
-              </button>
-              <button
-                className="link-btn"
-                onClick={() => setConfirm({ ...confirm, action: 'block' })}
-              >
-                Block instead
-              </button>
-            </>
-          ) : (
-            <>
-              <p>
-                This removes the connection and shared cards. Neither of you can send a request
-                until you unblock them in Privacy &amp; nudges.
-              </p>
-              <button
-                className="btn primary"
-                onClick={() => {
-                  void perform({ action: 'block', id: confirm.contact.id });
-                  setConfirm(undefined);
-                }}
-              >
-                Confirm block
-              </button>
-            </>
-          )}
-        </Modal>
-      )}
-    </aside>
+    </div>
   );
 }

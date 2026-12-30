@@ -84,6 +84,12 @@ export function recapHeadline(card: Poster) {
   };
 }
 
+export function hasHighlights(card: Poster) {
+  return card.period === 'trophies'
+    ? card.tiers.some(Boolean)
+    : card.reviews > 0 || card.recalled > 0 || card.xp > 0;
+}
+
 export function describeCard(card: Poster) {
   const headline = recapHeadline(card);
   if (card.period === 'trophies') return headline.value + ' of 12 trophies earned';

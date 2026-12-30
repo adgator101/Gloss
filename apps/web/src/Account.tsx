@@ -1,3 +1,5 @@
+import { ProfileEditor } from './ProfileEditor.tsx';
+import type { SocialResult } from '@gloss/core/social';
 import { invitation } from './friends/invite.ts';
 import { AccountSecurity, ApprovalProvider, ExtensionApproval } from './AccountSecurity.tsx';
 import { UserError, userMessage } from '@gloss/core/errors';
@@ -26,6 +28,7 @@ import {
 } from '@gloss/core';
 import {
   api,
+  accountApi,
   identity,
   inspectAccount,
   prepareAccount,
@@ -46,6 +49,8 @@ import { go, route } from './route.ts';
 import { notifySignIn, signOut, useWebSession } from './webSession.ts';
 
 const User = createContext<Profile | null>(null);
+declare const __GLOSS_LOCAL_FRIENDS__: boolean;
+
 type Stage = 'loading' | 'signin' | 'create' | 'confirm' | 'unlock' | 'ready' | 'offline';
 const message = (cause: unknown) => userMessage(cause, 'Unable to reach Gloss.');
 
@@ -194,7 +199,8 @@ function AccountAccess({ children }: { children: ReactNode }) {
           apply(await inspectAccount());
         } else {
           if (development) {
-            await api('local/session', {});
+            const second = __GLOSS_LOCAL_FRIENDS__ && data.get('local') === 'friend';
+            await api(second ? 'local/session/friend' : 'local/session', {});
             notifySignIn();
             apply(await inspectAccount());
             return;
@@ -205,6 +211,7 @@ function AccountAccess({ children }: { children: ReactNode }) {
           // OAuth returns to the home page. Remember only the requested destination.
           if (route() === 'link' || route() === 'account' || route() === 'friends')
             sessionStorage.setItem('glossReturn', route());
+          else sessionStorage.removeItem('glossReturn');
           if (invitation()) sessionStorage.setItem('glossInvite', invitation());
           else sessionStorage.removeItem('glossInvite');
           location.assign(url);
@@ -246,6 +253,12 @@ function AccountAccess({ children }: { children: ReactNode }) {
           </strong>
         )}
         <h1>{title}</h1>
+        {invitation() && (
+          <p>
+            Someone invited you to be friends on Gloss. You’ll see their name after you unlock. You
+            decide whether to send a request.
+          </p>
+        )}
         {profile && <p>{profile.email}</p>}
         {profile && stage === 'unlock' && !embedded && route() === 'link' && (
           <div className="account-block">
@@ -259,7 +272,7 @@ function AccountAccess({ children }: { children: ReactNode }) {
           key={stage}
           onSubmit={(e) => {
             e.preventDefault();
-            void submit(new FormData(e.currentTarget));
+            void submit(new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter));
           }}
         >
           {stage === 'signin' &&
@@ -399,6 +412,15 @@ function AccountAccess({ children }: { children: ReactNode }) {
                         : 'Retry'}
             </button>
           )}
+          {__GLOSS_LOCAL_FRIENDS__ &&
+            development &&
+            stage === 'signin' &&
+            !embedded &&
+            route() === 'friends' && (
+              <button type="submit" name="local" value="friend" className="btn" disabled={busy}>
+                Use second local account
+              </button>
+            )}
           {profile && (
             <button
               type="button"
@@ -592,7 +614,7 @@ export function AccountPage({
       setPending(false);
     }
   }
-  async function rename(value: string) {
+  async function rename(value: string, shared?: string) {
     const account = library.account;
     if (!account) return;
     const displayName = value.trim() || undefined;
@@ -602,7 +624,23 @@ export function AccountPage({
     });
     onChange(next);
     setEditing(false);
-    setStatus('Profile saved.');
+    if (shared) {
+      try {
+        const result = await accountApi<SocialResult>('friends', {
+          owner: account.ownerId,
+          change: { action: 'name', name: shared },
+        });
+        if (!result.ok) throw new UserError('Could not update Friends.');
+      } catch (cause) {
+        const reference = cause instanceof UserError ? cause.reference : undefined;
+        throw new UserError(
+          'Profile saved. Check your name in Friends under Privacy & nudges. We couldn’t confirm that update.',
+          'unavailable',
+          reference,
+        );
+      }
+    }
+    setStatus(shared ? 'Profile and Friends updated.' : 'Profile saved.');
   }
   async function migrate() {
     if (!legacy || !library.account) return;
@@ -652,39 +690,14 @@ export function AccountPage({
           <div>
             <h2>{name || profile?.email.split('@')[0]}</h2>
             <p>{profile?.email}</p>
-            {editing ? (
-              <form
-                className="editor"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const value = String(new FormData(e.currentTarget).get('name') ?? '');
-                  void run(() => rename(value));
-                }}
-              >
-                <label>
-                  Display name
-                  <input
-                    name="name"
-                    autoFocus
-                    maxLength={40}
-                    defaultValue={name}
-                    placeholder="Use account name"
-                  />
-                </label>
-                <div className="pair-actions">
-                  <button className="btn primary" disabled={pending}>
-                    Save profile
-                  </button>
-                  <button
-                    type="button"
-                    className="link-btn"
-                    disabled={pending}
-                    onClick={() => setEditing(false)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
+            {editing && library.account ? (
+              <ProfileEditor
+                owner={library.account.ownerId}
+                initial={name}
+                pending={pending}
+                save={(value, shared) => void run(() => rename(value, shared))}
+                cancel={() => setEditing(false)}
+              />
             ) : (
               <button className="link-btn" disabled={pending} onClick={() => setEditing(true)}>
                 <Pencil /> Edit profile
