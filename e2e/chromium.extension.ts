@@ -388,16 +388,41 @@ test(
       const [tab] = await worker.evaluate(() =>
         chrome.tabs.query({ url: 'https://reader.example/*' }).catch(() => []),
       );
-      const reply = await worker.evaluate(async (id) => {
-        const tabs = await chrome.tabs.query({});
-        for (const target of id ? [{ id }] : tabs) {
-          const found = await chrome.tabs
-            .sendMessage(target.id!, { action: 'capture_context', text: 'bat' })
-            .catch(() => undefined);
-          if (found) return found;
-        }
-      }, tab?.id);
-      expect(reply.contextSentence).toBe('He swung the bat and hit the ball.');
+      const capture = () =>
+        worker.evaluate(async (id) => {
+          const tabs = await chrome.tabs.query({});
+          for (const target of id ? [{ id }] : tabs) {
+            const found = await chrome.tabs
+              .sendMessage(target.id!, { action: 'capture_context', text: 'bat' })
+              .catch(() => undefined);
+            if (found) return found;
+          }
+        }, tab?.id);
+      expect((await capture()).contextSentence).toBe('He swung the bat and hit the ball.');
+      const select = async (markup: string) => {
+        await reader.evaluate((html) => {
+          const article = document.createElement('article');
+          article.innerHTML = html;
+          document.querySelector('article')?.remove();
+          document.body.prepend(article);
+          const range = document.createRange();
+          range.selectNodeContents(article.querySelector('b')!.firstChild!);
+          window.getSelection()!.removeAllRanges();
+          window.getSelection()!.addRange(range);
+        }, markup);
+        return (await capture()).contextSentence;
+      };
+      const table = '<table><tr><td>CA</td><td>Alphabetically first</td></tr></table>';
+      expect(await select(table + '<h3><b>traversal</b></h3>' + table)).toBeUndefined();
+      expect(await select(table + 'Graph <b>traversal</b>.' + table)).toBe('Graph traversal.');
+      expect(
+        await select('<p>Graph <b>traversal</b><span hidden>secret</span> works.<br>Next</p>'),
+      ).toBe('Graph traversal works.');
+      const long = await select(
+        '<p>' + 'before '.repeat(90) + '<b>traversal</b>' + ' after'.repeat(90) + '</p>',
+      );
+      expect(long).toContain('before traversal after');
+      expect(long.length).toBeLessThanOrEqual(220);
     } finally {
       await context.close();
     }

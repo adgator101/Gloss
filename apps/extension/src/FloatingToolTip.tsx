@@ -7,7 +7,6 @@ import { SaveNotice } from './components/SaveNotice';
 import TooltipUI from './components/TooltipUI';
 import {
   disposeSubtitleService,
-  extractContextSentenceFromRange,
   findAllVideos,
   findSubtitleWordAtPoint,
   focusAdjacentSubtitleToken,
@@ -15,6 +14,7 @@ import {
   isCaptionSelection,
   tokenizeCueLine,
 } from './services/subtitleService';
+import { selectionContext } from './services/selectionContext';
 import type { NativeCueState } from './services/subtitleService';
 import { claimShortcut, isEditableElement, isEditableEvent } from './services/shortcut';
 import { stopSpeaking } from './services/ttsService';
@@ -148,7 +148,7 @@ function getSelectionAnchor(pageOnly = false): {
     return { text, anchor: null, rect: null };
   }
 
-  const contextSentence = text ? extractContextSentenceFromRange(range, text) : undefined;
+  const contextSentence = text ? selectionContext(range, text) : undefined;
   return { text, anchor: rectToPageAnchor(rect), rect, contextSentence };
 }
 
