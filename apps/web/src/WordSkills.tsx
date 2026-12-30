@@ -1,4 +1,4 @@
-import { ArrowRight, Check, RotateCcw, X } from 'lucide-react';
+import { Check, Clock3, RotateCcw, X } from 'lucide-react';
 import { wordSkills, type WordProgress, type WordSkill, type SkillResult } from '@gloss/core';
 
 const labels = {
@@ -24,44 +24,53 @@ function SkillIcon({ result, index }: { result?: SkillResult; index?: number }) 
 export function WordSteps({ skills, current }: { skills: WordProgress; current?: WordSkill }) {
   return (
     <aside className="word-steps" aria-label="Word progress">
-      <h2>Word progress</h2>
       <ol>
         {wordSkills.map((skill, i) => {
           const active = current === skill;
           const state = skills[skill];
           return (
-            <li key={skill} data-result={state} aria-current={active ? 'step' : undefined}>
+            <li
+              title={active ? labels[skill][2] : description(skill, state)}
+              key={skill}
+              data-result={state}
+              aria-current={active ? 'step' : undefined}
+            >
               <i aria-hidden="true">
-                <SkillIcon result={active ? undefined : state} index={i} />
+                {skill === 'later' && !state && !active ? (
+                  <Clock3 />
+                ) : (
+                  <SkillIcon result={active ? undefined : state} index={i} />
+                )}
               </i>
               <div>
-                <strong>{labels[skill][1]}</strong>
+                <strong className="sr-only">{labels[skill][1]}</strong>
                 <span aria-hidden="true">{labels[skill][0]}</span>
-                <small>{active ? labels[skill][2] : description(skill, state)}</small>
+                <small className="sr-only">
+                  {active ? labels[skill][2] : description(skill, state)}
+                </small>
               </div>
             </li>
           );
         })}
       </ol>
-      <a className="link-btn" href="#wordbook">
-        All words <ArrowRight />
-      </a>
     </aside>
   );
 }
 
-export function SkillDots({ skills }: { skills: WordProgress }) {
+export function SkillResults({ skills }: { skills?: WordProgress }) {
+  if (!skills || !wordSkills.some((skill) => skills[skill])) return null;
   return (
-    <span className="skill-dots">
+    <span className="skill-results">
       {wordSkills.map((skill) => {
         const result = skills[skill];
-        const text =
-          labels[skill][0] + ' · ' + (result ? description(skill, result) : 'Not practiced');
+        if (!result) return null;
+        const text = description(skill, result);
         return (
-          <i key={skill} data-result={result} title={text}>
+          <span key={skill} data-result={result} title={text}>
             <SkillIcon result={result} />
-            <span className="sr-only">{text}</span>
-          </i>
+            {labels[skill][0]}
+            <span className="sr-only"> · {text}</span>
+          </span>
         );
       })}
     </span>

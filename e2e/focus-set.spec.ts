@@ -40,6 +40,7 @@ test('focus sets end with a precise recap and never cycle through future reviews
   await page.clock.setFixedTime(new Date('2026-03-07T11:00:00+05:45'));
   await openStudio(page);
   await click(page, 'Add all five');
+  await click(page, 'Start practice');
   await click(page, 'Focus');
   await expect(page.getByRole('navigation')).toHaveCount(0);
   await expect(button(page, 'Start daily session')).toHaveCount(0);
@@ -75,7 +76,7 @@ test('focus sets end with a precise recap and never cycle through future reviews
   await click(page, 'Back to Today');
   await expect(page.getByRole('banner')).toContainText('150 XP');
   const schedule = page.getByRole('region', { name: 'Review schedule' });
-  await expect(schedule).toContainText('Practiced today · 5 words');
+  await expect(page.getByRole('heading', { name: 'Practiced today · 5 words' })).toBeVisible();
   await expect(schedule).toContainText('Next review today');
   await expect(schedule.locator('time')).toHaveAttribute(
     'datetime',
@@ -96,6 +97,8 @@ test('focus sets end with a precise recap and never cycle through future reviews
   );
   await page.clock.setFixedTime(new Date('2026-03-07T11:11:00+05:45'));
   await page.reload();
+  await expect(page.getByRole('main')).not.toContainText(/glean/i);
+  await click(page, 'Start practice');
   await expect(page.locator('.word-focus')).toContainText('Due for review');
   await click(page, 'Focus');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Word 1 of 1');
@@ -148,9 +151,8 @@ test('a learner can switch views without losing a typed answer or a private draf
   await page.getByRole('link', { name: 'See progress' }).click();
   await expect(page.locator('h1')).toHaveText('Progress');
   await navigate(page, 'Today');
-  await expect(page.getByRole('region', { name: 'Review schedule' })).toContainText(
-    'Practiced today · 1 word',
-  );
+  await expect(page.getByRole('region', { name: 'Review schedule' })).toContainText('Next review');
+  await expect(page.getByRole('heading', { name: 'Practiced today · 1 word' })).toBeVisible();
   expect((await localLibrary(page))?.stats.totalReviews).toBe(3);
 });
 
@@ -187,7 +189,8 @@ test('opening Focus directly leaves an empty library alone and hides the next-da
   const date = new Date('2026-03-07T11:00:00+05:45');
   await page.clock.setFixedTime(date);
   await page.goto('/#focus');
-  await expect(button(page, 'Save and practice lucid')).toBeVisible();
+  await expect(button(page, 'Add word')).toBeVisible();
+  await expect(button(page, 'Save and practice lucid')).toBeHidden();
   expect(await localLibrary(page)).toBeUndefined();
   await click(page, 'Save and practice lucid');
   await finishStarter(page, 0);

@@ -8,7 +8,7 @@ import {
   updateStatsAfterReview,
 } from './srsService.ts';
 import { practiceKey, type DrillKind, type PracticeSession } from './practiceLog.ts';
-import { wordActivity, type WordProgress } from './wordProgress.ts';
+import { drillSkill, wordActivity, type WordProgress } from './wordProgress.ts';
 import type { LearningStats, SavedWord, SRSRating } from './wordType.ts';
 
 type Random = () => number;
@@ -397,6 +397,79 @@ function makeDrill(
 
 export function canBuildSentence(word: SavedWord) {
   return !word.deletedAt && !!sentenceFor(word, 'builder');
+}
+
+// A saved sentence can change between a miss and its follow-up. Prefer the
+// original exercise, then another prompt that tests the same skill.
+function usageKind(item: SavedWord, preferred: DrillKind) {
+  for (const kind of new Set<DrillKind>([preferred, 'builder', 'form', 'phrase'])) {
+    if (kind === 'builder' && canBuildSentence(item)) return kind;
+    const key = practiceKey(item.word);
+    if (kind === 'phrase' && Object.hasOwn(pairs, key)) return kind;
+    const sentence = sentenceFor(item, kind);
+    if (!sentence) continue;
+    if (kind === 'form' && families.some((family) => family.includes(key))) return kind;
+    if (kind === 'phrase' && pairedWord(sentence.text, item.word)) return kind;
+  }
+}
+
+export function planRevisit(revisit: ReturnType<typeof wordActivity>['revisit']) {
+  return revisit.map((row) => {
+    const { item, missed, readyForLater } = row;
+    const drills: DrillKind[] = [];
+    // The same typed answer can cover both recall and retention. Never
+    // present a second exercise just to check retention again today.
+    const recall = missed.recall ?? (readyForLater ? missed.later : undefined);
+    if (recall)
+      drills.push(recall === 'context' && sentenceFor(item, 'context') ? 'context' : 'typing');
+    if (missed.meaning) drills.push(missed.meaning);
+    const usage = missed.usage && usageKind(item, missed.usage);
+    if (usage) drills.push(usage);
+    return {
+      ...row,
+      drills,
+      waiting: !!missed.later && !readyForLater,
+      needsSentence: !!missed.usage && !usage,
+    };
+  });
+}
+
+export type RevisitRow = ReturnType<typeof planRevisit>[number];
+
+// Give each word one turn before a second skill, reserving a retry for
+// every question within the existing 12-attempt limit.
+export function revisitTargets(rows: RevisitRow[]) {
+  const targets = rows.flatMap(({ item, drills }) =>
+    drills.map((kind, position) => ({ item, kind, position })),
+  );
+  return targets
+    .sort((a, b) => a.position - b.position)
+    .slice(0, 6)
+    .sort(
+      (a, b) => Number(drillSkill(b.kind) === 'recall') - Number(drillSkill(a.kind) === 'recall'),
+    );
+}
+
+export function startRevisit(
+  rows: RevisitRow[],
+  words: SavedWord[],
+  now = Date.now(),
+  rng: Random = Math.random,
+): PracticeRound {
+  const pool = words.filter((w) => !w.deletedAt);
+  const questions = revisitTargets(rows).map(({ item, kind }) => {
+    const word = pool.find((w) => w.word === item.word && w.savedAt === item.savedAt);
+    const drill = word && makeDrill(kind, word, pool, rng);
+    if (!drill)
+      throw new Error('This word changed. Open your latest practice results to try again.');
+    return drill;
+  });
+  if (!questions.length) throw new Error('No missed skills are ready to practice.');
+  // Use the same encrypted attempts as short word rounds on Today.
+  return {
+    session: { id: crypto.randomUUID(), mode: 'daily', startedAt: now, attempts: [] },
+    questions,
+  };
 }
 
 // A short daily round about one word uses the same grading, encrypted log

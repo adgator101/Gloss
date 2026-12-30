@@ -9,15 +9,21 @@ test('Studio fits small phones, tablets and laptops with empty and populated lib
   for (const width of [320, 375, 430, 600, 768, 950, 1024, 1440]) {
     await page.setViewportSize({ width, height: 740 });
     await fits(page);
-    await expect(button(page, 'Start daily session')).toBeInViewport();
+    await expect(button(page, 'Add word')).toBeInViewport();
+    await expect(button(page, 'Import')).toBeInViewport();
+    await expect(button(page, 'Start daily session')).toBeHidden();
     await expect(page.getByRole('navigation')).toBeInViewport();
   }
   await click(page, 'Add all five');
   await expect(page.getByText('Recent words')).toBeVisible();
-  for (const width of [320, 390, 768, 1280]) {
+  for (const width of [320, 390, 768, 801, 1024, 1280]) {
     await page.setViewportSize({ width, height: 760 });
     for (const tab of ['Wordbook', 'Progress', 'Today'] as const) {
       await navigate(page, tab);
+      if (tab === 'Today') {
+        await expect(button(page, 'Start practice')).toBeInViewport();
+        await expect(page.locator('.word-focus')).toHaveCount(0);
+      }
       await fits(page);
     }
   }
@@ -71,7 +77,11 @@ test('a narrow screen can set up a sentence for a chosen word and edit its last 
     await click(page, 'Add word');
     await page.getByLabel('Word or phrase').fill(word);
     await page.getByLabel('Definition').fill(definition);
-    if (word === 'lucid') await page.getByLabel('Tags').fill('journal');
+    if (word === 'lucid') {
+      await page.getByText('Part of speech, tags and notes').click();
+      await page.getByLabel('Tags').fill('journal');
+      await page.getByText('Part of speech, tags and notes').click();
+    }
     await click(page, 'Save word');
     await expect(page.getByRole('dialog')).toHaveCount(0);
   }
@@ -92,4 +102,36 @@ test('a narrow screen can set up a sentence for a chosen word and edit its last 
   await page.getByLabel('Tags').clear();
   await click(page, 'Save changes');
   await expect(page.locator('.entry')).toHaveCount(2);
+});
+
+test('Today shows a capture in context and waits for the learner to start', async ({ page }) => {
+  const sentence = 'The router verifies services and routes traffic.';
+  await openStudio(page);
+  await click(page, 'Add word');
+  await expect(page.getByLabel('Word or phrase')).toBeFocused();
+  await expect(page.getByLabel('Notes')).toBeHidden();
+  await page.getByLabel('Word or phrase').fill('routes');
+  await page.getByLabel('Definition').fill('Directs something along a path.');
+  await page.getByLabel('Context sentence').fill(sentence);
+  await click(page, 'Save word');
+  const row = page.getByRole('button', { name: /Practice routes/ });
+  await expect(row).toContainText(sentence);
+  await expect(row.locator('mark')).toHaveText('routes');
+  await expect(page.locator('.word-focus')).toHaveCount(0);
+  await expect(page.getByRole('main')).not.toContainText('Directs something along a path.');
+  await expect(page.locator('main .primary:visible')).toHaveText('Start practice');
+  await accessibility(page);
+  await click(page, 'Start practice');
+  await expect(page.locator('.headword')).toHaveText('routes');
+  await expect(page.locator('.queue')).toHaveCount(0);
+  expect(new URL(page.url()).hash).toBe('#practice');
+  await page.goBack();
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(page.locator('.headword')).toHaveText('routes');
+  await page.reload();
+  await expect(row).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('#today');
+  await expect(page.locator('.word-focus')).toHaveCount(0);
+  await expect(page.getByRole('banner')).toContainText('0 XP');
 });

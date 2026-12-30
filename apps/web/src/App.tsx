@@ -3,17 +3,18 @@ import {
   BookOpen,
   ChartNoAxesColumn,
   Download,
-  HardDrive,
+  ArrowLeft,
+  History,
   Import,
   Maximize2,
   LockKeyhole,
   Plus,
   Sun,
 } from 'lucide-react';
-import { Today, ProgressPage, RecentWords } from './Dashboard.tsx';
+import { MorePractice, ProgressPage, StarterWords } from './Dashboard.tsx';
 import { Wordbook } from './Wordbook.tsx';
 import { WordHistory } from './WordHistory.tsx';
-import { Fire, Bolt } from './Artwork.tsx';
+import { Today, StudyStats } from './Today.tsx';
 import {
   changeDailyGoal,
   learningProgress,
@@ -22,6 +23,8 @@ import {
   encryptPractice,
   mergePractice,
   startPractice,
+  startRevisit,
+  type RevisitRow,
   type PracticeRound,
   type PracticeSession,
   exportSavedWords,
@@ -55,7 +58,7 @@ import { Modal, Review, SentenceSetup, WordEditor } from './Dialogs.tsx';
 type Panel =
   | { editor: SavedWord | undefined }
   | { queue: SavedWord[] }
-  | { practice: PracticeRound }
+  | { practice: PracticeRound; targeted?: true }
   | { history: PracticeSession[] }
   | { wordHistory: string; savedAt: number }
   | { backup: BackupAction }
@@ -93,7 +96,7 @@ export default function App() {
   useEffect(() => {
     const navigate = () => {
       setPage(currentPage());
-      if (currentPage().id !== 'today') {
+      if (location.hash !== '#practice') {
         setSelectedWord(undefined);
         setFocusSlots([]);
       }
@@ -110,6 +113,8 @@ export default function App() {
         if (!alive) return;
         setLibrary(result);
         const mode = location.hash.slice(1);
+        // A reload opens the queue, never a different word behind a stale exercise URL.
+        if (mode === 'practice') history.replaceState(null, '', '#today');
         if (mode === 'focus') {
           history.replaceState(null, '', location.pathname);
           const now = Date.now();
@@ -195,14 +200,8 @@ export default function App() {
   const finished = inSet.flatMap(({ item, attempts }) => (attempts ? [{ item, attempts }] : []));
   const active = inSet.find((row) => !row.attempts)?.item;
   const focused = inSet.length > 0;
-  const target = active ?? words.find((w) => wordKey(w) === selectedWord) ?? focusWord(words, now);
-  const caughtUp =
-    !focused &&
-    !selectedWord &&
-    target?.srs &&
-    target.srs.status !== 'new' &&
-    target.srs.dueAt > now &&
-    (!activity.sessions?.length || !!activity.sessions[0].completedAt);
+  const target = active ?? words.find((w) => wordKey(w) === selectedWord);
+  const studying = !!target && page.id === 'today';
   const modal = { onClose: () => open(null), busy, error };
 
   function enterFocus(first: SavedWord) {
@@ -213,6 +212,7 @@ export default function App() {
 
   function exitFocus() {
     setSelectedWord(active ? wordKey(active) : undefined);
+    if (!active && location.hash === '#practice') history.replaceState(null, '', '#today');
     setFocusSlots([]);
     window.scrollTo(0, 0);
   }
@@ -232,11 +232,13 @@ export default function App() {
 
   function studyWord(item: SavedWord) {
     setSelectedWord(wordKey(item));
-    if (page.id !== 'today') location.hash = 'today';
+    if (location.hash !== '#practice') location.hash = 'practice';
+    setNotice('');
     window.scrollTo(0, 0);
   }
 
-  function updatePractice(next: Library) {
+  function updatePractice(next: Library, sessions: PracticeSession[]) {
+    if (next.practiceVault) activity.updated(next.practiceVault, sessions);
     setLibrary(next);
     setSaved((value) => value + 1);
     setNow(Date.now());
@@ -248,8 +250,7 @@ export default function App() {
     setBusy(true);
     try {
       const result = await recordPractice(round, answer, item);
-      activity.updated(result.practiceVault, result.sessions);
-      updatePractice(result.library);
+      updatePractice(result.library, result.sessions);
       return result.round;
     } finally {
       setBusy(false);
@@ -306,6 +307,14 @@ export default function App() {
     });
   }
 
+  function revisit(rows: RevisitRow[]) {
+    void run(async () => {
+      const practice = startRevisit(rows, words);
+      setSelectedWord(undefined);
+      open({ practice, targeted: true });
+    });
+  }
+
   function review() {
     void run(async () => {
       const collection = empty ? await starterWords() : words;
@@ -315,7 +324,8 @@ export default function App() {
   }
 
   function showHistory() {
-    void run(async () => open({ history: await decryptPractice(practiceVault) }));
+    if (activity.sessions) open({ history: activity.sessions });
+    else void run(async () => open({ history: await decryptPractice(practiceVault) }));
   }
 
   async function restore(data: VaultData, skipped = 0) {
@@ -346,7 +356,17 @@ export default function App() {
   const edit = (editor: SavedWord) => open({ editor });
   const viewHistory = (item: SavedWord) =>
     open({ wordHistory: wordKey(item), savedAt: item.savedAt });
-  const addSamples = () => void run(() => starterWords('5 starter words added.'));
+  const addSamples = () =>
+    void run(async () => {
+      await starterWords('5 starter words added.');
+      window.scrollTo(0, 0);
+    });
+  const addWord = () => open({ editor: undefined });
+  const importWords = () => file.current?.click();
+  const goHome = () => {
+    setSelectedWord(undefined);
+    window.scrollTo(0, 0);
+  };
   const dashboard = {
     progress,
     overview,
@@ -354,48 +374,44 @@ export default function App() {
     stats,
     busy,
     start,
-    showHistory,
     editGoal: () => open('goal'),
   };
 
   return (
     <>
-      <header className="top" hidden={focused}>
-        <div className="wrap">
-          <a href="#today" className="brand" title="Gloss Studio home">
-            <img src="./favicon.svg" alt="" width="38" height="38" />
-            Gloss <span>Studio</span>
-          </a>
-          <nav aria-label="Studio">
-            {pages.map(({ id, title, Icon }) => (
-              <a key={id} href={'#' + id} aria-current={page.id === id ? 'page' : undefined}>
-                <Icon />
-                {title}
-              </a>
-            ))}
-          </nav>
-          <div className="header-tools">
+      <header className="rail" hidden={focused}>
+        <a href="#today" className="brand" title="Gloss Studio home" onClick={goHome}>
+          <img src="./favicon.svg" alt="" width="32" height="32" />
+          Gloss <span>Studio</span>
+        </a>
+        <nav aria-label="Studio">
+          {pages.map(({ id, title, Icon }) => (
             <a
-              className="header-score"
-              href="#progress"
-              title="View progress"
-              aria-description={`${progress.streak}-day streak. View progress.`}
+              key={id}
+              href={'#' + id}
+              onClick={id === 'today' ? goHome : undefined}
+              aria-current={page.id === id ? 'page' : undefined}
             >
-              <span title="Daily streak">
-                <Fire />
-                {progress.streak}
-              </span>
-              <span title="Total experience">
-                <Bolt />
-                {progress.xp.toLocaleString()} XP
-              </span>
+              <Icon />
+              {title}
             </a>
-            <DriveControl paused={!!panel || busy} saved={saved} onChange={setLibrary} />
-          </div>
+          ))}
+        </nav>
+        <div className="rail-tools">
+          <button onClick={showHistory} disabled={busy}>
+            <History />
+            <span>History</span>
+          </button>
+          <DriveControl paused={!!panel || busy} saved={saved} onChange={setLibrary} />
         </div>
+        {page.id !== 'progress' && <StudyStats {...dashboard} />}
       </header>
 
-      <main className={'studio wrap page-' + page.id + (focused ? ' focus-view' : '')}>
+      <main
+        className={
+          'studio page-' + page.id + (focused ? ' focus-view' : '') + (studying ? ' studying' : '')
+        }
+      >
         <input
           ref={file}
           type="file"
@@ -409,6 +425,21 @@ export default function App() {
         />
         {focused ? (
           <FocusBar position={finished.length} size={inSet.length} onExit={exitFocus} busy={busy} />
+        ) : studying ? (
+          <div className="lesson-bar">
+            <a className="link-btn" href="#today" onClick={goHome}>
+              <ArrowLeft /> Today
+            </a>
+            <h1>Practice</h1>
+            <button
+              className="link-btn"
+              disabled={busy || !activity.sessions}
+              title="Practice up to three words in full screen"
+              onClick={() => enterFocus(target)}
+            >
+              <Maximize2 /> Focus
+            </button>
+          </div>
         ) : (
           <div className="page-heading">
             <div>
@@ -421,42 +452,36 @@ export default function App() {
                       day: 'numeric',
                     })
                   : page.id === 'wordbook'
-                    ? `${overview.total} saved ${overview.total === 1 ? 'word' : 'words'}`
-                    : 'Your learning activity'}
+                    ? overview.total + ' saved ' + (overview.total === 1 ? 'word' : 'words')
+                    : null}
               </span>
             </div>
-            <div className="actions">
-              {page.id === 'today' && target && !caughtUp && (
+            {page.id !== 'progress' && !(page.id === 'today' && empty) && (
+              <div className="actions">
+                {page.id === 'wordbook' && (
+                  <>
+                    {!empty && (
+                      <button className="btn" disabled={busy} onClick={() => open('export')}>
+                        <Download />
+                        Export
+                      </button>
+                    )}
+                    <button className="btn" disabled={busy} onClick={importWords}>
+                      <Import />
+                      Import
+                    </button>
+                  </>
+                )}
                 <button
-                  className="btn enter-focus"
-                  disabled={busy || !activity.sessions}
-                  title="Practice up to three words without the dashboard"
-                  onClick={() => enterFocus(target)}
+                  className={page.id === 'wordbook' ? 'btn primary' : 'btn'}
+                  disabled={busy}
+                  onClick={addWord}
                 >
-                  <Maximize2 /> Focus
+                  <Plus />
+                  Add word
                 </button>
-              )}
-              {page.id === 'wordbook' && !empty && (
-                <button className="btn" disabled={busy} onClick={() => open('export')}>
-                  <Download />
-                  Export
-                </button>
-              )}
-              {(page.id === 'wordbook' || (page.id === 'today' && empty)) && (
-                <button className="btn" disabled={busy} onClick={() => file.current?.click()}>
-                  <Import />
-                  Import
-                </button>
-              )}
-              <button
-                className="btn primary"
-                disabled={busy}
-                onClick={() => open({ editor: undefined })}
-              >
-                <Plus />
-                Add word
-              </button>
-            </div>
+              </div>
+            )}
           </div>
         )}
         {!panel && error && <p role="alert">{error}</p>}
@@ -472,62 +497,70 @@ export default function App() {
             onContinue={enterFocus}
             onExit={exitFocus}
           />
+        ) : studying ? (
+          <TodayFocus
+            key={JSON.stringify([
+              target?.word,
+              target?.savedAt,
+              target?.definition,
+              target?.contextSentence,
+              target?.example,
+            ])}
+            word={target}
+            words={words}
+            now={now}
+            busy={busy}
+            activity={activity}
+            focus={
+              focused
+                ? { last: finished.length + 1 === inSet.length, advance: advanceFocus }
+                : undefined
+            }
+            progress={progress}
+            onAnswer={answerWord}
+            edit={edit}
+            addSentence={(item, draft, finishedWord) =>
+              open({ sentence: [item], draft, finishedWord })
+            }
+            onPick={studyWord}
+          />
         ) : page.id === 'today' ? (
           <>
-            <TodayFocus
-              key={JSON.stringify([
-                target?.word,
-                target?.savedAt,
-                target?.definition,
-                target?.contextSentence,
-                target?.example,
-              ])}
-              word={target}
-              caughtUp={caughtUp}
-              words={words}
+            <Today
+              {...dashboard}
               now={now}
-              busy={busy}
               activity={activity}
-              focus={
-                focused
-                  ? { last: finished.length + 1 === inSet.length, advance: advanceFocus }
-                  : undefined
-              }
-              progress={progress}
-              onAnswer={answerWord}
-              edit={edit}
-              addSentence={(item, draft, finishedWord) =>
-                open({ sentence: [item], draft, finishedWord })
-              }
+              onPick={studyWord}
+              addWord={addWord}
+              importWords={importWords}
+            />
+            <MorePractice
+              {...dashboard}
+              unavailable={!!activity.error}
               saveStarter={() =>
+                void run(async () => {
+                  const item = starterCollection()[0];
+                  await save({ savedWords: mergeImport(savedWords, [item]).merged });
+                  studyWord(item);
+                })
+              }
+              addSentence={() => open({ sentence: words })}
+              review={review}
+              edit={edit}
+              addSamples={addSamples}
+              now={now}
+              add={(item) =>
                 void run(() =>
-                  save({ savedWords: mergeImport(savedWords, [starterCollection()[0]]).merged }),
+                  save({ savedWords: mergeImport(savedWords, [item]).merged }, 'Word saved.'),
                 )
               }
-              onPick={studyWord}
-              startDaily={() => start('daily')}
             />
-            {!focused && (
-              <Today
-                {...dashboard}
-                target={caughtUp ? undefined : target}
-                addSentence={() => open({ sentence: words })}
-                review={review}
-                edit={edit}
-                addSamples={addSamples}
-                now={now}
-                add={(item) =>
-                  void run(() =>
-                    save({ savedWords: mergeImport(savedWords, [item]).merged }, 'Word saved.'),
-                  )
-                }
-              />
-            )}
           </>
         ) : page.id === 'progress' ? (
           <ProgressPage
             {...dashboard}
             activity={activity}
+            onRevisit={revisit}
             onPick={studyWord}
             onHistory={viewHistory}
             now={now}
@@ -546,7 +579,7 @@ export default function App() {
                 </p>
               </div>
             </div>
-            <RecentWords words={words} edit={edit} addSamples={addSamples} busy={busy} now={now} />
+            <StarterWords addSamples={addSamples} busy={busy} />
           </>
         ) : (
           <Wordbook
@@ -560,9 +593,8 @@ export default function App() {
             busy={busy}
           />
         )}
-        {!focused && (
+        {!focused && page.id === 'wordbook' && (
           <p className="footnote">
-            <HardDrive />
             {embedded
               ? 'Shared with the Gloss extension in this browser.'
               : 'Saved in this browser. Keep a backup before clearing site data.'}
@@ -663,6 +695,9 @@ export default function App() {
           <Practice
             key={panel.practice.session.id}
             initial={panel.practice}
+            targeted={panel.targeted}
+            revisit={activity.revisit}
+            onRevisit={revisit}
             progress={progress}
             words={words}
             startError={error}
@@ -672,6 +707,8 @@ export default function App() {
           />
         ) : 'wordHistory' in panel ? (
           <WordHistory
+            onRevisit={revisit}
+            addSentence={(item) => open({ sentence: [item] })}
             item={words.find(
               (w) => wordKey(w) === panel.wordHistory && w.savedAt === panel.savedAt,
             )}
@@ -685,11 +722,10 @@ export default function App() {
           />
         ) : 'history' in panel ? (
           <PracticeHistory
-            now={now}
             sessions={panel.history}
-            words={words}
+            revisit={activity.revisit}
             onClose={modal.onClose}
-            start={start}
+            onRevisit={revisit}
             error={error}
           />
         ) : 'queue' in panel ? (
@@ -745,7 +781,7 @@ export default function App() {
                     )
                   : mergeImport(savedWords, [item]).merged;
                 await save({ savedWords: next }, remove ? 'Word removed.' : 'Word saved.');
-                if (page.id === 'today' && !panel.editor) setSelectedWord(wordKey(item));
+
                 if (remove && selectedWord === wordKey(item)) setSelectedWord(undefined);
                 open(null);
               })

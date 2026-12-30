@@ -1,23 +1,23 @@
 import { useState } from 'react';
 import type { useWordProgress } from './useWordProgress.ts';
+import { RevisitList } from './Revisit.tsx';
 import { RecentPractice } from './WordHistory.tsx';
 import {
   ArrowRight,
   BookMarked,
   ChevronDown,
-  ChevronRight,
   CircleCheck,
-  History,
+  CalendarClock,
+  Layers3,
+  Play,
   LockKeyhole,
   Pencil,
   Plus,
   Sparkles,
-  Trophy,
 } from 'lucide-react';
 import {
   canBuildSentence,
   computeWordStats,
-  getWordSRS,
   learningProgress,
   practiceKey,
   studyDay,
@@ -27,15 +27,16 @@ import {
   type PracticeSession,
   type SavedWord,
   type WordSkill,
+  type RevisitRow,
 } from '@gloss/core';
 import { goalReviewWords, samples } from './library.ts';
-import { Bolt, CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
+import { CardsArt, Fire, KeysArt, Medal, PuzzleArt, TargetArt } from './Artwork.tsx';
 
 type Start = (mode: PracticeSession['mode'], pool?: SavedWord[]) => void;
 type Progress = ReturnType<typeof learningProgress>;
 type Overview = ReturnType<typeof computeWordStats>;
 
-interface DashboardProps {
+export interface DashboardProps {
   stats: LearningStats;
   progress: Progress;
   overview: Overview;
@@ -43,144 +44,58 @@ interface DashboardProps {
   busy: boolean;
   start: Start;
   editGoal: () => void;
-  showHistory: () => void;
 }
 
-function GoalAndStreak({
-  stats,
-  progress,
-  editGoal,
-  words,
-  busy,
-  start,
-}: Pick<DashboardProps, 'stats' | 'progress' | 'editGoal' | 'words' | 'busy' | 'start'>) {
-  const { streak, todayReviewed, week, remaining } = progress;
-  const done = remaining === 0;
-  const percent = Math.min(100, (todayReviewed / stats.dailyGoal) * 100);
-  const active = week.some((day) => day.today && day.active);
-  const extra = active ? goalReviewWords(words, remaining) : [];
-  const reviewsLeft = `${remaining} more ${remaining === 1 ? 'review' : 'reviews'}`;
+function Goals({ stats, progress, editGoal, words, busy, start }: DashboardProps) {
+  const { level, xpInLevel, xpToNext, todayReviewed, remaining } = progress;
+  const extra = todayReviewed ? goalReviewWords(words, remaining) : [];
+  const answers = Math.ceil(xpToNext / XP_PER_CORRECT);
   return (
-    <section className="panel daily-stats" aria-label="Daily progress">
-      <div className="section-heading">
-        <h2>Daily goal</h2>
-        <button
-          className="edit-goal"
-          aria-label="Edit daily goal"
-          title="Edit daily goal"
-          onClick={editGoal}
-        >
-          <Pencil size={16} />
-        </button>
-      </div>
-      <div className={'goal-details' + (done ? ' reached' : '')}>
-        <div
-          className="goal-ring"
-          role="progressbar"
-          aria-label="Daily review goal"
-          aria-valuenow={Math.min(todayReviewed, stats.dailyGoal)}
-          aria-valuemax={stats.dailyGoal}
-        >
-          <svg viewBox="0 0 96 96" className="ring-track" aria-hidden="true">
-            <circle cx="48" cy="48" r="42" />
-            <circle
-              cx="48"
-              cy="48"
-              r="42"
-              pathLength="100"
-              strokeDasharray={`${percent} 100`}
-              strokeLinecap={percent ? 'round' : 'butt'}
-            />
-          </svg>
-          {done ? <CircleCheck /> : <TargetArt />}
-        </div>
+    <div className="goals">
+      <section aria-label="Daily progress">
         <div>
-          <strong>
-            {todayReviewed.toLocaleString()} <span>/ {stats.dailyGoal.toLocaleString()}</span>
-          </strong>
-          <p>{done ? 'Daily goal reached!' : 'Reviews today'}</p>
+          <h2>Daily goal</h2>
+          <span>
+            {todayReviewed} / {stats.dailyGoal}
+            <button aria-label="Edit daily goal" title="Edit daily goal" onClick={editGoal}>
+              <Pencil size={15} />
+            </button>
+          </span>
         </div>
-      </div>
-      <div className="streak-line">
-        <h2>
-          <Fire /> {streak}-day streak
-        </h2>
-        <span title="Your longest streak">
-          <Trophy size={15} /> Best {stats.longestStreakDays}
-        </span>
-      </div>
-      <div className="week" aria-label="This week">
-        {week.map(({ day, active, today }, index) => {
-          const label = new Date(day + 'T12:00:00').toLocaleDateString(undefined, {
-            weekday: 'long',
-            month: 'short',
-            day: 'numeric',
-          });
-          const status = `${label}, ${active ? 'active' : 'no activity'}`;
-          return (
-            <div
-              key={day}
-              className={active ? 'active' : ''}
-              aria-current={today ? 'date' : undefined}
-              title={status}
-              aria-label={status}
-            >
-              <span>{'MTWTFSS'[index]}</span>
-              <i>{active ? <Fire /> : today ? <b /> : null}</i>
-            </div>
-          );
-        })}
-      </div>
-      <p className="streak-hint">
+        <progress
+          aria-label="Daily review goal"
+          value={Math.min(todayReviewed, stats.dailyGoal)}
+          max={stats.dailyGoal}
+        />
         {extra.length ? (
           <button className="link-btn" disabled={busy} onClick={() => start('typing', extra)}>
             Finish your goal · {remaining} {remaining === 1 ? 'review' : 'reviews'} <ArrowRight />
           </button>
-        ) : active ? (
-          done ? (
-            'Come back tomorrow to keep it going.'
-          ) : (
-            `${reviewsLeft} to reach your goal.`
-          )
-        ) : streak ? (
-          'Review or look up a word to keep it going.'
         ) : (
-          'Review or look up a word to start a streak.'
+          <p>
+            {!remaining
+              ? 'Daily goal reached!'
+              : remaining + (remaining === 1 ? ' more review today' : ' more reviews today')}
+          </p>
         )}
-      </p>
-    </section>
-  );
-}
-
-function Level({ progress, detail = false }: { progress: Progress; detail?: boolean }) {
-  const { level, xpInLevel, xpToNext } = progress;
-  return (
-    <section className="panel level-box" aria-label="Your level">
-      <div className="level-line">
-        <Medal />
+      </section>
+      <section aria-label="Your level">
         <div>
           <h2>Level {level}</h2>
-          <p>
-            <Bolt /> {progress.xp.toLocaleString()} XP earned
-          </p>
+          <span>
+            {xpInLevel} / {XP_PER_LEVEL} XP
+          </span>
         </div>
-        {!detail && (
-          <a href="#progress" aria-label="View progress">
-            <ChevronRight />
-          </a>
-        )}
-      </div>
-      <progress value={xpInLevel} max={XP_PER_LEVEL} aria-label={`Level ${level} experience`} />
-      <p>
-        <strong>{xpToNext} XP</strong> to level {level + 1}
-      </p>
-      {detail && (
-        <p className="level-rule">
-          Earn {XP_PER_CORRECT} XP for every correct answer, including a successful retry. A
-          flashcard earns XP when you rate it Hard, Good or Easy.
+        <progress
+          value={xpInLevel}
+          max={XP_PER_LEVEL}
+          aria-label={'Level ' + level + ' experience'}
+        />
+        <p>
+          {answers} {answers === 1 ? 'correct answer' : 'correct answers'} to level {level + 1}
         </p>
-      )}
-    </section>
+      </section>
+    </div>
   );
 }
 
@@ -188,47 +103,36 @@ function ModeCards({
   words,
   busy,
   start,
-  showHistory,
   review,
   addSentence,
-}: Pick<DashboardProps, 'words' | 'busy' | 'start' | 'showHistory'> & {
+}: Pick<DashboardProps, 'words' | 'busy' | 'start'> & {
   review: () => void;
   addSentence: () => void;
 }) {
   const eligible = !words.length || words.some(canBuildSentence);
   const modes = [
-    { label: 'Flashcards', sub: 'Flip and review', Art: CardsArt, action: review, theme: 'violet' },
+    { label: 'Flashcards', sub: 'Flip and review', Art: CardsArt, action: review },
     {
       label: 'Typing recall',
       sub: 'Spell from memory',
       Art: KeysArt,
       action: () => start('typing'),
-      theme: 'mint',
     },
     {
       label: 'Sentence builder',
       sub: eligible ? 'Arrange the words' : 'Add a sentence',
       Art: PuzzleArt,
       action: eligible ? () => start('builder') : addSentence,
-      theme: 'amber',
     },
   ];
   return (
     <section className="modes">
-      <div className="section-heading">
-        <h2>Practice modes</h2>
-        <button className="link-btn" onClick={showHistory} disabled={busy}>
-          <History /> History
-        </button>
-      </div>
-      {!words.length && (
-        <p className="starter-hint">Choosing a mode adds five starter words to your wordbook.</p>
-      )}
+      <h2>Practice modes</h2>
       <div className="mode-grid">
-        {modes.map(({ label, sub, Art, action, theme }) => (
+        {modes.map(({ label, sub, Art, action }) => (
           <button
             key={label}
-            className={'mode-card ' + theme}
+            className="mode-card"
             onClick={action}
             disabled={busy}
             aria-description={
@@ -250,79 +154,29 @@ function ModeCards({
   );
 }
 
-export function RecentWords({
-  words,
-  target,
-  edit,
-  addSamples,
-  busy,
-  now,
-}: {
-  words: SavedWord[];
-  target?: SavedWord;
-  edit: (word: SavedWord) => void;
-  addSamples: () => void;
-  busy: boolean;
-  now: number;
-}) {
-  const empty = !words.length;
-  const recent = empty
-    ? samples
-    : words
-        .filter((item) => item !== target)
-        .sort((a, b) => b.savedAt - a.savedAt)
-        .slice(0, 5);
+export function StarterWords({ addSamples, busy }: { addSamples: () => void; busy: boolean }) {
   return (
     <section className="recents">
       <div className="section-heading">
-        <h2>{empty ? 'Starter words' : 'Recent words'}</h2>
-        {empty ? (
-          <button className="link-btn" onClick={addSamples} disabled={busy}>
-            <Plus /> Add all five
-          </button>
-        ) : (
-          <a className="link-btn" href="#wordbook">
-            View all <ArrowRight />
-          </a>
-        )}
+        <h2>Starter words</h2>
+        <button className="link-btn" onClick={addSamples} disabled={busy}>
+          <Plus /> Add all five
+        </button>
       </div>
       <div className="panel short-list">
-        {target && !recent.length && (
-          <button className="link-btn edit-focused" disabled={busy} onClick={() => edit(target)}>
-            Edit the current word <Pencil />
-          </button>
-        )}
-        {recent.map((word) => {
-          const status = getWordSRS(word, now).status;
-          const contents = (
-            <>
-              <span className="letter" aria-hidden="true">
-                {Array.from(word.word)[0]}
-              </span>
-              <div>
-                <strong>{word.word}</strong>
-                <small>{word.partOfSpeech}</small>
-              </div>
-              <p>{word.definition}</p>
-            </>
-          );
-          return empty ? (
-            <div className="short-row" key={word.word}>
-              {contents}
+        {samples.map((word) => (
+          <div className="short-row" key={word.word}>
+            <div>
+              <strong>{word.word}</strong>
+              <small>{word.partOfSpeech}</small>
             </div>
-          ) : (
-            <button className="short-row" key={word.word} onClick={() => edit(word)}>
-              {contents}
-              <span className={'status ' + status}>{status}</span>
-              <ChevronRight size={16} />
-            </button>
-          );
-        })}
+            <p>{word.definition}</p>
+          </div>
+        ))}
       </div>
     </section>
   );
 }
-
 const dailyWords = [
   [
     'serene',
@@ -386,18 +240,16 @@ function DailyWord({
   add,
   edit,
   busy,
-  target,
 }: {
   words: SavedWord[];
   now: number;
   add: (word: SavedWord) => void;
   edit: (word: SavedWord) => void;
   busy: boolean;
-  target?: SavedWord;
 }) {
   const index = Math.floor(Date.parse(studyDay(now)) / 86_400_000) % dailyWords.length;
   const [word, partOfSpeech, definition, example] = dailyWords[index];
-  if (target && practiceKey(target.word) === word) return null;
+
   const existing = words.find((w) => practiceKey(w.word) === word);
   return (
     <section className="panel daily-word">
@@ -431,9 +283,10 @@ function DailyWord({
   );
 }
 
-export function Today(
+export function MorePractice(
   props: DashboardProps & {
-    target?: SavedWord;
+    saveStarter: () => void;
+    unavailable: boolean;
     review: () => void;
     addSentence: () => void;
     edit: (item: SavedWord) => void;
@@ -443,29 +296,104 @@ export function Today(
   },
 ) {
   return (
-    <div className="today-layout">
-      <ModeCards {...props} />
-      <RecentWords {...props} />
-      <aside>
-        <GoalAndStreak {...props} />
-        <Level progress={props.progress} />
+    <details className="lesson-tools" key={props.words.length ? 'saved' : 'new'}>
+      <summary>
+        <Layers3 /> More practice <ChevronDown />
+      </summary>
+      <div className="more-practice">
+        {!props.words.length && (
+          <section className="sample-option">
+            <h2>Try one word</h2>
+            <button className="link-btn" disabled={props.busy} onClick={props.saveStarter}>
+              Save and practice lucid <ArrowRight />
+            </button>
+          </section>
+        )}
+        {!props.words.length && (
+          <p className="starter-hint">
+            Starting a session or choosing a practice mode adds five starter words to your wordbook.
+          </p>
+        )}
+        <button
+          className="btn"
+          disabled={props.busy || props.unavailable}
+          onClick={() => props.start('daily')}
+        >
+          <Play /> Start daily session
+        </button>
+        <ModeCards {...props} />
+        {!props.words.length && <StarterWords {...props} />}
         <DailyWord {...props} />
-      </aside>
-    </div>
+      </div>
+    </details>
   );
 }
 
-function WeeklyReviews({ progress }: { progress: Progress }) {
+function ReviewPlan({
+  words,
+  now,
+  remembered,
+}: {
+  words: SavedWord[];
+  now: number;
+  remembered: number;
+}) {
+  const dates = words.flatMap(({ srs }) => (srs && srs.status !== 'new' ? [srs.dueAt] : []));
+  if (!dates.length) return null;
+  const due = dates.filter((time) => time <= now).length;
+  const next = new Date(dates.reduce((a, b) => Math.min(a, b)));
+  return (
+    <section className="review-plan">
+      <h2>
+        <CalendarClock aria-hidden="true" /> Next review
+      </h2>
+      {due ? (
+        <a href="#today" className="link-btn">
+          {due} {due === 1 ? 'word is' : 'words are'} ready <ArrowRight />
+        </a>
+      ) : (
+        <time dateTime={next.toISOString()}>
+          {next.toLocaleString(undefined, {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+          })}
+        </time>
+      )}
+      <p>
+        {remembered
+          ? 'You recalled ' +
+            remembered +
+            (remembered === 1 ? ' word' : ' words') +
+            ' on the first try on a later day.'
+          : 'Come back on another day to see what you remember without hints.'}
+      </p>
+    </section>
+  );
+}
+
+function WeeklyReviews({ progress, stats }: Pick<DashboardProps, 'progress' | 'stats'>) {
+  const { streak } = progress;
+  const active = progress.week.some((day) => day.today && day.active);
   const sum = progress.week.reduce((count, day) => count + day.reviews, 0);
   const max = Math.max(...progress.week.map((day) => day.reviews), 1);
   return (
-    <section className="panel weekly-reviews">
-      <h2>Reviews this week</h2>
+    <section className="weekly-reviews">
+      <div className="section-heading">
+        <h2>
+          <Fire /> {stats.longestStreakDays ? streak + '-day streak' : 'Start a streak'}
+        </h2>
+        {stats.longestStreakDays > 0 && (
+          <span title="Your longest streak">Best {stats.longestStreakDays}</span>
+        )}
+      </div>
       <p>
         {sum} {sum === 1 ? 'review' : 'reviews'} since Monday
       </p>
       <ol>
-        {progress.week.map(({ day, today, reviews }, index) => {
+        {progress.week.map(({ day, today, reviews, active }, index) => {
           const height = Math.max(3, Math.round((reviews / max) * 72));
           const date = new Date(day + 'T12:00:00').toLocaleDateString(undefined, {
             weekday: 'long',
@@ -474,7 +402,7 @@ function WeeklyReviews({ progress }: { progress: Progress }) {
             <li
               key={day}
               aria-current={today ? 'date' : undefined}
-              aria-label={`${date}, ${reviews} reviews`}
+              aria-label={`${date}, ${reviews} reviews${active ? ', active' : ''}`}
             >
               <b>{reviews || '–'}</b>
               <svg viewBox="0 0 24 72" aria-hidden="true">
@@ -484,14 +412,21 @@ function WeeklyReviews({ progress }: { progress: Progress }) {
                   width="18"
                   height={height}
                   rx={Math.min(5, height / 2)}
-                  fill={reviews ? 'currentColor' : '#e4e2f1'}
+                  fill={reviews ? 'currentColor' : 'var(--line)'}
                 />
               </svg>
-              <span>{'MTWTFSS'[index]}</span>
+              <span className={active ? 'active-day' : ''}>{'MTWTFSS'[index]}</span>
             </li>
           );
         })}
       </ol>
+      <p>
+        {active
+          ? 'Come back tomorrow for day ' + (streak + 1) + '.'
+          : streak
+            ? 'Practice today to keep it going.'
+            : 'Look up or review one word today.'}
+      </p>
     </section>
   );
 }
@@ -499,12 +434,12 @@ function WeeklyReviews({ progress }: { progress: Progress }) {
 function WordMix({ overview }: { overview: Overview }) {
   const { total, newCount, mastered } = overview;
   const groups = [
-    ['New', newCount, '#9879f4'],
-    ['In practice', total - newCount - mastered, '#ffb24f'],
-    ['Mastered', mastered, '#16b897'],
+    ['New', newCount, '#91b5aa'],
+    ['In practice', total - newCount - mastered, '#e7aa57'],
+    ['Mastered', mastered, '#17614d'],
   ] as const;
   return (
-    <section className="panel word-mix">
+    <section className="word-mix">
       <div className="section-heading">
         <h2>Wordbook</h2>
         <a href="#wordbook" className="link-btn">
@@ -548,10 +483,11 @@ export function ProgressPage(
     activity: ReturnType<typeof useWordProgress>;
     onPick: (word: SavedWord) => void;
     onHistory: (word: SavedWord) => void;
+    onRevisit: (rows: RevisitRow[]) => void;
     now: number;
   },
 ) {
-  const { stats, progress, overview, words, showHistory, start, busy, activity, onPick } = props;
+  const { stats, progress, overview, words, start, busy, activity, onPick } = props;
   const { sessions: log, error, skills, revisit: weak } = activity;
   const [selection, setSelection] = useState<WordSkill | null>();
   const groups = (
@@ -615,8 +551,42 @@ export function ProgressPage(
     },
   ];
 
+  const revisitList = (
+    <section className="focus-list">
+      <div className="section-heading">
+        <h2>Words to revisit</h2>
+      </div>
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !log ? (
+        <p>Opening practice history…</p>
+      ) : weak.length ? (
+        <RevisitList
+          rows={weak}
+          onRevisit={props.onRevisit}
+          onHistory={props.onHistory}
+          busy={busy}
+        />
+      ) : (
+        <>
+          <p>
+            {log.length
+              ? 'No recent misses left to revisit.'
+              : 'Finish a practice exercise to see which words could use another try.'}
+          </p>
+          <button className="btn primary" disabled={busy} onClick={() => start('daily')}>
+            {words.length ? 'Start daily session' : 'Add 5 words and start'} <ArrowRight />
+          </button>
+        </>
+      )}
+      <small>
+        <LockKeyhole /> Practice history is encrypted on this device.
+      </small>
+    </section>
+  );
   return (
     <div className="progress-layout">
+      <Goals {...props} />
       <div className="progress-main">
         <section className="skill-summary">
           <RecentPractice
@@ -626,6 +596,7 @@ export function ProgressPage(
             onHistory={props.onHistory}
             busy={busy}
           />
+          {weak.length > 0 && revisitList}
           <h2>Your words in practice</h2>
           {log &&
             (!words.length || !skills.size ? (
@@ -680,8 +651,7 @@ export function ProgressPage(
               );
             })}
         </section>
-        <Level progress={progress} detail />
-        <dl className="panel totals">
+        <dl className="totals">
           {totals.map(([label, amount]) => (
             <div key={label}>
               <dt>{label}</dt>
@@ -698,10 +668,12 @@ export function ProgressPage(
           </div>
           <div className="milestones">
             {milestones.map(({ title, count, target, hint, Art }) => (
-              <div className={'panel milestone' + (count >= target ? ' earned' : '')} key={title}>
+              <div className={'milestone' + (count >= target ? ' earned' : '')} key={title}>
                 <Art />
-                <strong>{title}</strong>
-                <p>{hint}</p>
+                <div>
+                  <strong>{title}</strong>
+                  <p>{hint}</p>
+                </div>
                 {count >= target ? (
                   <span>
                     <CircleCheck /> Earned
@@ -715,70 +687,23 @@ export function ProgressPage(
             ))}
           </div>
         </section>
-        <section className="panel focus-list">
-          <div className="section-heading">
-            <h2>Words to revisit</h2>
-            <button className="link-btn" onClick={showHistory} disabled={busy}>
-              <History /> History
-            </button>
-          </div>
-          {error ? (
-            <p role="alert">{error}</p>
-          ) : !log ? (
-            <p>Opening practice history…</p>
-          ) : weak.length ? (
-            <>
-              <p>Skills still to get right on the first try, from your last 10 sessions.</p>
-              <ul>
-                {weak.slice(0, 5).map((row) => (
-                  <li key={row.word}>
-                    <button
-                      className="link-btn"
-                      aria-label={'History for ' + row.item.word}
-                      onClick={() => props.onHistory(row.item)}
-                      disabled={busy}
-                    >
-                      <History /> {row.item.word}
-                    </button>
-                    <span>
-                      {row.misses} of {row.attempts} missed
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <button
-                className="btn primary"
-                disabled={busy}
-                onClick={() =>
-                  start(
-                    'daily',
-                    weak.map((row) => row.item),
-                  )
-                }
-              >
-                Practice missed words <ArrowRight />
-              </button>
-            </>
-          ) : (
-            <>
-              <p>
-                {log.length
-                  ? 'No recent misses left to revisit.'
-                  : 'Finish a practice exercise to see which words could use another try.'}
-              </p>
-              <button className="btn primary" disabled={busy} onClick={() => start('daily')}>
-                {words.length ? 'Start daily session' : 'Add 5 words and start'} <ArrowRight />
-              </button>
-            </>
-          )}
-          <small>
-            <LockKeyhole /> Practice history is encrypted on this device.
-          </small>
-        </section>
+        {weak.length === 0 && revisitList}
+        <details className="level-rule">
+          <summary>How do I earn XP?</summary>
+          <p>
+            Each correct answer earns {XP_PER_CORRECT} XP, including a successful retry. Flashcards
+            earn XP when you rate them Hard, Good or Easy. Every {XP_PER_LEVEL} XP unlocks another
+            level.
+          </p>
+        </details>
       </div>
       <aside>
-        <GoalAndStreak {...props} />
-        <WeeklyReviews progress={progress} />
+        <ReviewPlan
+          words={words}
+          now={props.now}
+          remembered={groups.find((group) => group.key === 'later')!.group.length}
+        />
+        <WeeklyReviews progress={progress} stats={stats} />
         <WordMix overview={overview} />
       </aside>
     </div>

@@ -159,6 +159,10 @@ export function WordEditor({
   onSave: (word: SavedWord, remove?: boolean) => void;
 }) {
   const [confirm, setConfirm] = useState(false);
+  const wordInput = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    wordInput.current?.focus();
+  }, []);
   const [validation, setValidation] = useState('');
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -197,24 +201,18 @@ export function WordEditor({
         {!item && (
           <label>
             Word or phrase
-            <input name="word" required maxLength={120} placeholder="e.g. lucid" />
+            <input ref={wordInput} name="word" required maxLength={120} placeholder="e.g. lucid" />
           </label>
         )}
-        <label>
-          Part of speech
-          <input
-            name="partOfSpeech"
-            defaultValue={item?.partOfSpeech}
-            placeholder="e.g. adjective"
-          />
-        </label>
         <label>
           Definition
           <textarea name="definition" defaultValue={item?.definition} rows={2} required />
         </label>
         {item?.example && <blockquote>{item.example}</blockquote>}
         <label>
-          Context sentence
+          <span>
+            Context sentence <small>Optional</small>
+          </span>
           <textarea
             name="context"
             rows={2}
@@ -227,18 +225,29 @@ export function WordEditor({
             {item.sourceTitle || new URL(item.sourceUrl).hostname} <ArrowUpRight />
           </a>
         )}
-        <label>
-          Tags
-          <input
-            name="tags"
-            defaultValue={item?.tags?.join(', ')}
-            placeholder="Books, Work, Movies"
-          />
-        </label>
-        <label>
-          Notes
-          <textarea name="notes" defaultValue={item?.notes} rows={2} />
-        </label>
+        <details className="word-details" open={Boolean(item?.tags?.length || item?.notes)}>
+          <summary>Part of speech, tags and notes</summary>
+          <label>
+            Part of speech
+            <input
+              name="partOfSpeech"
+              defaultValue={item?.partOfSpeech}
+              placeholder="e.g. adjective"
+            />
+          </label>
+          <label>
+            Tags
+            <input
+              name="tags"
+              defaultValue={item?.tags?.join(', ')}
+              placeholder="Books, Work, Movies"
+            />
+          </label>
+          <label>
+            Notes
+            <textarea name="notes" defaultValue={item?.notes} rows={2} />
+          </label>
+        </details>
         {(validation || props.error) && <p role="alert">{validation || props.error}</p>}
         <footer>
           {item && (

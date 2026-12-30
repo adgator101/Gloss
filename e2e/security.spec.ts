@@ -43,6 +43,7 @@ test('the production preview enforces same-origin resources and renders untruste
   await click(page, 'Add word');
   await field(page, 'word').fill('vivid');
   await field(page, 'definition').fill(definition);
+  await page.getByText('Part of speech, tags and notes').click();
   await field(page, 'notes').fill('Private notebook');
   await field(page, 'tags').fill('work, story');
   await click(page, 'Save word');

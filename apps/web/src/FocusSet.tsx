@@ -66,7 +66,7 @@ export function FocusBar({ position, size, onExit, busy }: FocusBarProps) {
 
 const skillNames = { meaning: 'Meaning', recall: 'Recall', usage: 'In context' };
 
-function WordResult({ attempts }: { attempts: PracticeAttempt[] }) {
+export function WordResult({ attempts }: { attempts: PracticeAttempt[] }) {
   return (
     <div className="set-evidence">
       {attempts

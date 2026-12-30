@@ -29,9 +29,19 @@ Gloss uses npm workspaces, React 19, TypeScript 6, Vite 8, Tailwind CSS 4 and Lu
 - **Studio** uses IndexedDB as a standalone app and extension storage when opened from the popup. Optional standalone Google Drive sign-in uses a same-origin Node.js route with JOSE at [`/api/drive`](apps/web/api/drive.ts).
 - **The [Phase 4 API](apps/api/README.md)** is a separate Node.js service. It uses PostgreSQL 15+, row-level security, OAuth with PKCE, revocable sessions and versioned encrypted records. It also provides dictionary, sentence coaching and pronunciation endpoints. The clients do not yet call `/v1`. Phase 3 was skipped. Normal practice requires no microphone, sign-in or AI service.
 
+## Where words and progress live
+
+| Surface | Storage today | How a word gets there |
+| --- | --- | --- |
+| Extension and the Studio tab opened by the popup | Shared extension storage in that browser profile | Save a word on a page or in subtitles, then open Studio. |
+| Standalone Studio | IndexedDB for the current website and browser profile | Add a word, import a backup or connect and unlock the same encrypted Drive vault. |
+| Phase 4 API | PostgreSQL when configured | The API can store encrypted records. The clients still need to be connected to it. |
+
+Signing in to the extension alone does not populate standalone Studio. See [encrypted Drive sync](#optional-encrypted-drive-sync) for the optional cross-device path in development builds.
+
 ## Try Gloss Studio locally
 
-Use Node.js 24 or newer from the workspace root. Studio is a React and Vite SPA that runs without an account. Run `npm ci` and `npm run dev:web`, then open the localhost URL. Select **Add all five** to try the sample collection or **Add word** to start your own.
+Use Node.js 24 or newer from the workspace root. Studio is a React and Vite SPA that runs without an account. Run `npm ci` and `npm run dev:web`, then open the localhost URL. Choose **Add word** or **Import**. To try the sample words, expand **More practice**.
 
 ### Use captured words in Studio
 
@@ -41,19 +51,21 @@ Standalone Studio keeps a separate wordbook in this browser's IndexedDB. Use **W
 
 ### Today, Wordbook and Progress
 
-**Today** starts with an overdue review or a recent unstudied word. An empty wordbook lets you preview *lucid* without saving anything. Choose **Save and practice lucid** for a single word, start a session with five starter words, or add or import your own.
+**Today** shows how many words are ready and lists your recent captures with their sentences. **Start practice** opens the oldest due review first, followed by new words. You can also choose a particular word. Scheduled words stay off the list so you can try to recall them without a hint.
+
+In an empty wordbook, **Add word** asks for a word and definition. You can include the sentence you read it in, or expand **Part of speech, tags and notes** for more details. For examples, choose **More practice → Save and practice lucid** or **Add all five**. Opening Studio alone leaves your wordbook untouched.
 
 1. Match the meaning, recall the word with the answer hidden, and try a phrase, word form or sentence when one is available. A due review starts with recall. Common phrases include short explanations after you answer.
 2. Choose **Write your own** to compare a sentence with an example or definition. You decide whether the meaning fits. This self-check earns no XP. If there’s no saved context, **Practice my sentence** lets you review the draft. **Save and practice** stores it as wordbook context and starts Sentence builder.
 3. Return on a later day to try the word from memory. **Remember it later** requires a previous success and a correct typed answer on the first recorded attempt for that word on a different local day.
 
-Choose **Focus** to hide the dashboard and practice up to three words. The set keeps your current exercise, then takes due reviews before new words. **Exit focus** or Escape returns to Today with your current answer or writing draft intact. The extension’s **Practice word** shortcut opens Focus directly.
+During practice, choose **Focus** to hide navigation and practice up to three words. The set keeps your current exercise, then takes due reviews before new words. **Exit focus** or Escape returns to the exercise with your current answer or writing draft intact. The extension’s **Practice word** shortcut opens Focus directly.
 
 **See recap** shows each word, first-try results, retries and XP. Each answer already counts when you submit it. The recap adds no extra points. Once you’ve finished your scheduled words, Today shows the next review time and the words you practiced today. Choose **Practice early** for an extra review.
 
-**Wordbook** shows the latest result for each skill. Choose **Need recall** to find words you haven’t practiced from memory and words you missed on your most recent first try. Use the arrow to practice a word, or the clock icon to open **Word history**. The timeline shows your latest result for each skill that day, the number of correct answers, XP and the next review. Opening it leaves your schedule and scores unchanged.
+**Wordbook** shows definitions and results for the skills you’ve tried. A check means you got it on the first try, a circular arrow means you got it on a retry, and a cross marks a miss. Choose **Need recall** to find words you haven’t practiced from memory and words you missed on your most recent first try. Use the arrow to practice a word, or the clock icon to open **Word history**. The timeline shows your latest result for each skill that day, the number of correct answers, XP and the next review. Opening it leaves your schedule and scores unchanged.
 
-**Progress** opens with words from your most recent practice day. For example, if you needed a retry yesterday and remembered the word on your first try today, you’ll see that change here. Use **View word history** to compare days. Expand a skill to see the words you got right on the first try, then select a word to practice it.
+**Progress** shows your next review, recent practice, daily goal, streak and how many more correct answers will take you to the next level. For example, if you needed a retry yesterday and remembered the word on your first try today, you’ll see that change here. Use **View word history** to compare days. Expand a skill to see the words you got right on the first try, then select a word to practice it.
 
 Skill results and per-word XP come from up to 100 recorded Studio sessions, including unfinished rounds. Flashcards and popup quizzes contribute to review totals and XP separately. **Words to revisit** looks at misses in the last 10 sessions. A correct retry earns XP. When you next get that skill right on the first try, it drops off the list.
 
@@ -67,7 +79,9 @@ Each 100 XP earns a level, starting at level 1. XP comes from the existing corre
 
 ### Practice with your wordbook
 
-Choose **Start daily session** in Studio or **Daily session** from the extension’s study tab. Each session starts with eight exercises, prioritizing due words and recent trouble spots. Exercises use saved definitions, reading context, examples and a small offline collection of word families and common pairings. When a sentence or a word family is unavailable, Studio substitutes another exercise.
+Expand **More practice** on Today for Flashcards, Typing recall, Sentence builder and the word of the day. For the reasoning behind the lesson and progress displays, see the [learning design notes](LEARNING.md).
+
+Choose **More practice → Start daily session** in Studio or **Daily session** from the extension’s study tab. Each session starts with eight exercises, prioritizing due words and recent trouble spots. Exercises use saved definitions, reading context, examples and a small offline collection of word families and common pairings. When a sentence or a word family is unavailable, Studio substitutes another exercise.
 
 - Select an answer or press its number. For typing and fill-in-the-blank exercises, enter the saved word or phrase. Capitalization, extra spaces and straight or curly apostrophes are interchangeable.
 - In **Sentence builder**, choose tiles to reconstruct the original sentence. If none of your words have a suitable sentence, choose a word, write a 3–18 word sentence that includes it and select **Save and practice**. Select a placed tile to return it to the bank. **Start over** clears the line.
@@ -126,7 +140,7 @@ Run these from the repository root. Use Node.js 24+ and build both extensions be
 
 ```bash
 npx playwright install chromium
-npm run test:e2e         # Build Studio, serve on 127.0.0.1:4397 and run Playwright + axe
+npm run test:e2e         # Build Studio, serve it on port 4397 and run Playwright + axe
 npm run build:firefox    # Also builds the unpacked Chromium extension and bundled Studio
 npm run test:extension   # Load the Chromium build in a disposable browser profile
 npm run test:firefox     # Requires a recent Firefox executable named firefox on PATH

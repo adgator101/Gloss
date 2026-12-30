@@ -8,6 +8,7 @@ test('a saved word progresses from a reading to independent recall on a later da
   await openStudio(page);
   expect(await localLibrary(page)).toBeUndefined();
   await click(page, 'Add all five');
+  await click(page, 'Start practice');
   const focus = page.getByRole('region', { name: 'Word practice' });
   const result = focus.getByRole('status');
   const recall = focus.getByRole('textbox', { name: 'Type the saved word' });
@@ -16,6 +17,11 @@ test('a saved word progresses from a reading to independent recall on a later da
   await focus.getByRole('button', { name: 'Clear and easy to understand.' }).click();
   await expect(result).toContainText('You found the meaning.');
   await expect(result).toContainText('Your streak has started');
+  await expect(page.getByRole('banner')).toContainText('90 XP to go');
+  await expect(page.getByRole('progressbar', { name: 'Daily review goal' })).toHaveAttribute(
+    'value',
+    '1',
+  );
   await click(page, 'Try from memory');
   await expect(focus).not.toContainText(/lucid/i);
   await expect(recall).toBeFocused();
@@ -45,6 +51,11 @@ test('a saved word progresses from a reading to independent recall on a later da
   await click(page, 'Yes, finish');
   await fits(page);
   await expect(focus).toContainText('Self-checked');
+  await expect(focus).toContainText('3 of 3 correct · +30 XP');
+  await expect(focus.locator('time')).toHaveAttribute(
+    'datetime',
+    new Date('2026-03-08T11:00:00+05:45').toISOString(),
+  );
   await expect(focus.locator('li[data-result=first]')).toHaveCount(3);
   const data = await localLibrary(page);
   expect(JSON.stringify(data)).not.toContain('explanation of');
@@ -69,7 +80,10 @@ test('a saved word progresses from a reading to independent recall on a later da
   await expect(focus.locator('.headword')).toHaveText('glean');
   await page.clock.setFixedTime(new Date('2026-03-08T11:10:00+05:45'));
   await page.reload();
+  await expect(page.getByRole('main')).not.toContainText(/lucid/i);
+  await click(page, 'Start practice');
   await expect(focus).toContainText('Due for review');
+  await expect(recall).toBeFocused();
   await expect(focus.locator('li[aria-current=step]')).toContainText('Remember it later');
   await expect(focus).not.toContainText(/lucid/i);
   await expect(focus).toContainText('Clear and easy to understand.');
@@ -83,6 +97,13 @@ test('a saved word progresses from a reading to independent recall on a later da
   const later = page.locator('.progress-group').filter({ hasText: 'Remembered on another day' });
   await expect(page.locator('.skill-summary')).toContainText('From your last 2 sessions.');
   await expect(later).toContainText('1 of 5');
+  await expect(page.locator('.review-plan')).toContainText('You recalled 1 word');
+  await expect(page.locator('.review-plan time')).toHaveAttribute(
+    'datetime',
+    new Date(
+      (await localLibrary(page))!.savedWords.find((w) => w.word === 'lucid')!.srs!.dueAt,
+    ).toISOString(),
+  );
   await later.getByRole('button', { name: 'lucid' }).click();
   await expect(focus).toBeVisible();
   await expect(focus.locator('li[data-result=first]')).toHaveCount(4);
@@ -97,6 +118,7 @@ test('a missed word earns XP on a retry and keeps the retry distinct after reloa
   await page.getByLabel('Word or phrase').fill('harbour');
   await page.getByLabel('Definition').fill('A harbour is shelter for boats.');
   await click(page, 'Save word');
+  await click(page, 'Start practice');
   const focus = page.getByRole('region', { name: 'Word practice' });
   await focus.getByRole('button', { name: 'A harbour is shelter for boats.' }).click();
   await click(page, 'Try from memory');
@@ -124,6 +146,7 @@ test('a word edited in another tab cannot be graded against the old meaning', as
 }) => {
   await openStudio(page);
   await click(page, 'Add all five');
+  await click(page, 'Start practice');
   const question = page.getByRole('region', { name: 'Word practice' });
   const answer = question.getByRole('button', { name: 'Clear and easy to understand.' });
   await expect(answer).toBeVisible();
@@ -147,9 +170,18 @@ test('a word edited in another tab cannot be graded against the old meaning', as
 test('the first visit can save just the featured word and edit its source', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await openStudio(page);
-  const first = page.getByRole('region', { name: 'First word' });
-  await expect(first.getByRole('button', { name: 'Save and practice lucid' })).toBeInViewport();
-  await expect(first.getByRole('button', { name: 'Start daily session' })).toBeInViewport();
+  await expect(page.getByText('Start a streak')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add word' })).toBeInViewport();
+  const extra = page.getByText('More practice', { exact: true });
+  const typing = page.getByRole('button', { name: /^Typing recall/ });
+  const sample = page.getByRole('button', { name: 'Save and practice lucid' });
+  await expect(typing).toBeHidden();
+  await expect(sample).toBeHidden();
+  await extra.press('Enter');
+  await expect(typing).toBeVisible();
+  await expect(sample).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start daily session' })).toBeVisible();
+  await fits(page);
   expect(await localLibrary(page)).toBeUndefined();
   await click(page, 'Save and practice lucid');
   await expect(page.locator('.focus-options')).toBeVisible();
@@ -176,6 +208,7 @@ test('a private draft can be reviewed, cancelled and explicitly saved for senten
   await page.getByLabel('Word or phrase').fill('coast');
   await page.getByLabel('Definition').fill('The land near the sea.');
   await click(page, 'Save word');
+  await click(page, 'Start practice');
   const focus = page.getByRole('region', { name: 'Word practice' });
   await focus.getByRole('button', { name: 'The land near the sea.' }).click();
   await click(page, 'Try from memory');
@@ -217,6 +250,7 @@ test('rebuilding a saved sentence on Today preserves the original after writing'
   await page.getByLabel('Definition').fill('The land near the sea.');
   await page.getByLabel('Context sentence').fill(sentence);
   await click(page, 'Save word');
+  await click(page, 'Start practice');
   const focus = page.getByRole('region', { name: 'Word practice' });
   await focus.getByRole('button', { name: 'The land near the sea.' }).click();
   await click(page, 'Try from memory');
