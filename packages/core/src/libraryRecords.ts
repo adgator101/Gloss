@@ -2,8 +2,15 @@ import * as z from 'zod/mini';
 
 // Each row is immutable. Its random IV also identifies it in the encrypted
 // index, so the server never needs a word, session ID or calendar date.
-export const recordLimits = { word: 10_000, session: 250, day: 371, stats: 1 };
-export const recordKinds = ['word', 'session', 'day', 'stats'] as const;
+export const recordLimits = {
+  word: 10_000,
+  session: 250,
+  day: 371,
+  stats: 1,
+  history: 500,
+  page: 128,
+};
+export const recordKinds = ['word', 'session', 'day', 'stats', 'history', 'page'] as const;
 export type LibraryKind = (typeof recordKinds)[number];
 const id = {
   kind: z.enum(recordKinds),

@@ -153,7 +153,6 @@ export async function accessLibrary(
     );
   }
   if (next) {
-    validate(next);
     if (!next.account || next.account.version !== next.revision)
       throw new UserError('Reload the latest wordbook.');
     const data = {
@@ -164,7 +163,7 @@ export async function accessLibrary(
       meta: { ...next.account.data.meta, lastModifiedAt: Date.now() },
     };
     const account = await saveAccount({ ...next.account, data });
-    return { ...next, account, revision: account.version };
+    return { ...next, account, savedWords: account.data.savedWords, revision: account.version };
   }
   return accountLibrary(await readAccount());
 }

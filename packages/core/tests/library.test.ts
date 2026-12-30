@@ -7,6 +7,7 @@ import {
   openSyncPayload,
   prepareLibraryWrite,
   sealSyncPayload,
+  sealLibraryValue,
   updateStatsAfterLookup,
   type SyncPayload,
 } from '@gloss/core';
@@ -91,7 +92,7 @@ it('rejects missing, extra, duplicated, misclassified or damaged rows and an inc
   await assert.rejects(read(undefined, 1, crypto.randomUUID()));
 });
 
-it('a lookup in a 10,000 word collection replaces only the current day and totals', async () => {
+it('a lookup in a 10,000 word collection reuses word pages and only writes history, day and totals', async () => {
   const { key } = await createSyncKey(owner, passphrase);
   const stamp = Date.UTC(2026, 11, 28, 12);
   const stats = updateStatsAfterLookup(DEFAULT_LEARNING_STATS, stamp);
@@ -111,16 +112,111 @@ it('a lookup in a 10,000 word collection replaces only the current day and total
     history: [{ word: 'lantern', count: 1, lookedUpAt: stamp + 1000 }],
     meta: { ...full.meta, lastModifiedAt: stamp + 1000 },
   };
-  const { patch, envelope } = await prepareLibraryWrite(next, key, 2, first.baseline);
-  assert.deepEqual(patch.insert.map((r) => r.kind).sort(), ['day', 'stats']);
+  const changed = await prepareLibraryWrite(
+    { ...next, savedWords: first.data.savedWords },
+    key,
+    2,
+    first.baseline,
+  );
+  const { patch, request } = changed;
+  assert.equal(changed.baseline.sections.word, first.baseline.sections.word);
+  assert.doesNotMatch(JSON.stringify(request), /passphraseWrap|recoveryWrap|kdf|lantern/);
+  assert.deepEqual(patch.insert.map((r) => r.kind).sort(), ['day', 'history', 'stats']);
   assert.equal(patch.remove.length, 2);
-  // Include the encrypted index in the total transferred, not just the two rows.
+  // Include the encrypted index in the total transferred, not just the changed rows.
   const bytes = (body: unknown) => Buffer.byteLength(JSON.stringify(body));
   const before = bytes({
     expectedVersion: 1,
     envelope: JSON.parse(await sealSyncPayload(next, key)),
   });
-  const after = bytes({ expectedVersion: 1, envelope, patch });
+  const after = bytes(request);
+  assert.ok(after < 5000);
+  console.log('Lookup PUT bytes', { before, after, records: bytes(patch) });
   assert.ok(bytes(patch) < 2000);
   assert.ok(after < before / 5, `lookup PUT was ${after} bytes, legacy PUT was ${before}`);
+});
+
+it('reuses untouched pages for a prepend and an edit, then restores without a local cache', async () => {
+  const { key, recoveryKey } = await createSyncKey(owner, passphrase);
+  const words = Array.from({ length: 400 }, (_, i) => ({ ...word, word: 'item' + i }));
+  const first = await prepareLibraryWrite({ ...data, savedWords: words }, key, 1);
+  const savedWords = [word, ...first.data.savedWords];
+  savedWords[210] = { ...savedWords[210], notes: 'a small change' };
+  const edit = await prepareLibraryWrite({ ...data, savedWords }, key, 2, first.baseline);
+  assert.deepEqual(edit.patch.insert.map((r) => r.kind).sort(), ['page', 'page', 'word', 'word']);
+  assert.equal(edit.patch.remove.filter((r) => r.kind === 'page').length, 2);
+  const encrypted = JSON.stringify(edit.envelope);
+  const delta = await openLibrary(encrypted, edit.patch.insert, 2, owner, key, first.baseline);
+  assert.deepEqual(delta.data.savedWords, savedWords);
+  const removed = new Set(edit.patch.remove.map((r) => r.iv));
+  const all = [...first.patch.insert.filter((r) => !removed.has(r.iv)), ...edit.patch.insert];
+  const restored = await openLibrary(encrypted, all.toReversed(), 2, owner, { recoveryKey });
+  assert.deepEqual(restored.data, delta.data);
+  await assert.rejects(
+    openLibrary(
+      encrypted,
+      all.filter((r) => r.kind !== 'page'),
+      2,
+      owner,
+      key,
+    ),
+  );
+  await assert.rejects(
+    openLibrary(
+      encrypted,
+      edit.patch.insert.filter((r) => r.kind !== 'page'),
+      2,
+      owner,
+      key,
+      first.baseline,
+    ),
+  );
+  await assert.rejects(prepareLibraryWrite(delta.data, key, 4, delta.baseline));
+  assert.throws(() => {
+    delta.data.savedWords[0].word = 'wrong';
+  }, TypeError);
+  const deleted = await prepareLibraryWrite(
+    { ...delta.data, savedWords: [] },
+    key,
+    3,
+    delta.baseline,
+  );
+  assert.equal(deleted.patch.remove.filter((r) => r.kind === 'page').length, 4);
+  assert.deepEqual(
+    (await openLibrary(JSON.stringify(deleted.envelope), [], 3, owner, key, delta.baseline)).data
+      .savedWords,
+    [],
+  );
+});
+
+it('upgrades a flat index with inline history without rewriting its word rows', async () => {
+  const { key } = await createSyncKey(owner, passphrase);
+  const savedWords = Array.from({ length: 256 }, (_, i) => ({ ...word, word: 'legacy' + i }));
+  const history = [{ word: 'lamp', count: 1, lookedUpAt: 1000 }];
+  const first = await prepareLibraryWrite({ meta: data.meta, savedWords }, key, 1);
+  const flat = {
+    version: 1,
+    profile: { meta: data.meta, history },
+    word: first.baseline.sections.word.rows.map((r) => r.iv),
+  };
+  const payload = await sealLibraryValue(key, 'library-index', JSON.stringify(flat));
+  const words = first.patch.insert.filter((r) => r.kind === 'word');
+  const old = await openLibrary(
+    JSON.stringify({ ...first.envelope, payload }),
+    words,
+    1,
+    owner,
+    key,
+  );
+  const next = await prepareLibraryWrite(old.data, key, 2, old.baseline);
+  assert.deepEqual(next.patch.insert.map((r) => r.kind).sort(), ['history', 'page', 'page']);
+  assert.deepEqual(next.patch.remove, []);
+  const restored = await openLibrary(
+    JSON.stringify(next.envelope),
+    [...words, ...next.patch.insert],
+    2,
+    owner,
+    { passphrase },
+  );
+  assert.deepEqual(restored.data, { meta: data.meta, savedWords, history });
 });

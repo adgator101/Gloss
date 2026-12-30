@@ -36,6 +36,13 @@
       "when": 1798502404000,
       "tag": "005_account_invites",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798502405000,
+      "tag": "006_library_pages",
+      "breakpoints": true
     }
   ]
 }

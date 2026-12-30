@@ -429,6 +429,37 @@ export function testApi(name: string, createStore: () => ApiStore) {
         const result = (await (await changes(since)).json()) as { library: { records: unknown[] } };
         assert.deepEqual(result.library.records, since === 2 ? [row] : []);
       }
+      const edit = {
+        expectedVersion: 3,
+        ownerId,
+        index: { ...wrap, iv: 'i'.repeat(16) },
+        patch: {
+          insert: [
+            { ...wrap, kind: 'page', iv: 'p'.repeat(16) },
+            { ...wrap, kind: 'history', iv: 'h'.repeat(16) },
+          ],
+          remove: [],
+        },
+      };
+      const save = (body: unknown) =>
+        fetch(url, { method: 'PUT', headers, body: JSON.stringify(body) });
+      assert.equal((await save({ ...edit, ownerId: other.ownerId })).status, 403);
+      assert.equal((await save({ ...edit, expectedVersion: 0 })).status, 400);
+      assert.equal((await save({ ...edit, envelope: indexed })).status, 400);
+      assert.equal(
+        (await save({ ...edit, index: { ...wrap, ciphertext: 'x'.repeat(24) } })).status,
+        400,
+      );
+      const race = await Promise.all([save(edit), save(edit)]);
+      assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
+      const delta = await fx.store.getLibrary(ownerId, 3);
+      assert.deepEqual(JSON.parse(delta!.envelope), { ...indexed, payload: edit.index });
+      assert.deepEqual(delta!.records?.map((r) => r.kind).sort(), ['history', 'page']);
+      assert.equal(
+        (await save({ expectedVersion: 4, envelope: indexed, patch: { insert: [], remove: [] } }))
+          .status,
+        409,
+      );
       assert.equal(
         (await fetch(auth + 'logout', { method: 'POST', headers: extHeaders })).status,
         200,

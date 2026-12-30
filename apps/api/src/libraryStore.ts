@@ -9,6 +9,17 @@ import type { SqlClient } from './store.ts';
 
 export class AccountLimitError extends Error {}
 export class LibraryConflict extends Error {}
+export type LibraryWrite = string | { index: { iv: string; ciphertext: string }; header?: string };
+
+export function splitLibraryHeader(envelope: string) {
+  const { payload, ...header } = JSON.parse(envelope);
+  if (!payload || !header.ownerId) throw new LibraryConflict();
+  return JSON.stringify({ ...header, format: 'gloss-library' });
+}
+
+export function restoreEnvelope(header: string | null, index: string) {
+  return header ? JSON.stringify({ ...JSON.parse(header), payload: JSON.parse(index) }) : index;
+}
 export interface LibraryRow {
   version: number;
   envelope: string;
@@ -18,7 +29,7 @@ export interface LibraryRow {
 const maxBytes = 16 * 1024 * 1024;
 type Usage = Record<LibraryKind | 'bytes', number>;
 function emptyUsage(): Usage {
-  return { word: 0, session: 0, day: 0, stats: 0, bytes: 0 };
+  return { word: 0, session: 0, day: 0, stats: 0, page: 0, history: 0, bytes: 0 };
 }
 
 function checkUsage(envelope: string, usage: Usage) {
@@ -63,13 +74,21 @@ export async function readLibrary(
   userId: string,
   since: number,
 ): Promise<LibraryRow | null> {
-  const { rows } = await client.query<{ version: string; envelope: string; partitioned: boolean }>(
-    'SELECT version,envelope,partitioned FROM account_libraries WHERE user_id=$1 FOR SHARE',
+  const { rows } = await client.query<{
+    version: string;
+    envelope: string;
+    partitioned: boolean;
+    key_header: string | null;
+  }>(
+    'SELECT version,envelope,partitioned,key_header FROM account_libraries WHERE user_id=$1 FOR SHARE',
     [userId],
   );
   if (!rows.length) return null;
   const { version, envelope, partitioned } = rows[0];
-  const result: LibraryRow = { version: Number(version), envelope };
+  const result: LibraryRow = {
+    version: Number(version),
+    envelope: restoreEnvelope(rows[0].key_header, envelope),
+  };
   if (partitioned) {
     result.records = (
       await client.query<LibraryRecord>(
@@ -88,13 +107,17 @@ async function lockRevision(
   userId: string,
   expected: number,
   partitioned: boolean,
+  compact: boolean,
 ) {
-  const { rows } = await client.query<Usage>(
+  const { rows } = await client.query<
+    Usage & { key_header: string | null; original: string | null }
+  >(
     `SELECT word_count AS word, session_count AS session, day_count AS day,
-            stats_count AS stats, entry_bytes AS bytes
+            stats_count AS stats, page_count AS page, history_count AS history, entry_bytes AS bytes,
+            key_header, CASE WHEN key_header IS NULL AND $4 THEN envelope END AS original
      FROM account_libraries
      WHERE user_id=$1 AND version=$2 AND (NOT partitioned OR $3) FOR UPDATE`,
-    [userId, expected, partitioned],
+    [userId, expected, partitioned, compact],
   );
   return rows[0];
 }
@@ -123,16 +146,29 @@ export async function writeLibrary(
   client: SqlClient,
   userId: string,
   expected: number,
-  envelope: string,
+  write: LibraryWrite,
   patch?: LibraryPatch,
+  rotate = false,
 ) {
-  const usage =
-    expected === 0 ? emptyUsage() : await lockRevision(client, userId, expected, !!patch);
-  if (!usage) return null;
+  const supplied = typeof write === 'string' ? undefined : write.header;
+  const compact = typeof write !== 'string' && !supplied;
+  if (supplied && (!patch || (expected && !rotate))) throw new LibraryConflict();
+  if (compact && (!expected || !patch || rotate)) throw new LibraryConflict();
+  const locked =
+    expected === 0 ? undefined : await lockRevision(client, userId, expected, !!patch, compact);
+  if (expected && !locked) return null;
+  if (locked?.key_header && !compact && !rotate) throw new LibraryConflict();
+  const usage = locked ?? emptyUsage();
+  // Split an older snapshot only under its revision lock. Routine writes
+  // never supply credentials and cannot replace an existing key header.
+  const header = compact
+    ? (locked?.key_header ?? splitLibraryHeader(locked!.original!))
+    : (supplied ?? null);
+  const envelope = typeof write === 'string' ? write : JSON.stringify(write.index);
   if (patch) {
     await removeRows(client, userId, usage, patch.remove);
     addRows(usage, patch.insert);
-    checkUsage(envelope, usage);
+    checkUsage((header ?? '') + envelope, usage);
   }
   const values = [
     userId,
@@ -143,14 +179,17 @@ export async function writeLibrary(
     usage.day,
     usage.stats,
     usage.bytes,
+    usage.page,
+    usage.history,
+    header,
   ];
   const { rows } = await client.query<{ version: string }>(
     expected === 0
-      ? `INSERT INTO account_libraries(user_id,envelope,partitioned,word_count,session_count,day_count,stats_count,entry_bytes,version)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,1) ON CONFLICT DO NOTHING RETURNING version`
+      ? `INSERT INTO account_libraries(user_id,envelope,partitioned,word_count,session_count,day_count,stats_count,entry_bytes,page_count,history_count,key_header,version)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,1) ON CONFLICT DO NOTHING RETURNING version`
       : `UPDATE account_libraries SET envelope=$2, partitioned=$3, word_count=$4,session_count=$5,
-            day_count=$6,stats_count=$7,entry_bytes=$8,version=version+1,updated_at=now()
-         WHERE user_id=$1 AND version=$9 RETURNING version`,
+            day_count=$6,stats_count=$7,entry_bytes=$8,page_count=$9,history_count=$10,key_header=$11,version=version+1,updated_at=now()
+         WHERE user_id=$1 AND version=$12 RETURNING version`,
     expected === 0 ? values : [...values, expected],
   );
   if (!rows.length) {

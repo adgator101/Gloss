@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { LibraryPatch, LibraryRecord } from '@gloss/core/libraryRecords';
-import { applyMemoryPatch } from '../src/libraryStore.ts';
+import {
+  applyMemoryPatch,
+  splitLibraryHeader,
+  restoreEnvelope,
+  LibraryConflict,
+  type LibraryWrite,
+} from '../src/libraryStore.ts';
 import {
   AccountLimitError,
   BYTE_LIMIT,
@@ -23,6 +29,7 @@ const MAX_RATE_BUCKETS = 10_000;
 
 export class MemoryApiStore implements ApiStore {
   private createdVersions = new WeakMap<LibraryRecord, number>();
+  private split = new Set<string>();
   private libraries = new Map<string, LibraryRow>();
   private cursor = 0;
   async getLibraryVersion(userId: string) {
@@ -36,14 +43,31 @@ export class MemoryApiStore implements ApiStore {
       records: current.records.filter((row) => (this.createdVersions.get(row) ?? 0) > since),
     };
   }
-  async putLibrary(userId: string, expected: number, envelope: string, patch?: LibraryPatch) {
+  async putLibrary(
+    userId: string,
+    expected: number,
+    write: LibraryWrite,
+    patch?: LibraryPatch,
+    keepSession?: string,
+  ) {
     const current = this.libraries.get(userId);
     if ((current?.version ?? 0) !== expected || (current?.records && !patch)) return null;
+    if (typeof write === 'string' && this.split.has(userId) && !keepSession)
+      throw new LibraryConflict();
+    const envelope =
+      typeof write === 'string'
+        ? write
+        : restoreEnvelope(
+            write.header ?? splitLibraryHeader(current!.envelope),
+            JSON.stringify(write.index),
+          );
     const next: LibraryRow = { envelope, version: expected + 1 };
     if (patch) {
       next.records = applyMemoryPatch(current, envelope, patch);
       for (const row of patch.insert) this.createdVersions.set(row, next.version);
     }
+    if (typeof write !== 'string') this.split.add(userId);
+    else this.split.delete(userId);
     this.libraries.set(userId, next);
     return expected + 1;
   }
