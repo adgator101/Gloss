@@ -1,0 +1,28 @@
+{
+  "name": "@gloss/landing",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Marketing website for Gloss — instant definitions, movie subtitle lookup, personal wordbook, and spaced repetition for Chrome and Firefox.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "typecheck": "tsc -b",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.1",
+    "lucide-react": "^1.23.0",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
+    "tailwindcss": "^4.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.12.3",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.2",
+    "typescript": "~6.0.2",
+    "vite": "^8.0.16"
+  }
+}

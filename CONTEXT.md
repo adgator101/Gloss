@@ -1,0 +1,312 @@
+# Gloss — Monorepo Context, Product Vision & Master Plan
+
+This file is the **single source of truth** for designers, developers, and AI assistants working on **Gloss** inside this monorepo:
+- `packages/core` (`@gloss/core`) — shared Chrome-free types, SM-2, dictionary normalization, sync merges, validation, export/import and encrypted vaults
+- `packages/backup-ui` (`@gloss/backup-ui`) — shared backup and recovery dialogs for the extension and Studio
+- `apps/extension` (`@gloss/extension`) — Chrome & Firefox MV3 browser extension
+- `apps/web` (`@gloss/web`) — **Gloss Studio**, the core web application (Words Arsenal & practice studio)
+- `apps/api` (`@gloss/api`) — Phase 4 backend API (PostgreSQL + FORCE RLS schema, revocable PKCE auth, E2EE vault sync, cached dictionary proxy, AI sentence coach, ephemeral speech assessment)
+- `apps/landing` (`@gloss/landing`) — public marketing website (formerly standalone `gloss-website`)
+
+> **Important:** Keep public marketing copy in `apps/landing` accurate to what is **actually shipped** today (Section 2). Future phases (Section 6) describe planned product capabilities, not live beta features.
+
+---
+
+## 1. The Problem & Product Vision
+
+### The Core Problem
+When reading articles, docs, or books in the browser, you hit unfamiliar or genuinely interesting words. Today's loop breaks down:
+1. Leave the reading flow to Google the word.
+2. Read the definition briefly.
+3. Forget the word, never learn how to **formulate it in a sentence**, never master its **phraseology/collocations**, and never practice **articulating or speaking it**.
+
+### What Gloss Solves (The Full Loop)
+The browser extension solved **capture & instant explanation without leaving the page** (~20% of the vision). The **full product (~80%)** is a personal **Words Arsenal / Words Treasure** web application (`apps/web`) where users return daily to turn passive lookups into active vocabulary they actually use and speak:
+
+```mermaid
+flowchart LR
+    C["1. Capture (Extension + Web)<br/>Save words + real context sentence"] --> U["2. Understand<br/>Meaning, phraseology, collocations, register"]
+    U --> R["3. Retain<br/>Daily SM-2 spaced repetition"]
+    R --> F["4. Formulate<br/>Cloze, sentence builder, write your own"]
+    F --> S["5. Articulate & Speak<br/>Listen, shadow, record, pronunciation feedback"]
+    S -->|"Weak words re-queued"| R
+```
+
+---
+
+## 2. What Gloss Is Today (Shipped v0.0.1-beta)
+
+**Gloss** is a local-first, privacy-respecting **Chrome & Firefox MV3 browser extension** (repo: `https://github.com/adgator101/Gloss`, current version `0.0.1-beta`) for instant word lookup, movie subtitle lookup, personal wordbook management, and spaced repetition learning — with optional zero-backend Google Drive sync.
+
+### Core Extension Capabilities (keep marketing copy accurate)
+- **Instant Quick Lookup**: Floating lookup pill beside highlighted text (up to 4 words), `Alt` + double-click (`Off` / `Alt + Dbl` / `Always`), `Ctrl+Shift+E` (`Command+Shift+E` on macOS), and right-click context menu (*Explain "..."* & *Save "..." to Gloss Wordbook*).
+- **Multi-Source Smart Lookup**: Free Dictionary API → Wiktionary REST API → Datamuse fallback + spelling suggestions on not-found. Smart stemming (`-ied → -y`, `-ier/-iest → -y`, `-ves → -f/-fe/-ve`, doubled consonants like `running → run`).
+- **Offline LRU/TTL Dictionary Cache**: Stored locally in `chrome.storage.local` (`150` entries, `7d` hit TTL, `10m` not-found TTL).
+- **Pronunciation Audio & TTS Fallback**: Accent-aware (`US` / `UK` / `AU`) audio playback via Chromium offscreen document (CSP-safe) with automatic Web Speech API (`speechSynthesis`) fallback in UI contexts when no audio URL exists.
+- **Movie Subtitle Mode**: Clickable caption words across YouTube, Netflix, Prime Video, Disney+, Hulu, Apple TV+, Video.js, Plyr, JW Player, Vidstack, Artplayer, DPlayer, custom caption overlays, and native HTML5 `<track>` WebVTT captions — including fullscreen. Optional **Auto-pause** while reading and automatic **context sentence capture**. *(Note: burned-in pixel subtitles and `<canvas>` captions are NOT supported.)*
+- **Personal Wordbook**: Bookmark words with context sentence, source page URL/title, custom notes, and tags. Search & filter by tag/due/mastered. Export to **CSV** (formula-injection safe), **Anki TSV**, or **JSON**, and import from **JSON** or **CSV**.
+- **Spaced Repetition (SM-2) & Quiz**: Flashcard review with `Again` / `Hard` / `Good` / `Easy` scheduling, live interval previews, keyboard shortcuts (`Space`, `1–4`), multiple-choice & context-cloze quizzes, daily goals, streaks, and 7d/14d review activity stats.
+- **Optional Google Sign-In & Cloud Sync**: Zero developer servers today. Uses cross-browser `chrome.identity.launchWebAuthFlow` OAuth2 (`openid`, `email`, `profile`, `https://www.googleapis.com/auth/drive.appdata`) to sync wordbook, history, settings, and stats into a private `gloss-sync.json` file in the user's own Google Drive `appDataFolder` with Last-Write-Wins + soft-delete tombstone conflict resolution.
+- **UI & Isolation**: 5-tab popup (`Lookup`, `Words`, `Study`, `Stats`, `Settings`), pinnable & draggable floating tooltip card rendered inside an isolated Shadow DOM (never breaks host page CSS), Light / Dark / Auto themes, font-size & compact scaling, WCAG AA contrast, `:focus-visible` rings, keyboard navigation (`Esc`, `Backspace`, `s`, `a`).
+- **Permissions**: `storage`, `offscreen` (Chromium only), `contextMenus`, `identity` (optional Google auth). **No** `host_permissions`, **no** analytics, **no** ads, **no** backend servers.
+- **Privacy Note**: Follows the **Google API Services User Data Policy (Limited Use)** disclosure for optional Drive `appDataFolder` sync. Core lookups work 100% locally without an account.
+
+---
+
+## 3. Current Extension API Flow Map (Reference)
+
+All external requests in the extension currently run **client-side** (no backend proxy). Core orchestrator: `fetchWordDetailed` in `apps/extension/src/services/wordService.ts`.
+
+```mermaid
+flowchart TD
+    TRIG["Triggers: FloatingToolTip.tsx / ToolBarUI.tsx / Context Menu"] --> BG["background.ts (fetch_word)"]
+    BG --> FW["wordService.ts: fetchWordDetailed()"]
+    FW --> CACHE{"chrome.storage.local<br/>LRU+TTL Cache (150 max)"}
+    CACHE -->|"Fresh HIT"| OUT["Save history + lookup stat + return"]
+    CACHE -->|"MISS / bypassCache"| FD["1. Free Dictionary API (6s timeout)<br/>up to 6 stemmed candidates"]
+    FD -->|"200 Entry[]"| STORE["Cache 7d + return"]
+    FD -->|"404 / err"| WIK["2. Wiktionary REST API (5s timeout)<br/>first 2 candidates, English only"]
+    WIK -->|"200"| STORE
+    WIK -->|"404 / empty / err"| DM["3. Datamuse sp=&md=d (4s timeout)<br/>first 2 candidates (exact def + suggestions)"]
+    DM -->|"Exact def"| STORE
+    DM -->|"No exact def"| DMS["4. Datamuse sl= (4s timeout)<br/>sounds-like suggestions only"]
+    DMS -->|"All transient errors"| THW["Throw (NOT cached)"]
+    DMS -->|"Confirmed not found"| NEG["Cache 10m + return suggestions"]
+    STORE --> OUT
+    NEG --> OUT
+```
+
+| Service | Endpoint | Timeout | Usage in Extension |
+| :--- | :--- | :--- | :--- |
+| **Free Dictionary API** | `GET api.dictionaryapi.dev/api/v2/entries/en/{word}` | 6s | Primary definitions, examples, IPA, audio URLs, synonyms/antonyms. |
+| **Wiktionary REST API** | `GET en.wiktionary.org/api/rest_v1/page/definition/{word}` | 5s | Fallback #1; HTML stripped via regex/entity decoder (`normalizeWiktionaryHtml`). |
+| **Datamuse API (`sp=`)** | `GET api.datamuse.com/words?sp={word}&md=d&max=5` | 4s | Fallback #2 for exact definitions + spelling suggestions. |
+| **Datamuse API (`sl=`)** | `GET api.datamuse.com/words?sl={word}&max=5` | 4s | Last-resort phonetic "Did you mean?" suggestions. |
+| **Audio / Offscreen** | `new Audio(url)` via `apps/extension/public/offscreen.js` | 15s | CSP-safe pronunciation playback on Chromium; in-context fallback on Firefox. |
+| **Web Speech API (TTS)** | `window.speechSynthesis.speak()` | N/A | Fallback when no hosted audio URL exists (`ttsService.ts`). |
+| **Google OAuth 2.0** | `accounts.google.com/o/oauth2/v2/auth`, `userinfo`, `revoke` | 10s | Optional sign-in via `identity.launchWebAuthFlow` (`authService.ts`). |
+| **Google Drive API** | `drive/v3/files` & `/upload/drive/v3/files` (`appDataFolder`) | 15s | Syncs `gloss-sync.json` with LWW + tombstones (`syncService.ts`). |
+
+### Extension audit from the shipped beta
+
+Items 1–3 are fixed in the development workspace. Typing practice, lexical enrichment and production API hosting remain in the later phases below.
+1. **Double history increment:** `background.ts` calls `saveSearchToHistory` on `fetch_word`, and `ToolBarUI.tsx` calls it a second time after receiving the response.
+2. **Unused option:** `preferredAccent` is defined on `FetchWordOptions` in `wordService.ts` but not forwarded by `background.ts` or used inside `fetchWordDetailed`.
+3. **Unused message type:** `context_lookup_word` is declared in `packages/core/src/wordType.ts` and handled in `background.ts`, with no caller.
+4. **Unimplemented study stub:** `StudyMode` already includes `'typing'`, but `StudyPanel.tsx` only implements `'flashcards'` and `'quiz'`.
+5. **Untapped Datamuse endpoints:** `ml=` (means like), `rel_syn=` / `rel_ant=`, `rel_rhy=` (rhymes), and `/sug` (autocomplete) are not used yet.
+6. **External API production notes:** Wiktionary requires a descriptive `User-Agent` (needs a backend proxy since browsers forbid custom `User-Agent` headers); Free Dictionary has soft IP rate limits (`429`); Datamuse notes API keys for heavier/commercial traffic.
+
+---
+
+## 4. Security & Encryption Architecture (Mandatory Baseline)
+
+All new web app, sync, practice, AI, and speech features must meet these security and encryption standards from day one.
+
+### 4.1 Client-Side End-to-End Encryption (Zero-Knowledge Personal Data)
+Personal vocabulary data — **saved words, context sentences, source URLs/titles, personal notes, tags, practice history, and custom sentences** — should support true client-side encryption before leaving the user's device:
+- **Cipher:** Web Crypto API (`crypto.subtle`) using **AES-256-GCM** (authenticated encryption).
+- **Nonce / IV:** Fresh cryptographically random **96-bit IV** per encrypted envelope/record (never reuse an IV with the same key).
+- **AAD (Additional Authenticated Data):** Bind ciphertext to `{schemaVersion, ownerId/deviceId, recordType}` to block tampering and ciphertext swapping.
+- **Key Hierarchy (DEK / KEK Envelope):**
+  - Generate a random 256-bit **Data Encryption Key (DEK)** per user vault.
+  - Wrap the DEK with a **Key Encryption Key (KEK)** derived from the user's vault passphrase using **Argon2id** (preferred via WASM) or **PBKDF2-SHA256** (`>= 600,000` iterations) with a unique random 128-bit+ salt.
+  - Changing a passphrase only re-wraps the DEK — never requires re-encrypting every word.
+- **Recovery & Usability:**
+  - Generate a one-time printable/downloadable **Recovery Key** on vault setup so forgotten passphrases don't permanently destroy the wordbook.
+  - Never send the passphrase, KEK, or unwrapped DEK to any server.
+  - Offer **encrypted vault export/import** (`.gloss.enc.json` protected with AES-256-GCM) alongside standard CSV/Anki/JSON exports.
+- **Honest Privacy Boundary for AI & Speech Features:**
+  - Servers cannot evaluate ciphertext. When a user *explicitly* triggers an AI sentence check or cloud pronunciation assessment, transmit **only the minimal ephemeral text/audio** for that single exercise over TLS to a **zero-retention / no-training** endpoint.
+  - **Voice recordings stay local by default** (IndexedDB/in-memory Blob for replay). If sent to a cloud speech scorer, process in memory and discard immediately — never persist raw audio server-side unless the user explicitly opts in to encrypted cloud storage.
+
+### 4.2 Authentication & Session Security
+- Upgrade web/backend auth from implicit token flow (`response_type=token`) to **OAuth 2.0 Authorization Code Flow with PKCE (`S256`)** + cryptographic CSRF `state` verification + `nonce` (OIDC).
+- Keep web app sessions in **`HttpOnly`, `Secure`, `SameSite=Lax` cookies** — never store long-lived refresh tokens or secrets in `localStorage`.
+- Enforce short-lived access tokens, rotated refresh tokens, and server-side token revocation on sign-out.
+- **Never** embed `client_secret`, LLM API keys, Azure Speech keys, or Speechace keys in extension or web frontend bundles.
+
+### 4.3 Transport, Headers, Validation & Backend Hardening
+- **Transport:** HTTPS/TLS 1.3 everywhere with HSTS (`max-age=31536000; includeSubDomains`).
+- **Security Headers:** Strict `Content-Security-Policy` (no unsafe inline scripts), `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: microphone=(self), camera=(), geolocation=()`.
+- **Database Isolation:** If/when adding Postgres (e.g., Supabase/Neon), enforce **Row-Level Security (RLS)** on every user-owned table so cross-tenant reads/writes are impossible even on application bugs.
+- **Input/Output Safety:** Strict runtime schema validation (e.g., Zod) on all API payloads, imports, and sync envelopes. Zero `dangerouslySetInnerHTML`. Preserve CSV/TSV formula-injection neutralization (`packages/core/src/exportService.ts`). Strip/sanitize HTML from third-party dictionary sources.
+- **Abuse & Cost Protection:** Strict CORS allow-list (exact web origin + extension IDs), per-user rate limiting, strict audio upload byte/duration limits, and daily AI/speech quota caps.
+- **Supply Chain & Privacy:** Strict TypeScript, automated `npm audit` / lockfile integrity checks, **no third-party trackers/ads/analytics**, and strict adherence to Google API Services User Data Policy (Limited Use).
+
+---
+
+## 5. Monorepo Layout
+
+```text
+word-explainer/
+├── apps/
+│   ├── api/           # @gloss/api — Phase 4 backend (Postgres+RLS schema, auth, E2EE sync, dictionary/AI/speech)
+│   │   ├── sql/001_init.sql
+│   │   └── src/
+│   │       ├── config.ts
+│   │       ├── store.ts
+│   │       ├── server.ts
+│   │       ├── index.ts
+│   │       └── services/ (dictionaryProxy.ts, aiCoach.ts, speechCoach.ts)
+│   ├── extension/     # @gloss/extension — MV3 Chrome & Firefox extension
+│   ├── web/           # @gloss/web — Gloss Studio core web app (Words Arsenal + Practice)
+│   └── landing/       # @gloss/landing — marketing site (moved from gloss-website, .vercel + vercel.json)
+├── packages/
+│   ├── backup-ui/     # Shared React file and recovery controls
+│   └── core/          # @gloss/core — zero chrome.* shared package
+│       └── src/
+│           ├── wordType.ts
+│           ├── srsService.ts
+│           ├── exportService.ts
+│           ├── dictionary.ts
+│           ├── dictionarySources.ts
+│           ├── syncMerge.ts
+│           ├── schema.ts
+│           ├── vault.ts
+│           ├── syncKeys.ts
+│           ├── drive.ts
+│           ├── syncEngine.ts
+│           ├── practice.ts
+│           └── practiceLog.ts
+├── SECURITY.md        # File format, Phase 4 boundaries, and release checklist
+├── CONTEXT.md         # this file (single source of truth)
+├── PRIVACY.md
+└── README.md
+```
+
+*(Note: `apps/landing` currently keeps its own `src/data/flashcards.ts` demo mirror; migrate it to `@gloss/core` when convenient. `apps/extension/src/types/wordType.ts`, `srsService.ts`, and `exportService.ts` are thin re-export shims pointing to `@gloss/core` package exports so all existing imports and Node native TS tests continue working unchanged.)*
+
+---
+
+## 6. Phase-Wise Master Plan
+
+### Baseline (Done)
+- Extension `v0.0.1-beta` shipped in `apps/extension` (lookup, subtitles, wordbook, SM-2 popup, optional Drive sync).
+- Marketing website consolidated into `apps/landing` (interactive lookup, subtitle demo, sample flashcard flow, beta install guides, `.vercel/` preserved).
+- Monorepo scaffolded with `packages/core` (`@gloss/core`) extracting shared types, SM-2 scheduler, and export/import service.
+- `apps/web` (`@gloss/web`) scaffolded and wired to `@gloss/core`.
+- Product vision, API flow map, and security/encryption baseline documented here.
+
+---
+
+### Phase 0 — Finish Core Cleanup & Crypto Envelope *(Implemented in development)*
+**Development status (unreleased)**
+
+- Keep `@gloss/web` as a **React + Vite SPA**. Local reading and review use IndexedDB and require no server rendering. Phase 1 adds a same-origin route for standalone Google sign-in and encrypted Drive access. Other backend services remain planned for Phase 4.
+- The background worker records lookup history once. Accent preferences apply to fresh and cached results. The unused message was removed.
+- Both apps use `@gloss/core` for SM-2, dictionary helpers, merge logic and Web Crypto vaults. See [SECURITY.md](SECURITY.md) for the backup boundary and release checks.
+- Studio supports a local collection, editing, daily flashcards and manual transfer with a portable encrypted backup format.
+
+**End goals / Exit criteria:**
+- Both extension and web app import shared SM-2, merge, dictionary, and crypto helpers from `@gloss/core`.
+- Crypto envelope passes round-trip, wrong-passphrase, tampered-ciphertext, and IV-uniqueness unit tests.
+- Extension builds cleanly for Chromium & Firefox with zero regressions.
+- Security checklist (CSP, headers, zero bundled secrets) documented and enforced.
+
+---
+
+### Phase 1 — Web App MVP: "Words Arsenal" Dashboard & Encrypted Sync *(In development)*
+
+**Development status (unreleased)**
+
+- The bundled Studio opens from the popup and shares captured words, edits and review statistics with the extension. Standalone Studio stores its own IndexedDB library. Both support search, tags, mastery filters, manual entry, context, notes, source links, file import and export.
+- Both clients support optional encrypted Drive sync with a local key, passphrase and recovery key. Migrate readable beta files in the extension. Standalone Studio uses a same-origin OAuth code + PKCE route and short-lived secure sessions. See [setup](README.md) and [security boundaries](SECURITY.md).
+- Automated tests exercise simulated Google responses. Live cross-client OAuth and Drive verification remains a release task. Remaining UI work includes decks, bulk actions, expanded lexical details, accent audio and passage import.
+
+**Phase scope**
+- Build the authenticated/local-first **Words Arsenal** web app experience inside `apps/web`:
+  - **Today Dashboard:** Daily goal progress ring, streak, due words count, quick "Start Daily Session" CTA, recently captured words from the extension.
+  - **Words Treasure / Collection:** Full-width searchable & filterable library with tags, custom collections/decks (e.g., *Work*, *Books*, *Movies*, *Speaking*), mastery status filters, and bulk edit/export.
+  - **Word Detail Drawer:** Definition, phonetics, accent audio, *real context sentence + source link*, custom notes, and expanded Datamuse lexical data (`rel_syn`, `rel_ant`, `rel_rhy`, `ml=` related words).
+  - **Quick Add & Passage Importer:** Add words manually or paste an article snippet to click/save unfamiliar words directly on the web.
+  - **Encrypted Sync Bridge:** Connect via Google OAuth using **Drive `appDataFolder` (`gloss-sync.json`)** wrapped in optional **AES-256-GCM E2EE envelope** so words captured in the extension appear automatically in the dashboard with zero plaintext stored remotely (plus local IndexedDB fallback & encrypted vault export/import).
+
+**End goals / Exit criteria:**
+- Save a word on any webpage or YouTube subtitle in the extension → open `apps/web` → see it synced (optionally E2EE-encrypted), organized, searchable, and editable.
+- Works completely offline/local without requiring an account.
+- Zero plaintext notes/context uploaded when E2EE vault lock is enabled.
+
+---
+
+### Phase 2 — Practice Studio: Duolingo-Style Retention & Sentence Formulation *(Implemented in development)*
+
+**Development status (unreleased)**
+
+- Studio has full-screen mixed sessions with 8–12 exercises, targeted typing rounds, a progress bar, automatic retries, a mastery summary and a history view. Both modes are accessible from the extension’s study tab.
+- The shared practice engine uses saved context, examples and a limited offline set of word families and collocations. It substitutes other drills when a suitable prompt is missing. SM-2 updates after each answer and avoids repeated interval increases within a session.
+- The most recent 100 sessions are encrypted locally and included in encrypted backups and encrypted Drive sync. [Practice history](SECURITY.md#practice-history) documents the key and storage boundaries.
+
+**Phase scope**
+- Build a focused, full-screen **Daily Session Engine** (5–10 minute bite-sized rounds of 8–12 mixed exercises, progress bar, weak-word re-queue, end-of-session mastery summary):
+  1. **Recognition Drills:** Word ↔ Meaning multiple choice (powered by shared `@gloss/core` SM-2 pool).
+  2. **Context Cloze (from your real reading):** Fill in the blank using the *actual sentence* captured when you saved the word.
+  3. **Active Typing Recall:** Definition/hint → type the exact word (completes the `'typing'` mode stub in `StudyMode`).
+  4. **Sentence Builder (zero-AI):** Scramble/word-bank tile ordering using example and saved context sentences to build formulation muscle memory.
+  5. **Phraseology & Word-Form Drills:** Collocations, common paired words, and selecting the right noun/verb/adjective/adverb form in context.
+- Feed every drill result directly back into SM-2 (`srsService`).
+- Keep session history & weak-word analytics encrypted in the user's vault.
+
+**End goals / Exit criteria:**
+- Users complete daily mixed sessions that force active **recall and sentence formulation** rather than passive flashcard flipping.
+- Missed items automatically reappear within the same session and shorten their SM-2 interval.
+
+---
+
+### Phase 3 — Articulation & Speech Practice V1 *(Skipped by request — moved directly to Phase 4)*
+Skipped in favor of cloud-backed phoneme-level assessment in Phase 4 (`apps/api/src/services/speechCoach.ts`).
+
+---
+
+### Security Audit Fixes Applied (unreleased)
+- Extension `background.ts` now enforces `isExtensionPage(sender)` (`!sender.tab` + extension-origin URL check) on privileged actions (`open_popup_tab`, `settings_updated`, `auth_*`, `sync_*`, `cache_*`, `get_stats`). `sync_inspect` remains restricted to `studio/index.html`.
+- `packages/core/src/schema.ts` validates `sourceUrl`/`audioUrl` with `isSafeHttpUrl`, bounds string/array/SRS lengths (keeping long Unicode notes allowed), and enforces `correctReviews <= totalReviews`.
+- `apps/web/server/driveApi.ts` uses bounded LRU eviction for its in-memory rate limiter (no global 5,000-entry lockout), validates integer `content-length`, and returns `413` on oversized uploads.
+- Added strict CSP/HSTS/security headers in `apps/landing/vercel.json`, deleted stale `apps/landing/package-lock.json`, and expanded `scripts/check-security.mjs` to scan `apps/landing/{src,dist}`, `apps/web/{api,server}`, and `apps/api/src`.
+
+### Phase 4 — Secure Backend: Own DB, Phraseology AI, Sentence Coach & Phoneme Scoring *(Current Phase — Foundation Implemented)*
+**Development status (unreleased)**
+
+- **`apps/api` (`@gloss/api`)** added as a standalone Node/TypeScript service (zero client secret exposure):
+  - **PostgreSQL 15+ schema with FORCE RLS** ([apps/api/sql/001_init.sql](apps/api/sql/001_init.sql)): `users`, `sessions`, `vaults`, `vault_records` (optimistic `version` locking, E2EE ciphertext rows), `dictionary_cache`, `usage_quotas`, and `rate_limits`.
+  - **`ApiStore` + `MemoryApiStore` + `PostgresApiStore`** (`apps/api/src/store.ts`) using per-transaction `set_config('app.current_user_id', $1, true)`.
+  - **OAuth 2.0 PKCE + revocable DB sessions** (`/v1/auth/*`, SHA-256 hashed tokens, `__Host-` `HttpOnly` cookies or Bearer token for extension clients).
+  - **E2EE vault header & delta sync API** (`/v1/vault`, `/v1/records`, `/v1/records/:recordId` returning `409 Conflict` on stale versions).
+  - **Cached dictionary & lexical proxy** (`/v1/dictionary/:word`, `/v1/dictionary/:word/lexical` adding Datamuse `rel_syn`/`rel_ant`/`rel_rhy`/`ml=` and Wikimedia `User-Agent`).
+  - **AI sentence coach & phraseology enrichment** (`/v1/ai/evaluate-sentence`, `/v1/ai/enrich`) and **ephemeral Azure AI Speech pronunciation assessment** (`/v1/speech/assess`, 2 MiB / 30s cap, zero server audio persistence, daily quotas).
+- Remaining to go live: install `pg` when online and wire `PostgresApiStore` in `apps/api/src/index.ts`, deploy `apps/api`, connect `apps/web` & `apps/extension` UIs to `/v1/*`, and run live Google/OpenAI/Azure smoke tests.
+
+**What we are planning to do:**
+- Deploy a thin, hardened serverless backend (e.g., Vercel Functions / Next.js API routes or Supabase Edge Functions):
+  - **PKCE OAuth + `HttpOnly` Sessions + Postgres with RLS** (with one-click migration/import from Drive `gloss-sync.json`, preserving optional client-side E2EE for personal fields).
+  - **Cached Dictionary & Enrichment Proxy:** Server-side caching across Free Dictionary + Wiktionary (proper `User-Agent` header) + Datamuse (keyed if required) to prevent `429` throttling and speed up lookups globally.
+  - **Phraseology & Word Enrichment (cached once per word):** Structured JSON output providing collocations, idioms/phraseology, register (formal vs. casual), word family, CEFR level, and everyday speaking prompts.
+  - **AI Sentence Formulation Evaluator:** User writes or speaks an original sentence using their saved word → instant structured feedback: correct usage check, grammar/naturalness score, one native rewrite, and concise coaching note (zero-retention, no training).
+  - **Phoneme-Level Articulation Coaching:** Integrate **Azure AI Speech Pronunciation Assessment** (multi-language, phoneme + fluency + completeness + prosody JSON) or **Speechace** (English coaching UX) via ephemeral server-side audio processing (buffers discarded immediately after scoring).
+  - Apply rate limiting, upload size caps, strict Zod validation, CORS allow-lists, and per-user cost quotas on all AI/speech endpoints.
+
+**End goals / Exit criteria:**
+- Users receive real feedback on **original sentences they create** and **phoneme-level articulation/stress feedback** on any desktop or mobile browser.
+- All third-party API keys stay strictly server-side, raw voice audio is never persisted on the server, and per-user costs are bounded by quotas.
+
+---
+
+### Phase 5 — PWA, Passkey Security & Public Launch Polish
+**What we are planning to do:**
+- Package `apps/web` as an installable **PWA** with offline study deck caching & encrypted background sync queue.
+- Add optional **WebAuthn passkey / PRF** vault unlock and security audit / penetration checklist (CSRF, XSS, CSP, RLS, E2EE key lifecycle, recovery flow).
+- Update `apps/landing` marketing copy & CTAs once Phases 1–4 ship (and replace beta GitHub install links with Chrome Web Store & Firefox Add-ons listings).
+- Optional daily gentle review reminders (explicit opt-in only).
+
+**End goals / Exit criteria:**
+- Smooth cross-device loop: capture on desktop browser → practice formulation & speech on desktop or phone PWA → everything encrypted, fast, and reliable.
+
+---
+
+## 7. Landing Site Notes (`apps/landing`)
+
+- **Framework**: React 19 + TypeScript + Vite 8 + Tailwind CSS v4 + `lucide-react` v1.23 (shared root `node_modules`).
+- **Vercel config**: `apps/landing/.vercel/project.json` preserved (set Vercel Root Directory to `apps/landing`).
+- **Design & motion**: Local Figtree font, white background, near-black text, blue accent (`#2563eb`), `useScene.ts` CSS variables (`--arrival`, `--progress`) with reduced-motion / narrow-window unpinned fallback.
+- **Components**: `App.tsx`, `Header.tsx`, `Hero.tsx`, `FloatingCard.tsx`, `Subtitles.tsx`, `Study.tsx`, `Install.tsx`, `Info.tsx`, data in `src/data/*`.
+- **Release notes**: Keep privacy dialog & Limited Use disclosure aligned with root `PRIVACY.md`. Update beta GitHub install buttons when store listings go live.

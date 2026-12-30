@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { Pool } from 'pg';
+import { PostgresApiStore } from '../src/store.ts';
+import { testApi } from '../tests/suite.ts';
+
+// Start a private cluster with no TCP listener. Never read DATABASE_URL or touch
+// a developer's database. Peer authentication maps the same OS user to two
+// different roles, so the application connections have no administrator rights.
+describe('PostgreSQL security integration', () => {
+  const bin = execFileSync('pg_config', ['--bindir'], { encoding: 'utf8' }).trim();
+  const host = mkdtempSync('/tmp/gloss-api-');
+  const data = join(host, 'db');
+  const admin = userInfo().username;
+  const db = { host, port: 5432, database: 'postgres', ssl: false, options: '-c timezone=UTC' };
+  const pool = new Pool({ ...db, user: 'gloss_runtime' });
+  const store = new PostgresApiStore(pool);
+  let started = false;
+
+  before(async () => {
+    assert.match(admin, /^[\w.-]+$/);
+    execFileSync(join(bin, 'initdb'), [
+      '-D',
+      data,
+      '--auth-local=peer',
+      '--auth-host=reject',
+      '--locale=C',
+      '-E',
+      'UTF8',
+    ]);
+    appendFileSync(
+      join(data, 'pg_ident.conf'),
+      `\ngloss ${admin} gloss_runtime\ngloss ${admin} ${admin}\n`,
+    );
+    writeFileSync(join(data, 'pg_hba.conf'), 'local all all peer map=gloss\n');
+    execFileSync(join(bin, 'pg_ctl'), [
+      '-D',
+      data,
+      '-l',
+      join(host, 'server.log'),
+      '-o',
+      `-k ${host} -c listen_addresses='' -p 5432`,
+      '-w',
+      'start',
+    ]);
+    started = true;
+    const setup = new Pool({ ...db, user: admin });
+    try {
+      const schema = readFileSync(new URL('../sql/001_init.sql', import.meta.url), 'utf8');
+      await setup.query(schema);
+      await setup.query(schema); // Safe to reapply to a development database.
+      await setup.query(`
+        CREATE ROLE gloss_runtime LOGIN NOSUPERUSER NOINHERIT NOBYPASSRLS;
+        GRANT USAGE ON SCHEMA public TO gloss_runtime;
+        GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO gloss_runtime;
+      `);
+      await assert.rejects(new PostgresApiStore(setup).checkRowSecurity(), /row security/);
+    } finally {
+      await setup.end();
+    }
+    await store.checkRowSecurity();
+  });
+
+  after(async () => {
+    await pool.end();
+    if (started) execFileSync(join(bin, 'pg_ctl'), ['-D', data, '-m', 'fast', '-w', 'stop']);
+    rmSync(host, { recursive: true, force: true });
+  });
+
+  testApi('HTTP with a restricted database role', () => store);
+
+  it('scopes login, refresh, token resolution and revocation to the verified identity', async () => {
+    const first = await store.upsertGoogleUser('identity-1', 'old@example.org');
+    const updated = await store.upsertGoogleUser('identity-1', 'new@example.org');
+    const other = await store.upsertGoogleUser('identity-2', 'other@example.org');
+    assert.equal(first.id, updated.id);
+    assert.notEqual(updated.id, other.id);
+    const a = randomBytes(32);
+    const b = randomBytes(32);
+    const expiry = Date.now() + 60_123;
+    await store.createSession(updated.id, a, expiry);
+    await store.createSession(other.id, b, expiry);
+    const resolved = await store.getActiveSessionByHash(a);
+    assert.deepEqual(resolved?.user, updated);
+    assert.equal(resolved?.session.expiresAt, expiry);
+    assert.equal(await store.getActiveSessionByHash(a, expiry), null);
+    assert.equal(await store.getActiveSessionByHash(randomBytes(32)), null);
+    await store.revokeSessionByHash(a);
+    assert.equal(await store.getActiveSessionByHash(a), null);
+    assert.deepEqual((await store.getActiveSessionByHash(b))?.user, other);
+  });
+
+  it('enforces isolation even without a SQL WHERE clause and clears pooled transaction scopes', async () => {
+    const a = await store.upsertGoogleUser('tenant-a', 'a@example.org');
+    const b = await store.upsertGoogleUser('tenant-b', 'b@example.org');
+    const record = {
+      recordId: 'same-id',
+      recordType: 'word' as const,
+      expectedVersion: 0,
+      iv: 'a'.repeat(16),
+      ciphertext: 'b'.repeat(32),
+      deleted: false,
+      updatedAtMs: 10,
+    };
+    await Promise.all([store.putRecord(a.id, record), store.putRecord(b.id, record)]);
+    const changes = await Promise.all(
+      [1, 2].map(() => store.putRecord(a.id, { ...record, expectedVersion: 1 })),
+    );
+    assert.equal(changes.filter((change) => change.ok).length, 1);
+    assert.equal((await store.listRecords(b.id))[0].version, 1);
+    const client = await pool.connect();
+    try {
+      for (const table of ['users', 'sessions', 'vaults', 'vault_records', 'usage_quotas']) {
+        assert.equal((await client.query(`SELECT * FROM ${table}`)).rowCount, 0, table);
+      }
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.current_user_id', $1, true)", [a.id]);
+      assert.deepEqual((await client.query('SELECT user_id FROM vault_records')).rows, [
+        { user_id: a.id },
+      ]);
+      assert.equal(
+        (await client.query('UPDATE users SET email = $1 WHERE id = $2', ['wrong', b.id])).rowCount,
+        0,
+      );
+      await assert.rejects(
+        client.query('INSERT INTO usage_quotas (user_id, day) VALUES ($1, CURRENT_DATE)', [b.id]),
+        { code: '42501' },
+      );
+      await client.query('ROLLBACK');
+      assert.equal((await client.query('SELECT * FROM users')).rowCount, 0);
+    } finally {
+      client.release();
+    }
+  });
+});

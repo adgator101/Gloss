@@ -1,0 +1,25 @@
+{
+  "name": "@gloss/api",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Gloss Phase 4 backend API — PKCE auth, DB-backed sessions, E2EE vault sync with optimistic locking, cached dictionary proxy, AI sentence coach, and ephemeral pronunciation assessment.",
+  "scripts": {
+    "dev": "node --watch src/index.ts",
+    "start": "node src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test:postgres": "node --test integration/postgres.test.ts",
+    "test": "node --test \"tests/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@gloss/core": "0.1.0",
+    "jose": "^6.3.1",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.12.3",
+    "@types/pg": "^8.23.1",
+    "typescript": "~6.0.2"
+  }
+}
