@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { ArrowLeft, Bookmark, Check, Search, Volume2 } from 'lucide-react';
 import { withMeaning } from '@gloss/core';
+import { matchingContext } from '../services/selectionContext';
 import { getAudioUrl, getPhoneticText } from '../services/wordService';
 import type { ThemeTokens } from '../styles/theme';
 import type {
@@ -85,11 +86,12 @@ export const WordDefinitionCard = ({
   preferredAccent = 'any',
   fontSize = 'md',
   synonyms: limit = 5,
-  contextSentence,
+  contextSentence: excerpt,
   suggestions,
 }: WordDefinitionCardProps) => {
   const entry = Array.isArray(wordData) ? wordData[0] : undefined;
   const key = (entry?.word ?? queriedWord ?? '').toLowerCase();
+  const contextSentence = matchingContext(key, excerpt);
   const [expandedFor, setExpandedFor] = useState<string>();
   const [chosen, setChosen] = useState<{ key: string; meaning: number; definition: number }>();
   const [query, setQuery] = useState('');

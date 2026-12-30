@@ -1,6 +1,6 @@
 const limit = 220;
 const boundary =
-  'p,li,dt,dd,blockquote,td,th,tr,h1,h2,h3,h4,h5,h6,figcaption,pre,article,section,br,hr,button,input,textarea,select,video,svg,canvas,[contenteditable]';
+  'p,li,dt,dd,blockquote,table,td,th,tr,[role="row"],[role="cell"],[role="gridcell"],[role="heading"],h1,h2,h3,h4,h5,h6,figcaption,pre,article,section,br,hr,button,input,textarea,select,video,svg,canvas,[contenteditable]';
 
 function inline(el: Element) {
   if (el.matches(boundary)) return false;
@@ -47,6 +47,21 @@ function surrounding(node: Node, offset: number, before: boolean) {
   return text;
 }
 
+// The dictionary, selection and saved review can come from different lookups.
+export function matchingContext(word: string, context?: string) {
+  if (!context || !word.trim()) return;
+  const normalize = (s: string) =>
+    s.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
+  const candidate = normalize(context);
+  const needle = normalize(word);
+  if (candidate === needle || !candidate.includes(needle)) return;
+  // A lookup inside the card can also be a substring of the previous term.
+  if (/^[a-z]+$/.test(needle) && !candidate.match(/\w+/g)?.includes(needle)) return;
+  // Adjacent cells copied as one string often contain many fused labels.
+  if ((context.match(/[a-z][A-Z]/g)?.length ?? 0) >= 4) return;
+  return context;
+}
+
 export function selectionContext(range: Range, selected: string): string | undefined {
   const word = selected.replace(/\s+/g, ' ').trim();
   if (!word || word.length >= limit || range.collapsed) return;
@@ -77,5 +92,5 @@ export function selectionContext(range: Range, selected: string): string | undef
       : rightSize > 1
         ? right.slice(0, rightSize - 1).replace(/\s\S*$/, '') + '…'
         : '';
-  return /[\p{L}\p{N}]/u.test(prefix + suffix) ? prefix + word + suffix : undefined;
+  if (/[\p{L}\p{N}]/u.test(prefix + suffix)) return matchingContext(word, prefix + word + suffix);
 }

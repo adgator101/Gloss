@@ -4,6 +4,7 @@ import {
   encryptPractice,
   type PracticeSession,
   type SyncPayload,
+  type SavedWord,
 } from '@gloss/core';
 
 type Changes = Record<string, unknown>;
@@ -14,6 +15,7 @@ export interface Area {
     commit(changes: Changes, sessions: PracticeSession[]): Promise<void>;
   };
   readonly linkId?: string;
+  findWord?(lowerKey: string): SavedWord | undefined;
   get(keys: string | string[]): Promise<Record<string, unknown>>;
   set(values: Record<string, unknown>): Promise<void>;
 }
@@ -25,6 +27,20 @@ export function readPractice(db: Area, stored: Changes) {
 export async function saveWithPractice(db: Area, changes: Changes, sessions: PracticeSession[]) {
   if (db.journal) return db.journal.commit(changes, sessions);
   await db.set({ ...changes, glossPracticeVault: await encryptPractice(sessions) });
+}
+
+const activeWords = new WeakMap<SavedWord[], Map<string, SavedWord>>();
+function findWord(words: SavedWord[], key: string) {
+  let index = activeWords.get(words);
+  if (!index) {
+    index = new Map();
+    for (const word of words) {
+      const name = word.word.trim().toLowerCase();
+      if (!word.deletedAt && !index.has(name)) index.set(name, word);
+    }
+    activeWords.set(words, index);
+  }
+  return index.get(key);
 }
 
 // One API snapshot per operation. All reads in a mutation must refer to that
@@ -57,6 +73,7 @@ export async function accountArea(expectedLink?: string): Promise<Area> {
   }
   return {
     linkId: snapshot.linkId,
+    findWord: (key) => findWord(data.savedWords, key),
     journal: { sessions: data.practice ?? [], commit },
     async get() {
       return record;

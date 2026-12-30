@@ -14,7 +14,7 @@ import {
   isCaptionSelection,
   tokenizeCueLine,
 } from './services/subtitleService';
-import { selectionContext } from './services/selectionContext';
+import { matchingContext, selectionContext } from './services/selectionContext';
 import type { NativeCueState } from './services/subtitleService';
 import { claimShortcut, isEditableElement, isEditableEvent } from './services/shortcut';
 import { stopSpeaking } from './services/ttsService';
@@ -415,8 +415,11 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
 
       const shouldSaveContext = settingsRef.current.saveContextSentence !== false;
       const contextSentence = shouldSaveContext
-        ? (options?.contextSentence ??
-          (options?.pushHistory ? currentContextRef.current : undefined))
+        ? matchingContext(
+            cleaned,
+            options?.contextSentence ??
+              (options?.pushHistory ? currentContextRef.current : undefined),
+          )
         : undefined;
       currentContextRef.current = contextSentence;
       setCurrentContext(contextSentence);
@@ -815,8 +818,11 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
         lookupWord(request.text || text, anchor, { contextSentence });
       } else if (request?.action === 'capture_context') {
         if (settingsRef.current.saveContextSentence === false) return;
-        const { contextSentence } = getSelectionAnchor();
-        respond({ contextSentence, mediaTime: playbackTime() });
+        const { text, contextSentence } = getSelectionAnchor();
+        respond({
+          contextSentence: matchingContext(request.text || text, contextSentence),
+          mediaTime: playbackTime(),
+        });
       } else if (request?.action === 'save_notice') {
         setNotice({ word: request.word, ok: request.ok, locked: request.locked });
       } else if (request?.action === 'settings_updated' && request.settings) {

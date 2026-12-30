@@ -388,17 +388,21 @@ test(
       const [tab] = await worker.evaluate(() =>
         chrome.tabs.query({ url: 'https://reader.example/*' }).catch(() => []),
       );
-      const capture = () =>
-        worker.evaluate(async (id) => {
-          const tabs = await chrome.tabs.query({});
-          for (const target of id ? [{ id }] : tabs) {
-            const found = await chrome.tabs
-              .sendMessage(target.id!, { action: 'capture_context', text: 'bat' })
-              .catch(() => undefined);
-            if (found) return found;
-          }
-        }, tab?.id);
+      const capture = (text = 'bat') =>
+        worker.evaluate(
+          async ({ id, text }) => {
+            const tabs = await chrome.tabs.query({});
+            for (const target of id ? [{ id }] : tabs) {
+              const found = await chrome.tabs
+                .sendMessage(target.id!, { action: 'capture_context', text })
+                .catch(() => undefined);
+              if (found) return found;
+            }
+          },
+          { id: tab?.id, text },
+        );
       expect((await capture()).contextSentence).toBe('He swung the bat and hit the ball.');
+      expect((await capture('traversal')).contextSentence).toBeUndefined();
       const select = async (markup: string) => {
         await reader.evaluate((html) => {
           const article = document.createElement('article');
@@ -410,7 +414,7 @@ test(
           window.getSelection()!.removeAllRanges();
           window.getSelection()!.addRange(range);
         }, markup);
-        return (await capture()).contextSentence;
+        return (await capture('traversal')).contextSentence;
       };
       const table = '<table><tr><td>CA</td><td>Alphabetically first</td></tr></table>';
       expect(await select(table + '<h3><b>traversal</b></h3>' + table)).toBeUndefined();
@@ -418,6 +422,11 @@ test(
       expect(
         await select('<p>Graph <b>traversal</b><span hidden>secret</span> works.<br>Next</p>'),
       ).toBe('Graph traversal works.');
+      expect(
+        await select(
+          '<p>CAAlphabetically firstADDOnly unvisited neighbourDBAlphabetically firstBEAlphabetically firstECBacktrack <b>traversal</b></p>',
+        ),
+      ).toBeUndefined();
       const long = await select(
         '<p>' + 'before '.repeat(90) + '<b>traversal</b>' + ' after'.repeat(90) + '</p>',
       );
