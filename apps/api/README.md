@@ -54,28 +54,33 @@ A save locks the matching account revision, removes superseded rows and inserts 
 
 The [10,000-word fixture](../../packages/core/tests/library.test.ts) with short definitions measured a 1,519,665-byte legacy lookup PUT and a 254,810-byte indexed PUT. That includes the index and the change to recent history. The two changed records and removal IDs used 579 bytes. These are uncompressed JSON request sizes for a single synthetic lookup. The test guards the full request size against regression.
 
-**Readiness.** Check `GET /v1/health` on every instance for `features.libraryRecords: true` and `features.friends: true` before updating clients. A successful status alone can also come from an older server. [Error references](../../SECURITY.md#error-references-and-support-access) correlate failed requests with sanitized diagnostic events.
+**Readiness.** Check `GET /v1/health` on every instance for `features.libraryRecords: true`, `features.friends: true` and `features.accountInvites: true` before updating clients. A successful status alone can also come from an older server. [Error references](../../SECURITY.md#error-references-and-support-access) correlate failed requests with sanitized diagnostic events.
 
 **Upgrade order.** Back up the database, apply the schema and grants, replace all instances of the API, then update Studio and the extensions together. The local launcher applies pending migrations on restart. The first confirmed write from an unlocked updated client converts a legacy snapshot within the transaction. A failed conversion preserves the old revision. Allow for the new record overhead near the 16 MiB limit. Older clients cannot read converted libraries. Rolling back requires a compatible reader or a coordinated restore of the pre-upgrade backup.
 
 ## Friends and sharing
 
-[Drizzle queries](src/friendLists.ts) use the same checked-out PostgreSQL client and transaction-local tenant as [mutations](src/connections.ts). Forced row security covers all four relations. The public API never returns another person’s account identifier or email.
+[Drizzle queries](src/friendLists.ts) use the same checked-out PostgreSQL client and transaction-local tenant as [mutations](src/connections.ts). Forced row security covers all five relations. The public API never returns another person’s account identifier or email.
 
 | Relation | Purpose |
 | --- | --- |
-| `friend_profiles` | One unique handle per participating account, with separate request and nudge preferences. |
+| `friend_profiles` | One shared name per participating account, plus request and nudge preferences. Previously issued handles stay valid until a link reset. |
+| `friend_invites` | A separate row for each enabled lookup method. Unique keys index random invitation UUIDs or keyed email digests. |
 | `friendships` | One row per unordered pair. Only the recipient can accept. A person can have up to 100 accepted friends and outgoing requests combined. Incoming requests use their own pages. |
 | `friend_cards` | One summary per relationship, sender and card type. A conditional upsert enforces the 24-hour nudge cooldown. Disconnecting removes both people’s cards and nudges. |
 | `friend_blocks` | A block closes the connection in the same transaction. Both the application and an insert policy check for blocks before creating a new connection. Only the person who blocked can unblock. |
 
 Requests, cards and blocked contacts return up to 12 rows each, with a `next` cursor. Fetch older results with `GET /v1/friends?view=cards&before=<next>`, substituting `requests` or `blocked` for the other lists. A timestamp and UUID determine order. Refresh from the first page if the cursor row is removed. Mutations use a strict action schema and the expected account ID. Each connection is serialized on invitation using a consistent lock order. The server derives identity from the authenticated session.
 
+[Migration 005](sql/005_account_invites.sql) preserves existing friendships. Deploy it before updating API instances. Links keep the invitation key in a fragment. The signed-in client submits it in a JSON body. An invitation preview is read-only. For email discovery the server derives a domain-separated HMAC from the verified address and `GLOSS_SESSION_KEY`. No address lookup is enabled without this key. Rotating it invalidates existing email lookups. Affected users must opt in again. Requests use a shared limit of 20 per sender per hour and previews allow 60 per hour.
+
+`GET /v1/friends?view=name` returns only the caller’s account ID and existing shared label for the account editor. Updating the encrypted name and updating that label are separate writes. If the second cannot be confirmed, check Privacy & nudges before retrying.
+
 ## Account protocol
 
 - The web session uses an HttpOnly cookie. A trusted approval click requests a two-minute single-use code through `POST /v1/auth/pair`. The extension redeems it at `POST /v1/auth/redeem` on an allowed origin for a separate 30-day bearer. Chrome also supports an explicit manual fallback. With Firefox approval enabled, the API binds the automatic grant to the browser installation and a one-time verifier. Its bearer is scoped to that installation.
 - Web-only `/v1/devices` lists active sessions, revokes individual or all sessions and supports account deletion with recent authentication. A successful library rotation revokes other sessions in the write transaction.
-- `/v1/friends` supports opt-in handles, requests, removal, nudges, sending and withdrawing summaries. `?view=updates` returns one pending request or the latest received update in 24 hours. Sharing stores validated summaries outside the encrypted wordbook. Each pair has a unique relationship and one row per sender and card type.
+- `/v1/friends` supports account invitations, request previews, optional email discovery, requests, removal, nudges, sending and withdrawing summaries. `?view=updates` returns one pending request or the latest received update in 24 hours. Sharing stores validated summaries outside the encrypted wordbook. Each pair has a unique relationship and one row per sender and card type.
 - `GET /v1/library?view=version` checks identity and revision without fetching any ciphertext. `GET /v1/library` retrieves the encrypted index and rows, or the previous snapshot on an unconverted account. A client holding a verified baseline can request `?since=N` to fetch the current index and only the live rows created after revision N. The index determines which old rows to discard.
 - `PUT /v1/library` accepts the owner-bound envelope, expected version and a batch of encrypted inserts and removals for the new format. Version zero creates the library. A stale revision returns 409. Requests and the combined stored envelope and record ciphertext are each limited to 16 MiB.
 - The separate records API paginates by exclusive server revision. Use the response cursor while more results are available. Per-account limits are 10,000 records and 16 MiB of ciphertext.
