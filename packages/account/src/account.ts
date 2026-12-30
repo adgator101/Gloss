@@ -8,6 +8,7 @@ import {
   openSyncPayload,
   openLibrary,
   prepareLibraryWrite,
+  libraryRecordIds,
   type LibraryBaseline,
   type LibraryRecord,
   type SyncKey,
@@ -139,9 +140,14 @@ export async function api<T>(
     // Older servers reject record patches with the same status as an invalid request.
     const health = await api<{
       ok: boolean;
-      features?: { encryptedVaultSync?: boolean; libraryRecords?: boolean };
+      features?: { encryptedVaultSync?: boolean; libraryRecords?: boolean; libraryPages?: boolean };
     }>('health').catch(() => null);
-    if (health?.ok && health.features?.encryptedVaultSync && !health.features.libraryRecords)
+    if (
+      health?.ok &&
+      health.features?.encryptedVaultSync &&
+      (!health.features.libraryRecords ||
+        (body && typeof body === 'object' && 'index' in body && !health.features.libraryPages))
+    )
       throw new UserError(
         'The Gloss server needs an update. Try again once it’s updated.',
         'server_update',
@@ -323,22 +329,17 @@ export async function prepareAccount(ownerId: string, passphrase: string) {
 async function commit(snapshot: Snapshot, access: Access) {
   const { key, grant } = access;
   if (snapshot.ownerId !== key.header.ownerId) throw new UserError('Account changed. Reload.');
-  const { envelope, patch, baseline } = await prepareLibraryWrite(
+  const { request, baseline, data } = await prepareLibraryWrite(
     snapshot.data,
     key,
     snapshot.version + 1,
     snapshot.baseline,
   );
   await verifyLink(grant?.id);
-  const { version } = await api<{ version: number }>(
-    'library',
-    { expectedVersion: snapshot.version, envelope, patch },
-    grant,
-    'PUT',
-  );
+  const { version } = await api<{ version: number }>('library', request, grant, 'PUT');
   if (version !== snapshot.version + 1)
     throw new UserError('Could not confirm the save. Reload your wordbook.');
-  return { ...snapshot, version, baseline };
+  return { ...snapshot, version, baseline, data };
 }
 
 function requireLibrary<T>(access: Access, state: State<T>) {
@@ -404,12 +405,12 @@ export async function prepareRotation(
   return {
     recoveryKey,
     finish: async () => {
-      const { envelope, patch, baseline } = await prepareLibraryWrite(
+      const { envelope, patch, baseline, data } = await prepareLibraryWrite(
         snapshot.data,
         key,
         snapshot.version + 1,
       );
-      patch.remove = (snapshot.baseline ?? []).map(({ kind, iv }) => ({ kind, iv }));
+      if (snapshot.baseline) patch.remove = libraryRecordIds(snapshot.baseline);
       const { version } = await api<{ version: number }>(
         'library',
         { expectedVersion: snapshot.version, envelope, patch, rotate: true },
@@ -418,7 +419,7 @@ export async function prepareRotation(
       );
       if (version !== snapshot.version + 1)
         throw new UserError('Reload and check your new credentials.');
-      await activate(key, { ...snapshot, version, baseline });
+      await activate(key, { ...snapshot, version, baseline, data });
     },
   };
 }

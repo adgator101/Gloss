@@ -37,7 +37,14 @@ export async function browserAccount(store: ApiStore) {
     await expect(studio).toHaveURL(base + '/account');
     await click(studio, 'Edit profile');
     await studio.getByLabel('Display name').fill('Juniper');
+    const profileWrite = studio.waitForRequest(
+      (r) => r.method() === 'PUT' && r.url().endsWith('/v1/library'),
+    );
     await click(studio, 'Save profile');
+    const request = (await profileWrite).postDataJSON();
+    expect(Object.keys(request).sort()).toEqual(['expectedVersion', 'index', 'ownerId', 'patch']);
+    expect(request.patch).toEqual({ insert: [], remove: [] });
+    expect(JSON.stringify(request)).not.toMatch(/Juniper|passphraseWrap|recoveryWrap|kdf/);
     await expect(studio.getByRole('heading', { name: 'Juniper' })).toBeVisible();
     expect((await library())!.envelope).not.toContain('Juniper');
     const check = studio.waitForResponse('**/v1/library?view=version');
@@ -394,7 +401,7 @@ export async function browserAccount(store: ApiStore) {
     expect(beforeRecall).toBe(beforeLookup + 1);
     expect(
       (await store.getLibrary(user.id, beforeLookup))?.records?.map((row) => row.kind).sort(),
-    ).toEqual(['day', 'stats']);
+    ).toEqual(['day', 'history', 'stats']);
     await worker.evaluate(() => Object.assign(globalThis, { loseReply: true }));
     await answer('I knew it');
     await expect.poll(answer.text).toContain('Cannot reach Gloss');

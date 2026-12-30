@@ -1,7 +1,13 @@
 import { scopedAccount, type AccountQueries } from './connections.ts';
 import type { DictionaryEntry } from '@gloss/core/wordType';
 
-import { AccountLimitError, readLibrary, writeLibrary, type LibraryRow } from './libraryStore.ts';
+import {
+  AccountLimitError,
+  readLibrary,
+  writeLibrary,
+  type LibraryWrite,
+  type LibraryRow,
+} from './libraryStore.ts';
 import type { LibraryPatch } from '@gloss/core/libraryRecords';
 export { AccountLimitError, type LibraryRow } from './libraryStore.ts';
 
@@ -89,7 +95,7 @@ export interface ApiStore {
   putLibrary(
     userId: string,
     expected: number,
-    envelope: string,
+    envelope: LibraryWrite,
     patch?: LibraryPatch,
     keepSession?: string,
   ): Promise<number | null>;
@@ -187,7 +193,7 @@ export class PostgresApiStore implements ApiStore {
            AND NOT has_schema_privilege(current_user,'public','CREATE')
            AND current_setting('server_version_num')::int >= 150000 AS active
        FROM unnest(ARRAY['users','sessions','vaults','vault_records','usage_quotas','account_libraries',
-          'library_entries','library_words','library_practice_sessions','library_activity_days','library_stats','friend_profiles','friendships','friend_cards','friend_blocks','friend_invites']) t(name)
+          'library_entries','library_words','library_practice_sessions','library_activity_days','library_stats','library_index_pages','library_lookup_history','friend_profiles','friendships','friend_cards','friend_blocks','friend_invites']) t(name)
        JOIN pg_class c ON c.oid=t.name::regclass`,
     );
     if (!result.rows[0]?.active) {
@@ -218,12 +224,12 @@ export class PostgresApiStore implements ApiStore {
   async putLibrary(
     userId: string,
     expected: number,
-    envelope: string,
+    envelope: LibraryWrite,
     patch?: LibraryPatch,
     keepSession?: string,
   ) {
     return this.withTenant(userId, async (client) => {
-      const version = await writeLibrary(client, userId, expected, envelope, patch);
+      const version = await writeLibrary(client, userId, expected, envelope, patch, !!keepSession);
       if (version && keepSession)
         await scopedAccount(client, userId).revoke({ except: keepSession });
       return version;

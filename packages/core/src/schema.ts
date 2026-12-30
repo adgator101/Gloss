@@ -114,7 +114,7 @@ const syncSchema = z.strictObject({
           count: z.optional(count),
         }),
       )
-      .check(z.maxLength(500)),
+      .check(z.maxLength(recordLimits.history)),
   ),
   settings: z.optional(
     z.strictObject({

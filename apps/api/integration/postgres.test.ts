@@ -74,7 +74,7 @@ describe('PostgreSQL security integration', () => {
       assert.equal(
         (await setup.query('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations')).rows[0]
           .n,
-        5,
+        6,
       );
       await assert.rejects(new PostgresApiStore(setup).checkRowSecurity(), /row security/);
     } finally {
@@ -96,7 +96,7 @@ describe('PostgreSQL security integration', () => {
       await setup.query('CREATE DATABASE gloss_fresh');
       await Promise.all([migrateDatabase(fresh), migrateDatabase(fresh)]);
       const journal = await fresh.query('SELECT hash FROM drizzle.__drizzle_migrations');
-      assert.equal(journal.rowCount, 5);
+      assert.equal(journal.rowCount, 6);
       await fresh.query("UPDATE drizzle.__drizzle_migrations SET hash = 'altered' WHERE id = 1");
       await assert.rejects(migrateDatabase(fresh), /Migration history/);
     } finally {
@@ -209,6 +209,11 @@ describe('PostgreSQL security integration', () => {
     );
     assert.ok(rows.length);
     for (const row of rows) assert.match(row.bucket_key, /^[0-9a-f]{64}$/);
+  });
+
+  it('syncs repeated lookups in a 10,000-word account over HTTP with a single delta read', async (t) => {
+    const e2e = await import(new URL('../../../e2e/sync.postgres.ts', import.meta.url).href);
+    await e2e.syncLookups(store, t);
   });
 
   it('rolls back a failed conversion, isolates records and applies only the winning revision', async () => {
@@ -367,6 +372,8 @@ describe('PostgreSQL security integration', () => {
         'library_practice_sessions',
         'library_activity_days',
         'library_stats',
+        'library_index_pages',
+        'library_lookup_history',
       ]) {
         await assert.rejects(client.query(`SELECT * FROM ${table}`), { code: '42501' });
       }

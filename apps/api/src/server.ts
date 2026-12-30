@@ -16,8 +16,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRemoteJWKSet, EncryptJWT, jwtDecrypt, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import * as z from 'zod/mini';
 import { isLookupCandidate, sanitizeWord } from '@gloss/core/dictionary';
-import { libraryPatch, oversizedLibraryPatch } from '@gloss/core/libraryRecords';
-import { LibraryConflict } from './libraryStore.ts';
+import { libraryRecord, libraryPatch, oversizedLibraryPatch } from '@gloss/core/libraryRecords';
+import { LibraryConflict, type LibraryWrite } from './libraryStore.ts';
 import type { ApiConfig } from './config.ts';
 import { AccountLimitError, RECORD_PAGE_SIZE } from './store.ts';
 import type { ApiStore, RecordType, UserRow, SessionRow } from './store.ts';
@@ -82,7 +82,7 @@ const deviceAction = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('delete'), owner: z.uuid(), confirm: z.literal('DELETE') }),
 ]);
 const socialWrite = z.strictObject({ owner: z.uuid(), change: socialAction });
-const libraryPutSchema = z.strictObject({
+const fullWrite = z.strictObject({
   expectedVersion: z.int().check(z.nonnegative()),
   patch: z.optional(libraryPatch),
   rotate: z.optional(z.literal(true)),
@@ -100,6 +100,19 @@ const libraryPutSchema = z.strictObject({
     }),
   }),
 });
+const encryptedIndex = z.strictObject({
+  iv: libraryRecord.shape.iv,
+  ciphertext: libraryRecord.shape.ciphertext.check(z.minLength(64), z.maxLength(65536)),
+});
+const libraryPutSchema = z.union([
+  z.strictObject({
+    expectedVersion: z.int().check(z.positive()),
+    ownerId: z.uuid(),
+    index: encryptedIndex,
+    patch: libraryPatch,
+  }),
+  fullWrite,
+]);
 const enrichInputSchema = z.strictObject({
   word: z.string().check(z.minLength(1), z.maxLength(60)),
   definition: z.optional(z.string().check(z.minLength(1), z.maxLength(400))),
@@ -325,6 +338,7 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
             dictionaryProxy: true,
             encryptedVaultSync: true,
             libraryRecords: true,
+            libraryPages: true,
             friends: Boolean(store.account),
             accountInvites: Boolean(store.account),
           },
@@ -552,7 +566,9 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         if (oversizedLibraryPatch(body)) throw new HttpError(413, 'Too many library records.');
         const parsed = libraryPutSchema.safeParse(body);
         if (!parsed.success) throw new HttpError(400, 'Invalid encrypted library.');
-        const { expectedVersion, envelope, patch, rotate } = parsed.data;
+        const { expectedVersion, patch } = parsed.data;
+        const update = parsed.data;
+        const rotate = 'rotate' in update && update.rotate;
         if (
           rotate &&
           (!patch ||
@@ -563,13 +579,22 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
             !store.account)
         )
           throw new HttpError(403, 'Use the website to change credentials.');
-        if ((envelope.format === 'gloss-library') !== !!patch)
+        if ('envelope' in update && (update.envelope.format === 'gloss-library') !== !!patch)
           throw new HttpError(400, 'Invalid library format.');
-        if (envelope.ownerId !== user.id) throw new HttpError(403, 'Account changed.');
+        if (('index' in update ? update.ownerId : update.envelope.ownerId) !== user.id)
+          throw new HttpError(403, 'Account changed.');
+        let write: LibraryWrite;
+        if ('index' in update) write = { index: update.index };
+        else if (patch && (!expectedVersion || rotate)) {
+          const { payload, ...header } = update.envelope;
+          if (!encryptedIndex.safeParse(payload).success)
+            throw new HttpError(400, 'Invalid library index.');
+          write = { header: JSON.stringify(header), index: payload };
+        } else write = JSON.stringify(update.envelope);
         const version = await store.putLibrary(
           user.id,
           expectedVersion,
-          JSON.stringify(envelope),
+          write,
           patch,
           rotate ? session.id : undefined,
         );
