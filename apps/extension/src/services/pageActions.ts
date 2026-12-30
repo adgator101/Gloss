@@ -1,3 +1,4 @@
+import { UserError, userMessage } from '@gloss/core/errors';
 import { accounts, SignedOut } from '../../../../packages/account/src/account.ts';
 import { bookmarkStatus, isSafeHttpUrl, wordService } from './wordService.ts';
 import type { DictionaryEntry, ExtensionMessage } from '@gloss/core';
@@ -35,11 +36,11 @@ async function handle(request: PageAction, sourceUrl: string, sourceTitle?: stri
   }
   const word = request.action === 'review_word' ? request.word : request.entry?.word;
   if (typeof word !== 'string' || !word.trim() || word.length > 200)
-    throw new Error('Invalid word.');
+    throw new UserError('Invalid word.');
   if (request.action === 'account_status') return bookmarkStatus(word);
   const { savedAt, linkId } = request;
   if (accounts && (typeof linkId !== 'string' || !linkId))
-    throw new Error('Look up the word again to confirm your account.');
+    throw new UserError('Look up the word again to confirm your account.');
   if (request.action === 'review_word') {
     const { rating, id, ms } = request;
     if (
@@ -49,12 +50,12 @@ async function handle(request: PageAction, sourceUrl: string, sourceTitle?: stri
       !/^[\da-f-]{36}$/.test(id) ||
       !Number.isFinite(ms)
     )
-      throw new Error('Invalid review.');
+      throw new UserError('Invalid review.');
     return wordService.reviewSavedWord(word, request.savedAt, rating, id, ms, linkId);
   }
   if (request.remove === true) {
     if (savedAt === undefined || !Number.isSafeInteger(savedAt))
-      throw new Error('Look up the word again before removing it.');
+      throw new UserError('Look up the word again before removing it.');
     await wordService.removeSavedWord(word, savedAt, linkId);
     return { saved: false, linkId };
   }
@@ -81,7 +82,7 @@ export function registerPageActions() {
       respond({
         locked: err instanceof SignedOut,
         needsLink: err instanceof SignedOut && err.needsLink,
-        error: err instanceof Error && err.message ? err.message : 'Could not update this word.',
+        error: userMessage(err, 'Could not update this word.'),
       }),
     );
     return true;

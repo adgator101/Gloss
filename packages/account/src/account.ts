@@ -1,3 +1,5 @@
+import { UserError, referenceHeader } from '@gloss/core/errors';
+import { SignedOut, connectionProblem, readReply, responseProblem } from './problems.ts';
 import {
   DEFAULT_LEARNING_STATS,
   SYNC_SCHEMA_VERSION,
@@ -11,6 +13,8 @@ import {
   type SyncPayload,
   type VaultCredential,
 } from '@gloss/core';
+
+export { SignedOut };
 
 declare const __GLOSS_STUDIO_ORIGIN__: string | null;
 // Unbundled imports are used by the Node unit tests.
@@ -57,7 +61,7 @@ async function getGrant(): Promise<Grant | undefined> {
   const grant = (await chrome.storage.session.get(SESSION))[SESSION] as Grant | undefined;
   if (current && current.grant?.id !== grant?.id) {
     expire();
-    throw new Error('The linked account changed. Reopen Gloss.');
+    throw new UserError('The linked account changed. Reopen Gloss.');
   }
   return grant;
 }
@@ -70,7 +74,7 @@ export async function extensionLinkId() {
 
 async function verifyLink(linkId?: string) {
   if (extensionPage && (!linkId || linkId !== (await extensionLinkId())))
-    throw new Error('The linked account changed. Look up the word again.');
+    throw new UserError('The linked account changed. Look up the word again.');
 }
 
 // A worker may sleep between two captures. Store only a non-extractable device
@@ -80,7 +84,7 @@ async function deviceKey(next?: Binding | null): Promise<Binding | undefined> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open('gloss-extension-unlock', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('keys');
-    request.onerror = () => reject(new Error('Could not access the extension key.'));
+    request.onerror = () => reject(new UserError('Could not access the extension key.'));
     request.onsuccess = () => {
       const db = request.result;
       const tx = db.transaction('keys', next === undefined ? 'readonly' : 'readwrite');
@@ -94,7 +98,7 @@ async function deviceKey(next?: Binding | null): Promise<Binding | undefined> {
       };
       tx.onabort = () => {
         db.close();
-        reject(new Error('Could not update the device key.'));
+        reject(new UserError('Could not update the device key.'));
       };
     };
   });
@@ -108,7 +112,7 @@ export async function api<T>(
 ): Promise<T> {
   if (webLocked && path !== 'auth/logout') throw new SignedOut();
   if (extensionPage && !studioOrigin)
-    throw new Error('Set GLOSS_STUDIO_ORIGIN when building this extension.');
+    throw new UserError('This extension is missing its account connection. Reinstall Gloss.');
   const response = await fetch((extensionPage ? studioOrigin : '') + '/v1/' + path, {
     method,
     keepalive: path === 'auth/logout',
@@ -121,48 +125,27 @@ export async function api<T>(
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
-  }).catch(() => {
-    throw new Error(
-      localBuild
-        ? 'Cannot reach local Gloss. Start npm run dev in the project folder and try again.'
-        : 'Cannot reach Gloss. Reconnect and try again.',
-    );
+  }).catch((cause: unknown) => {
+    throw connectionProblem(cause);
   });
   if (webLocked && path !== 'auth/logout') throw new SignedOut();
-  if (path === 'local/link' && response.status === 403)
-    throw new Error(
-      'This local extension is not recognized. Load apps/extension/dist from the project running Gloss.',
-    );
-  if (path === 'auth/redeem' && [400, 401].includes(response.status))
-    throw new Error('This code is invalid, expired or already used. Get a new code in Account.');
-  if (response.status === 429) throw new Error('Too many requests. Wait a minute and try again.');
-  if (response.status === 401) {
-    if (current) expire();
-    const error = new SignedOut('Sign in again to continue.');
-    error.development =
-      !extensionPage &&
-      ['localhost', '127.0.0.1'].includes(location.hostname) &&
-      response.headers.get('X-Gloss-Development') === 'private-postgres';
-    throw error;
+  if (response.ok) return readReply<T>(response);
+  if (path === 'library' && method === 'PUT' && response.status === 400) {
+    // Older servers reject record patches with the same status as an invalid request.
+    const health = await api<{
+      ok: boolean;
+      features?: { encryptedVaultSync?: boolean; libraryRecords?: boolean };
+    }>('health').catch(() => null);
+    if (health?.ok && health.features?.encryptedVaultSync && !health.features.libraryRecords)
+      throw new UserError(
+        'The Gloss server needs an update. Try again once it’s updated.',
+        'server_update',
+        response.headers.get(referenceHeader),
+      );
   }
-  if (response.status === 403 && current) expire();
-  if (response.status === 409)
-    throw new Error(
-      'Your wordbook changed on another device. Reload before saving. No changes were made.',
-    );
-  if (response.status === 413)
-    throw new Error('The encrypted wordbook exceeds the account size limit.');
-  if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
-    throw new Error(
-      ['localhost', '127.0.0.1'].includes(location.hostname)
-        ? 'The local account API is unavailable. Start it from the repository root with npm run dev:local-api, then retry.'
-        : 'The Gloss account service is unavailable. Try again later.',
-    );
-  return response.json();
-}
-export class SignedOut extends Error {
-  development = false;
-  needsLink = true;
+  const problem = responseProblem(response, path);
+  if (current && (problem instanceof SignedOut || response.status === 403)) expire();
+  throw problem;
 }
 
 async function libraryVersion(grant?: Grant) {
@@ -197,7 +180,7 @@ export async function inspectAccount() {
   const profile = await identity();
   const grant = await getGrant();
   const state = await libraryVersion(grant);
-  if (profile.id !== state.ownerId) throw new Error('Account changed. Reload.');
+  if (profile.id !== state.ownerId) throw new UserError('Account changed. Reload.');
   if (grant && state.library) {
     const binding = await deviceKey();
     if (binding?.id === grant.id && binding.key.header.ownerId === profile.id) {
@@ -210,7 +193,7 @@ export async function inspectAccount() {
 // The build for this computer belongs to one person, so it links by itself.
 export async function linkExtension(code = '') {
   if (!extensionPage || !chrome.storage.session)
-    throw new Error('Extension session storage is required.');
+    throw new UserError('Extension session storage is required.');
   const { token } =
     localBuild && !code
       ? await api<{ token: string }>('local/link', {})
@@ -289,9 +272,9 @@ async function decodeLibrary(
 export async function unlockAccount(ownerId: string, credentials: VaultCredential) {
   const grant = await getGrant();
   const state = await api<State>('library', undefined, grant);
-  if (state.ownerId !== ownerId || !state.library) throw new Error('Account changed. Reload.');
+  if (state.ownerId !== ownerId || !state.library) throw new UserError('Account changed. Reload.');
   const { key, snapshot } = await decodeLibrary(state.library, ownerId, credentials).catch(() => {
-    throw new Error('Could not unlock your wordbook. Check the passphrase or recovery key.');
+    throw new UserError('Could not unlock your wordbook. Check the passphrase or recovery key.');
   });
   await activate(key, snapshot, grant);
   if (grant) await displayPreferences(snapshot.data);
@@ -327,7 +310,7 @@ export async function prepareAccount(ownerId: string, passphrase: string) {
 }
 async function commit(snapshot: Snapshot, access: Access) {
   const { key, grant } = access;
-  if (snapshot.ownerId !== key.header.ownerId) throw new Error('Account changed. Reload.');
+  if (snapshot.ownerId !== key.header.ownerId) throw new UserError('Account changed. Reload.');
   const { envelope, patch, baseline } = await prepareLibraryWrite(
     snapshot.data,
     key,
@@ -342,14 +325,14 @@ async function commit(snapshot: Snapshot, access: Access) {
     'PUT',
   );
   if (version !== snapshot.version + 1)
-    throw new Error('Could not confirm the save. Reload your wordbook.');
+    throw new UserError('Could not confirm the save. Reload your wordbook.');
   return { ...snapshot, version, baseline };
 }
 
 function requireLibrary<T>(access: Access, state: State<T>) {
   if (access.key.header.ownerId !== state.ownerId || !state.library) {
     expire();
-    throw new Error('Account changed. Reload.');
+    throw new UserError('Account changed. Reload.');
   }
   return state.library;
 }
@@ -360,7 +343,7 @@ export async function readAccount(expectedLink?: string): Promise<Snapshot> {
   const access = await authorize(await getGrant());
   const linkId = access.grant?.id;
   if (expectedLink !== undefined && expectedLink !== linkId)
-    throw new Error('The linked account changed. Look up the word again.');
+    throw new UserError('The linked account changed. Look up the word again.');
   const cached = access.snapshot;
   if (cached) {
     const state = await libraryVersion(access.grant);
@@ -369,7 +352,7 @@ export async function readAccount(expectedLink?: string): Promise<Snapshot> {
       await verifyLink(linkId);
       return cached;
     }
-    if (version < cached.version) throw new Error('Account changed. Reload.');
+    if (version < cached.version) throw new UserError('Account changed. Reload.');
   }
   const path = cached?.baseline ? 'library?since=' + cached.version : 'library';
   const state = await api<State>(path, undefined, access.grant);

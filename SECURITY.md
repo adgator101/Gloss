@@ -2,7 +2,7 @@
 
 ## Account storage and wordbook backups
 
-Studio and the extension store the encrypted library through the same PostgreSQL API. Each request authenticates the session. Writes compare the owner and server revision, and conflicts require a reload. A network failure can leave the result of a write unknown. Reload to check the server before repeating it. The app offers no offline write queue.
+Studio and the extension store the encrypted library through the same PostgreSQL API. Each request authenticates the session. Writes compare the owner and server revision, and conflicts require a reload. A network failure can leave the result of a write unknown. For a flashcard, use **Retry save** in the same deck. For other unconfirmed changes, reload and check the saved state first. The app offers no offline write queue.
 
 The API stores an encrypted index plus separate encrypted words, practice sessions, activity days and totals. The server can observe record kinds, counts, ciphertext lengths, revisions and when writes occur. Study dates, scores, terms and other learning details stay inside the encrypted records. The client verifies the index and record membership before using a response. A warm client may reuse authenticated rows in memory within the same unlocked session after checking the account and server revision. See [the upgrade and storage notes](apps/api/README.md#how-the-account-library-scales).
 
@@ -35,7 +35,7 @@ The word timeline and daily XP breakdown use those same records in memory. Openi
 
 Focus sets group existing word exercises in memory. Switching between the exercise and Focus keeps the current input in the same view. Starting a word uses the fixed address `/practice`, or the fragment `#practice` inside the extension. Only the current view remembers which word is selected. Reloading opens Today. Closing or reloading the tab discards the set and unsaved input. Each submitted exercise still updates the encrypted history. The extension opens Focus with the fixed fragment `#focus`. The app selects the word from the unlocked library and removes the fragment on load.
 
-Each saved answer updates words, practice history and counters together in the same encrypted snapshot. Studio keeps temporary journal keys in memory. Older browser journals use their existing device key during explicit imports.
+Each saved answer updates words, practice history and counters together in the same encrypted snapshot. The unlocked clients reuse the account journal in memory. Older browser journals use their existing device key during explicit imports.
 
 ## Envelope v1
 
@@ -64,6 +64,33 @@ Only the explicit legacy test build enables the previous Drive controls. Uploads
 - **Sessions and origins.** OAuth uses PKCE S256 and verified OIDC claims. Production requires explicit HTTPS API and web origins. Cookie writes and login initiation require an allowed Origin. Session tokens are opaque and revocable. IP limits use the direct socket peer. A reverse proxy shares that quota across clients. Enforce per-client limits at the trusted edge and review [forwarding header trust](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/X-Forwarded-For) before changing this behavior.
 - **Versioned vaults.** Vault headers and encrypted records require the current `expectedVersion` on update. A missing version on a header means create only. A stale write returns HTTP 409. The server sees record identifiers, versions, sizes, timestamps, wrapped key metadata and account information.
 - **AI and speech.** Authenticated requests are rate limited and metered per user. Only enrichment from server-fetched dictionary definitions enters the shared cache. User-supplied definitions and sentences go to the configured model provider with `store: false`. Audio and reference text go to Azure when speech assessment is enabled. The API checks the WAV header and actual sample count, accepts up to 30 seconds of mono 16 kHz PCM16 (960,044 decoded bytes including the header), and charges whole seconds rounded up. The decoded buffer is cleared on success and failure. The service does not write audio to disk or the database. JavaScript strings, transport copies, infrastructure logs and provider retention remain separate concerns. Review [upload validation guidance](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html) and provider settings before deployment.
+
+## Error references and support access
+
+The account clients translate HTTP failures into local messages via [the shared error type](packages/core/src/errors.ts) and [account error mapping](packages/account/src/problems.ts). Unknown exceptions get a fixed fallback. A flashcard retry keeps its original session ID, attempt position, word, rating and elapsed time. It checks the latest saved session before submitting another change. The in-memory retry ends when the deck closes.
+
+The [API trace](apps/api/src/trace.ts) generates a fresh random `X-Gloss-Request-Id` for each request. The handler writes one JSON event to standard error on JSON failures, except expected signed-out checks on `/v1/auth/me`. It includes a UTC timestamp, reference, allow-listed route template and method, status, error code and elapsed milliseconds. The server ignores any incoming reference. Status codes describe the response and cannot identify every root cause. Offline requests may never reach the API.
+
+Never include request or response bodies, full paths, query strings, client headers, IPs, identity, study data, OAuth details, ciphertext, raw exceptions, SQL parameters or stack traces in these events. Configure reverse proxies, database logging and hosting separately. Limit log volume and retention at the sink. The application has no log search endpoint or operator role. See the [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html).
+
+### Future superadmin access
+
+1. Send only the above fields to a separate, encrypted log store. Use a write-only service identity, restrict readers, index exact references and expire diagnostic events after seven days. Apply rate and volume limits and alert on dropped events. Confirm expiry, including backups, before exposing a console.
+2. Require staff authentication with MFA, an explicit time-limited diagnostics permission and a support case. Deny access by default, including to ordinary accounts. Authorize on the server for every lookup. A reference grants no access.
+3. Support one exact reference at a time. Return only validated fields. Disable browsing, account searches, exports and joins with user tables. Keep the diagnostic service separate from library credentials and decryption keys.
+4. Record staff identity, case, time, reference and outcome for every allowed and denied lookup in a separate tamper-resistant audit trail. Review access regularly. Test revoked permissions, enumeration limits, log injection, expiry, redaction and sink failure before rollout.
+
+## Account and practice review, 29 December 2026
+
+Source locations refer to `c8d735f`. Scope included code review, dependency and bundle checks, local browser tests and disposable PostgreSQL integration tests. External providers were simulated. Production configuration, live identity providers and sustained load remain unverified.
+
+| Severity | Location (file:line) | Finding |
+| --- | --- | --- |
+| High | `apps/extension/src/services/background.ts:133,316`, `apps/extension/src/FloatingToolTip.tsx:812` | A stale reading card could operate on a newly linked account. Actions now verify the link and saved word revision. Account changes invalidate pending actions. |
+| High | `apps/extension/src/services/background.ts:243`, `apps/extension/src/FloatingToolTip.tsx:774` | A keyboard lookup could reach the wrong frame. One focused frame can claim a shortcut and editable fields are excluded. |
+| Medium | `packages/account/src/account.ts:199`, `apps/web/src/Account.tsx:69` | Sign-out failure could leave sibling tabs unlocked. The browser locks them immediately and offers a revocation retry. The extension warns on unconfirmed revocation. |
+| Medium | `apps/api/src/services/dictionaryProxy.ts:164`, `apps/api/src/store.ts:808,897` | Shared cache entries could retain phrases and misses. Old rows are excluded, rate keys are opaque and maintenance prunes in bounded batches. |
+| Medium | `apps/api/src/server.ts:417`, `packages/core/src/libraryRecords.ts:19` | Oversized batches consumed validation work for every row. Requests now have byte and record limits before per-row validation. |
 
 ## PostgreSQL and extension security review
 

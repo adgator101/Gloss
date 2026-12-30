@@ -76,6 +76,7 @@ The following describes unreleased builds. The beta policy above applies to the 
 - Turn off **Save context sentence** to omit surrounding text, source title and URL from new captures. New source links omit queries and fragments. Review imported materials separately. Practice drafts stay in the current view until explicitly saved.
 - The web session uses an HttpOnly cookie. Extension access uses a single-use linking code and session storage. The extension stores an unlock key in IndexedDB so a sleeping worker can resume. Sign out on each device. Keep your passphrase and recovery key secure.
 - Earlier profile data remains in its original storage until you clear it. An explicit import sends the selected information in the encrypted account library. The development launcher uses PostgreSQL on the workstation and a separate local identity.
+- API failures can generate a random support reference. The application logs the reference, time, duration, operation, status and error category. Dynamic word and record identifiers are removed from the operation name. These events omit account identifiers, IP addresses, full URLs, content and credentials. Hosting and proxy logs are configured separately.
 - Optional AI and speech API features have separate provider boundaries. Review [the security checklist](SECURITY.md) before enabling live services.
 
 ## Changes

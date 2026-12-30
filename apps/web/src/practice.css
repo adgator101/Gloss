@@ -651,6 +651,43 @@
   padding-inline: 28px;
   font-size: 18px;
 }
+.practice .deck-controls .save-problem[role='alert'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  width: min(540px, 100%);
+  margin: 0;
+  padding: 16px;
+  background: white;
+  color: var(--ink);
+  text-align: left;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+  font-size: 15px;
+}
+.save-problem strong {
+  display: block;
+  font-size: 17px;
+  margin-bottom: 3px;
+}
+.save-problem > div {
+  flex: 3 1 248px;
+}
+.save-problem small {
+  display: block;
+  font: 12px/1.4 monospace;
+  color: #515a76;
+  margin-top: 6px;
+}
+.deck-controls .save-problem .btn {
+  background: var(--gold);
+  flex: 1 0 auto;
+  padding-inline: 16px;
+  font-size: 16px;
+  min-height: 44px;
+}
 .ratings {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

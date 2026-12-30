@@ -79,7 +79,9 @@ For local Chromium, run `npm run build:local` and load `apps/extension/dist` unp
 
 **Daily recall** is a short typing game on Today. Type in the letter tiles on Today or choose **Play now** for a full-screen round of up to three saved words. If the wordbook is empty, **Save 3 starter words and play** adds a small set with your permission. Tap a letter to replace it, ask for the first letter, or press Enter to check. Pip reacts to each attempt. A missed word returns once for a retry. Each distinct word correctly typed today earns one star, including recalls in regular lessons. XP follows the usual scoring rules. Return to Today to resume or see tomorrow’s challenge.
 
-**Today** has four parts. The first says how many words are ready and starts the oldest due review, followed by new words. The others show your level, **Daily recall** and the games. Books with their pages turned outward stand for due words, so you can try to recall them without a hint. Recent words that are safe to show are listed below.
+**Today** shows your due words, daily review goal and a short Focus set of up to three words. The reading scene changes with the time of day. See your level, streak and next reward beside the review plan. Daily recall hides the answer until you try it. Choose a game for extra practice.
+
+If a flashcard rating cannot be confirmed, keep the deck open and choose **Retry save**. Gloss checks for a saved rating before awarding XP. A support reference can help diagnose an API error without sharing the word or the answer. Closing the deck discards any pending retry.
 
 In an empty wordbook, **Add word** asks for a word and definition. You can include the sentence you read it in, or expand **Part of speech, tags and notes** for more details. For examples, choose **More practice → Save and practice lucid** or **Add all five**. Opening Gloss alone leaves your wordbook untouched.
 
@@ -89,7 +91,7 @@ In an empty wordbook, **Add word** asks for a word and definition. You can inclu
 
 During practice, choose **Focus** to fill the window with the exercise and practice up to three words. The set keeps your current exercise, then takes due reviews before new words. **Exit focus** or Escape returns to the exercise with your current answer or writing draft intact. Practice started from the extension’s popup opens in Focus.
 
-**See recap** shows each word, first-try results, retries and XP. Each answer already counts when you submit it. The recap adds no extra points. Once you’ve finished your scheduled words, Today shows the next review time and the words you practiced today. Choose **Practice early** for an extra review.
+**See recap** shows each word, first-try results, retries and XP. Each answer already counts when you submit it. The recap adds no extra points. Once you’ve finished your scheduled words, Today shows the next review time and how many words you practiced today. Choose **Practice early** for an extra review.
 
 **Wordbook** opens as stacks of books, one for each word. A longer book should stay in memory longer, a thicker one has had more practice, and the colour shows its part of speech. Small collections also show each meaning. **Shelf view** stands the books up, and **Card view** and **List view** show definitions and skill results. Every view keeps your search, tag, filter and sort order. Beside your words, Gloss shows one of them in its sentence and suggests three new ones a day. Open a word for its meaning, estimated memory curve, practice days and a link back to the sentence or video where you found it. Opening it leaves your schedule and scores unchanged. Choose **Need recall** to find words you haven’t practiced from memory and words you missed on your most recent first try.
 

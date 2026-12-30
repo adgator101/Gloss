@@ -1,5 +1,6 @@
-import { ChevronRight } from 'lucide-react';
-import { canBuildSentence, getDueWords, MATCH_MIN } from '@gloss/core';
+import { useMemo } from 'react';
+import { ArrowUpRight } from 'lucide-react';
+import { canBuildSentence, MATCH_MIN } from '@gloss/core';
 import type { DashboardProps } from './MorePractice.tsx';
 import type { useWordProgress } from './useWordProgress.ts';
 import './games.css';
@@ -13,17 +14,22 @@ export function Games({
   addSentence,
   match,
   words,
-  now,
+  overview,
   busy,
   start,
   activity,
 }: GameActions &
-  Pick<DashboardProps, 'words' | 'busy' | 'start'> & {
-    now: number;
+  Pick<DashboardProps, 'words' | 'busy' | 'start' | 'overview'> & {
     activity: ReturnType<typeof useWordProgress>;
   }) {
-  const cards = Math.min(10, getDueWords(words, now).length || words.length);
-  const sentences = Math.min(8, words.filter(canBuildSentence).length);
+  const cards = Math.min(10, overview.due || words.length);
+  const sentences = useMemo(() => {
+    let count = 0;
+    for (const word of words) {
+      if (canBuildSentence(word) && ++count === 8) break;
+    }
+    return count;
+  }, [words]);
   const best = activity.records.match;
   const empty = !words.length;
   const ready = empty || words.length >= MATCH_MIN;
@@ -32,7 +38,7 @@ export function Games({
       id: 'builder',
       name: 'Sentence builder',
       note: empty
-        ? 'Adds 5 starter words'
+        ? 'Rebuild a sentence'
         : sentences
           ? count(sentences, 'sentence')
           : 'Add a sentence first',
@@ -48,12 +54,12 @@ export function Games({
       id: 'match',
       name: 'Match',
       note: empty
-        ? 'Adds 5 starter words'
+        ? 'Race the clock'
         : !ready
           ? 'Save ' + MATCH_MIN + ' words to play'
           : best
             ? 'Best time ' + (best.ms / 1000).toFixed(1) + ' s'
-            : count(Math.min(6, words.length), 'pair') + ', against the clock',
+            : count(Math.min(6, words.length), 'pair') + ' · timed',
       play: match,
       off: !ready,
       art: (
@@ -66,7 +72,7 @@ export function Games({
     {
       id: 'cards',
       name: 'Flashcards',
-      note: empty ? 'Adds 5 starter words' : count(cards, 'card'),
+      note: empty ? 'Flip and review' : count(cards, 'card'),
       play: review,
       art: (
         <>
@@ -78,7 +84,7 @@ export function Games({
     {
       id: 'typing',
       name: 'Typing recall',
-      note: empty ? 'Adds 5 starter words' : count(Math.min(8, words.length), 'word'),
+      note: empty ? 'Type from memory' : count(Math.min(8, words.length), 'word'),
       play: () => start('typing'),
       art: (
         <>
@@ -90,19 +96,30 @@ export function Games({
   ];
   return (
     <section className="card games" aria-label="Practice games">
-      <h2>Play</h2>
-      {games.map(({ id, name, note, play, art, off }) => (
-        <button key={id} data-game={id} onClick={play} disabled={busy || off}>
-          <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor">
-            {art}
-          </svg>
-          <span>
-            <strong>{name}</strong>
-            <small>{note}</small>
-          </span>
-          <ChevronRight aria-hidden="true" />
-        </button>
-      ))}
+      <div className="games-title">
+        <h2>Play</h2>
+        {empty && <p id="games-starters">Playing adds 5 starter words to your wordbook.</p>}
+      </div>
+      <div className="game-grid">
+        {games.map(({ id, name, note, play, art, off }) => (
+          <button
+            key={id}
+            data-game={id}
+            aria-describedby={empty ? 'games-starters' : undefined}
+            onClick={play}
+            disabled={busy || off}
+          >
+            <svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor">
+              {art}
+            </svg>
+            <span>
+              <strong>{name}</strong>
+              <small>{note}</small>
+            </span>
+            <ArrowUpRight aria-hidden="true" />
+          </button>
+        ))}
+      </div>
     </section>
   );
 }

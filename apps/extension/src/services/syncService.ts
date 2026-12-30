@@ -1,3 +1,4 @@
+import { UserError } from '@gloss/core/errors';
 import { withLegacyGoal } from '@gloss/core';
 import {
   decryptPractice,
@@ -215,7 +216,7 @@ async function writeLocalSyncPayload(payload: SyncPayload, previous: SyncPayload
 export async function inspectDrive() {
   const token = await getValidAccessToken();
   const { user } = await getAuthState();
-  if (!token || !user) throw new Error('Sign in with Google first.');
+  if (!token || !user) throw new UserError('Sign in with Google first.');
   return { ownerId: user.id, snapshot: await readDrive(token, user.id) };
 }
 
@@ -373,7 +374,7 @@ async function performSync(options?: {
       errorCode = 'network';
       status = 'offline';
       error = 'Network error during sync. Please check your connection.';
-    } else if (err instanceof Error && err.message) {
+    } else if (err instanceof UserError) {
       error = err.message;
     }
 

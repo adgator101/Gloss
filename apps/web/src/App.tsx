@@ -1,9 +1,9 @@
+import { UserError, userMessage } from '@gloss/core/errors';
 import { StreakPicker } from './Medals.tsx';
 import { dailyRecall } from './dailyRecall.ts';
 import { accounts, readAccount } from '../../../packages/account/src/account.ts';
 import { AccountControl, AccountPage } from './Account.tsx';
-import { decryptPractice, encryptPractice } from '../../../packages/account/src/journal.ts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Download, Import, LockKeyhole, Maximize2, Plus } from 'lucide-react';
 import { MorePractice, StarterWords } from './MorePractice.tsx';
 import { ProgressPage } from './Progress.tsx';
@@ -42,6 +42,7 @@ import { downloadFile, readImportFile } from '@gloss/backup-ui/files';
 import { DriveControl } from './DriveControl.tsx';
 import {
   accessLibrary,
+  practiceHistory,
   accountLibrary,
   embedded,
   recordPractice,
@@ -138,17 +139,17 @@ export default function App() {
         if (embedded && (mode === 'typing' || mode === 'daily')) {
           go('today', { replace: true });
           if (!result.savedWords.some((item) => !item.deletedAt)) return;
-          void decryptPractice(result.practiceVault)
+          void practiceHistory(result)
             .then((history) => {
               if (alive) setPanel({ practice: startPractice(result.savedWords, mode, history) });
             })
             .catch((error) => {
-              if (alive) setError(error.message);
+              if (alive) setError(userMessage(error, 'Could not start practice.'));
             });
         }
       })
       .catch((cause) => {
-        if (alive) setError(cause.message);
+        if (alive) setError(userMessage(cause, 'Could not open your wordbook. Try again.'));
       });
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => {
@@ -206,7 +207,7 @@ export default function App() {
       try {
         const latest = await readAccount();
         if (!live || latest.version <= snapshot.version) return;
-        const next = await accountLibrary(latest);
+        const next = accountLibrary(latest);
         if (live) setLibrary(next);
       } catch {
         if (live) setError('Unable to refresh your wordbook. Reconnect and reload.');
@@ -225,15 +226,24 @@ export default function App() {
       if (embedded) chrome.storage.onChanged.removeListener(changed);
     };
   }, [library, busy, panel, selectedWord, focusSlots]);
-  if (!library)
+  const summary = useMemo(() => {
+    if (!library) return;
+    const words = library.savedWords.filter((item) => !item.deletedAt);
+    return {
+      words,
+      overview: computeWordStats(words, library.stats, now),
+      progress: learningProgress(library.stats, now),
+    };
+  }, [library, now]);
+  if (!library || !summary)
     return (
       <main className="studio">{error ? <p role="alert">{error}</p> : 'Loading wordbook…'}</main>
     );
 
-  const { savedWords, stats, revision, extensionSnapshot, practiceVault } = library;
-  const words = savedWords.filter((item) => !item.deletedAt);
-  const overview = computeWordStats(words, stats, now);
-  const progress = learningProgress(stats, now);
+  const currentLibrary = library;
+  const loadHistory = () => practiceHistory(currentLibrary);
+  const { savedWords, stats, practiceVault } = library;
+  const { words, overview, progress } = summary;
   const empty = !words.length;
   // Store only identities and completed outcomes for this view. Always read
   // the actual word and its schedule from the current library.
@@ -310,18 +320,10 @@ export default function App() {
     setBusy(true);
     setError('');
     try {
-      const result = await accessLibrary({
-        savedWords: data.savedWords,
-        stats: data.stats ?? stats,
-        account: library?.account,
-        revision,
-        extensionSnapshot,
-        practiceVault: data.practice
-          ? await encryptPractice(
-              mergePractice(await decryptPractice(practiceVault), data.practice),
-            )
-          : practiceVault,
-      });
+      const result = await accessLibrary(
+        { ...currentLibrary, savedWords: data.savedWords, stats: data.stats ?? stats },
+        data.practice ? mergePractice(await loadHistory(), data.practice) : undefined,
+      );
       setLibrary(result);
       setSaved((value) => value + 1);
       setNow(Date.now());
@@ -337,7 +339,7 @@ export default function App() {
       await action();
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to save these changes.');
+      setError(userMessage(cause, 'Unable to save these changes.'));
       return false;
     }
   }
@@ -350,7 +352,7 @@ export default function App() {
 
   function start(mode: PracticeSession['mode'], pool = words, challenge = false) {
     void run(async () => {
-      const sessions = await decryptPractice(practiceVault);
+      const sessions = await loadHistory();
       const collection = pool.length ? pool : await starterWords('', challenge ? 3 : 5);
       setSelectedWord(undefined);
       const board = challenge
@@ -394,7 +396,7 @@ export default function App() {
 
   function showHistory() {
     if (activity.sessions) open({ history: activity.sessions });
-    else void run(async () => open({ history: await decryptPractice(practiceVault) }));
+    else void run(async () => open({ history: await loadHistory() }));
   }
 
   async function restore(data: VaultData, skipped = 0) {
@@ -586,6 +588,10 @@ export default function App() {
                 now={now}
                 activity={activity}
                 onPick={studyWord}
+                onFocus={(item) => {
+                  go('practice');
+                  enterFocus(item);
+                }}
                 addWord={addWord}
                 importWords={importWords}
                 play={(round, challenge, guess) =>
@@ -726,7 +732,7 @@ export default function App() {
             draft={panel.draft}
             onSave={(item) =>
               void run(async () => {
-                const sessions = await decryptPractice(practiceVault);
+                const sessions = await loadHistory();
                 const practice = startPractice([item], 'builder', sessions);
                 await save({
                   savedWords: savedWords.map((word) =>
@@ -765,7 +771,9 @@ export default function App() {
               data={async () => ({
                 savedWords: words,
                 stats,
-                ...(practiceVault ? { practice: await decryptPractice(practiceVault) } : {}),
+                ...(currentLibrary.account || practiceVault
+                  ? { practice: await loadHistory() }
+                  : {}),
               })}
               onRestore={restore}
               onClose={modal.onClose}
@@ -848,7 +856,7 @@ export default function App() {
                     !panel.editor &&
                     words.some((existing) => wordKey(existing) === wordKey(item))
                   ) {
-                    throw new Error('Already in your wordbook. Select the word to edit it.');
+                    throw new UserError('Already in your wordbook. Select the word to edit it.');
                   }
                   const stamp = Date.now();
                   const next = panel.editor

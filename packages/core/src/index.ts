@@ -14,6 +14,7 @@ export * from './practice.ts';
 export * from './xp.ts';
 export * from './progress.ts';
 export * from './wordProgress.ts';
+export * from './studyPlan.ts';
 export * from './insights.ts';
 export * from './library.ts';
 export type { LibraryRecord } from './libraryRecords.ts';

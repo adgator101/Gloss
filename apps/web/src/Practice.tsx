@@ -1,3 +1,4 @@
+import { UserError, userMessage } from '@gloss/core/errors';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowRight, Check, CheckCircle2, CircleX, LockKeyhole } from 'lucide-react';
 import {
@@ -262,7 +263,7 @@ export function Practice({
     setError('');
     try {
       const target = originalWords.find((item) => item.word === drill.word);
-      if (!target) throw new Error('This word changed. Reopen practice to try again.');
+      if (!target) throw new UserError('This word changed. Reopen practice to try again.');
       const result = await recordPractice(round, value, target, {
         ms: performance.now() - shownAt.current,
         hint: hinted.current,
@@ -275,7 +276,7 @@ export function Practice({
       setFeedback(result.correct);
       play(result.correct ? 'right' : 'wrong', result.correct && !drill.retry ? run + 1 : 1);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save your answer. Try again.');
+      setError(userMessage(cause, 'Could not save your answer. Try again.'));
     } finally {
       saving.current = false;
       setBusy(false);

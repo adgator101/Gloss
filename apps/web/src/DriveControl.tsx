@@ -1,3 +1,4 @@
+import { UserError, userMessage } from '@gloss/core/errors';
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 import {
   Cloud,
@@ -55,11 +56,7 @@ export function DriveControl({ onChange, paused, saved }: Props) {
     try {
       await fn();
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : 'Could not sync. Your local wordbook is still available.',
-      );
+      setError(userMessage(cause, 'Could not sync. Your local wordbook is still available.'));
     } finally {
       running.current = false;
       setBusy(false);
@@ -146,12 +143,12 @@ export function DriveControl({ onChange, paused, saved }: Props) {
     if (!remote || !user) return;
     void perform(async () => {
       if (remote.format === 'encrypted') {
-        if (!remote.content) throw new Error('Drive did not return the encrypted vault.');
+        if (!remote.content) throw new UserError('Drive did not return the encrypted vault.');
         const credential = recovery ? { recoveryKey: passphrase } : { passphrase };
         const { key } = await openSyncPayload(remote.content, user.id, credential);
         await enable(key);
       } else {
-        if (passphrase !== values.get('confirm')) throw new Error('Passphrases do not match.');
+        if (passphrase !== values.get('confirm')) throw new UserError('Passphrases do not match.');
         setPending(await createSyncKey(user.id, passphrase));
       }
     });

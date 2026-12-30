@@ -1,3 +1,4 @@
+import { UserError, userMessage } from '@gloss/core/errors';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
   Check,
@@ -35,7 +36,6 @@ import {
   ACCOUNT_CHANGE,
   type Profile,
 } from '../../../packages/account/src/account.ts';
-import { encryptPractice } from '../../../packages/account/src/journal.ts';
 import { accessLibrary, legacyLibrary, embedded, type Library } from './library.ts';
 import { Pip } from '../../../packages/mascot/src/Pip.tsx';
 import './account.css';
@@ -44,8 +44,7 @@ import { notifySignIn, signOut, useWebSession } from './webSession.ts';
 
 const User = createContext<Profile | null>(null);
 type Stage = 'loading' | 'signin' | 'create' | 'confirm' | 'unlock' | 'ready' | 'offline';
-const message = (cause: unknown) =>
-  cause instanceof Error ? cause.message : 'Unable to reach Gloss.';
+const message = (cause: unknown) => userMessage(cause, 'Unable to reach Gloss.');
 
 export function AccountGate({ children }: { children: ReactNode }) {
   const closing = useWebSession();
@@ -187,14 +186,14 @@ function AccountAccess({ children }: { children: ReactNode }) {
           }
           const { url } = await api<{ url: string }>('auth/google/start', {});
           if (new URL(url).origin !== 'https://accounts.google.com')
-            throw new Error('Invalid sign-in address.');
+            throw new UserError('Invalid sign-in address.');
           // OAuth returns to the home page. Remember only the requested destination.
           if (route() === 'link' || route() === 'account')
             sessionStorage.setItem('glossReturn', route());
           location.assign(url);
         }
       } else if (stage === 'create' && profile) {
-        if (value !== data.get('repeat')) throw new Error('The passphrases do not match.');
+        if (value !== data.get('repeat')) throw new UserError('The passphrases do not match.');
         setSetup(await prepareAccount(profile.id, value));
         setStage('confirm');
       } else if (stage === 'confirm' && setup) {
@@ -485,7 +484,7 @@ function Pairing({
                     await navigator.clipboard.writeText(pair.code);
                     setCopied(true);
                   } catch {
-                    throw new Error('Select the linking code above and copy it manually.');
+                    throw new UserError('Select the linking code above and copy it manually.');
                   }
                 })
               }
@@ -597,13 +596,15 @@ export function AccountPage({
       library.account?.data.practice ?? [],
       await decryptPractice(legacy.practiceVault),
     );
-    const next = await accessLibrary({
-      ...library,
-      account: { ...account, data },
-      savedWords: merged,
-      stats: mergeStats(library.stats, legacy.stats),
-      practiceVault: await encryptPractice(sessions),
-    });
+    const next = await accessLibrary(
+      {
+        ...library,
+        account: { ...account, data },
+        savedWords: merged,
+        stats: mergeStats(library.stats, legacy.stats),
+      },
+      sessions,
+    );
     onChange(next);
     setLegacy(undefined);
     setStatus('Imported. Your previous browser copy is unchanged.');

@@ -151,7 +151,7 @@ export function RoundSummary({
         {!levelUp && <Pip mood={mood ?? (exact * 2 >= first.length ? 'happy' : 'ready')} />}
       </div>
       {levelUp && <LevelUp progress={progress} before={start} />}
-      <NewMedals before={start} after={progress}/>
+      <NewMedals before={start} after={progress} />
       <div className="summary-body">
         <section className="card">
           <h3>Your books</h3>

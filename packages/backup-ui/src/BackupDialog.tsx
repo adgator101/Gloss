@@ -1,3 +1,4 @@
+import { UserError, userMessage } from '@gloss/core/errors';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { KeyRound, LockKeyhole, X } from 'lucide-react';
 import { exportEncryptedVault, importEncryptedVault, type VaultData } from '@gloss/core/vault';
@@ -38,7 +39,7 @@ export function BackupDialog({ action, data, dark, notice, onClose, onRestore }:
     setBusy(true);
     try {
       if (creating) {
-        if (passphrase !== form.get('confirm')) throw new Error('Passphrases do not match.');
+        if (passphrase !== form.get('confirm')) throw new UserError('Passphrases do not match.');
         setBackup(
           await exportEncryptedVault(typeof data === 'function' ? await data() : data, passphrase),
         );
@@ -49,7 +50,7 @@ export function BackupDialog({ action, data, dark, notice, onClose, onRestore }:
         onClose();
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to process this backup.');
+      setError(userMessage(cause, 'Unable to process this backup.'));
     } finally {
       setBusy(false);
     }

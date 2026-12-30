@@ -1,3 +1,4 @@
+import { userMessage } from '@gloss/core/errors';
 import { useEffect, useRef, useState } from 'react';
 import {
   buildContextCloze,
@@ -75,7 +76,7 @@ export function Match({
       onUpdate(saved.library, saved.sessions);
       setResult(saved);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this round. Try again.');
+      setError(userMessage(cause, 'Could not save this round. Try again.'));
     } finally {
       setBusy(false);
     }

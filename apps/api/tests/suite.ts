@@ -1,3 +1,4 @@
+import type { FailureTrace } from '../src/trace.ts';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
@@ -196,7 +197,13 @@ export async function startFixture(
     ...overrides,
   });
 
-  const handler = createApiHandler(config, store, { fetchFn, verifyKey, now });
+  const failures: FailureTrace[] = [];
+  const handler = createApiHandler(config, store, {
+    fetchFn,
+    verifyKey,
+    now,
+    report: (event) => failures.push(event),
+  });
   const server: Server = createServer((req, res) => void handler(req, res));
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -240,6 +247,7 @@ export async function startFixture(
   }
 
   return {
+    failures,
     base,
     config,
     oauthForBrowser(nonce: string, sub: string) {
@@ -430,6 +438,38 @@ export function testApi(name: string, createStore: () => ApiStore) {
       assert.equal(me.headers.get('x-gloss-development'), null);
     });
 
+    it('correlates failures without logging caller IDs, credentials or learner data', async () => {
+      const supplied = '0123456789abcdefabcd';
+      const res = await fetch(fx.base + '/v1/records/private-word?email=learner@example.org', {
+        method: 'PUT',
+        headers: {
+          Origin: 'https://studio.example.com',
+          'X-Gloss-Request-Id': supplied,
+          Authorization: 'Bearer private-access-token',
+          Cookie: 'secret=private-cookie',
+        },
+        body: 'private-ciphertext',
+      });
+      assert.equal(res.status, 401);
+      const reference = res.headers.get('x-gloss-request-id');
+      assert.match(reference!, /^[a-f0-9]{20}$/);
+      assert.notEqual(reference, supplied);
+      assert.equal(res.headers.get('access-control-expose-headers'), 'X-Gloss-Request-Id');
+      const trace = fx.failures.at(-1)!;
+      assert.ok(Number.isFinite(Date.parse(trace.timestamp)));
+      assert.ok(Number.isInteger(trace.durationMs) && trace.durationMs >= 0);
+      assert.deepEqual(trace, {
+        event: 'request_failed',
+        route: '/v1/records/:id',
+        method: 'PUT',
+        status: 401,
+        code: 'signed_out',
+        reference,
+        durationMs: trace.durationMs,
+        timestamp: trace.timestamp,
+      });
+    });
+
     it('reports health features and enforces strict CORS allow-list', async () => {
       const res = await fetch(`${fx.base}/v1/health`, {
         headers: { Origin: 'https://studio.example.com' },
@@ -439,6 +479,7 @@ export function testApi(name: string, createStore: () => ApiStore) {
       const body = (await res.json()) as { ok: boolean; features: Record<string, boolean> };
       assert.equal(body.ok, true);
       assert.equal(body.features.encryptedVaultSync, true);
+      assert.equal(body.features.libraryRecords, true);
       assert.equal(body.features.aiCoach, true);
       assert.equal(body.features.speechAssessment, true);
 

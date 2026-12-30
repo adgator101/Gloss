@@ -1,7 +1,7 @@
-import { decryptPractice } from '../../../packages/account/src/journal.ts';
 import { useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_LEARNING_STATS,
+  decryptPractice,
   planRevisit,
   records,
   reviewLog,
@@ -40,7 +40,8 @@ export function useWordProgress(library: Library | undefined, now: number) {
       active = false;
     };
   }, [vault, current]);
-  const sessions = vault === undefined ? empty : current?.sessions;
+  const sessions =
+    library?.account?.data.practice ?? (vault === undefined ? empty : current?.sessions);
   const words = library?.savedWords;
   const stats = library?.stats;
   const activity = useMemo(() => {
