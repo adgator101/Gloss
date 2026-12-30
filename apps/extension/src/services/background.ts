@@ -1,3 +1,4 @@
+import { registerApproval } from './approve.ts';
 import { UserError, userMessage } from '@gloss/core/errors';
 import { ShortcutClaims } from './shortcut.ts';
 import { registerPageActions } from './pageActions.ts';
@@ -263,6 +264,7 @@ export function canSend(action: string, sender: chrome.runtime.MessageSender): b
 }
 
 registerPageActions();
+registerApproval();
 
 chrome.runtime.onMessage.addListener(
   (request: ExtensionMessage, sender, sendResponse: (response: BackgroundResponse) => void) => {

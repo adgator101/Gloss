@@ -32,6 +32,7 @@ async function inspect() {
 export function Door({ children }: { children: ReactNode }) {
   const [stage, setStage] = useState<Stage>('loading');
   const [owner, setOwner] = useState<Profile>();
+  const [manual, setManual] = useState(false);
   const [recovery, setRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -123,10 +124,11 @@ export function Door({ children }: { children: ReactNode }) {
       )}
       {stage === 'signin' && (
         <>
-          <p>
-            Choose Account → Link extension on the website. Paste the code here within two minutes.
-          </p>
-          {web('Get a code')}
+          <p>Sign in on the website and approve this browser. Then unlock your wordbook here.</p>
+          {web('Connect with Gloss')}
+          <button className="link-btn" onClick={() => setManual(!manual)}>
+            Use a code instead
+          </button>
         </>
       )}
       {stage === 'offline' && (
@@ -134,7 +136,7 @@ export function Door({ children }: { children: ReactNode }) {
           Try again
         </button>
       )}
-      {(stage === 'signin' || stage === 'unlock') && (
+      {((stage === 'signin' && manual) || stage === 'unlock') && (
         <form
           key={stage + recovery}
           onSubmit={(e) => {

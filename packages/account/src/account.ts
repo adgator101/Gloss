@@ -1,3 +1,4 @@
+import { deviceKey, forgetDevice, rememberDevice, restoreDevice } from './device.ts';
 import { UserError, referenceHeader } from '@gloss/core/errors';
 import { SignedOut, connectionProblem, readReply, responseProblem } from './problems.ts';
 import {
@@ -27,7 +28,7 @@ export const extensionPage = ['chrome-extension:', 'moz-extension:'].includes(
 );
 export type Profile = { id: string; email: string };
 type Grant = { token: string; id: string };
-type Binding = { id: string; key: SyncKey };
+
 export type Snapshot = {
   ownerId: string;
   version: number;
@@ -56,9 +57,33 @@ export function expire() {
   globalThis.dispatchEvent?.(new Event(ACCOUNT_CHANGE));
 }
 
+const deviceLock = 'gloss-device-authorization';
+const sessionFields = [SESSION, 'glossDisplay', 'glossAccountRevision'];
+async function sessionGrant(): Promise<Grant | undefined> {
+  return (await chrome.storage.session.get(SESSION))[SESSION] as Grant | undefined;
+}
+async function clearGrant(grant: Grant) {
+  await navigator.locks.request(deviceLock, async () => {
+    if ((await sessionGrant())?.id !== grant.id) return;
+    current = undefined;
+    await forgetDevice();
+    await chrome.storage.session.remove(sessionFields);
+  });
+}
 async function getGrant(): Promise<Grant | undefined> {
   if (!extensionPage) return;
-  const grant = (await chrome.storage.session.get(SESSION))[SESSION] as Grant | undefined;
+  const grant =
+    (await sessionGrant()) ??
+    (await navigator.locks.request(deviceLock, async () => {
+      const existing = await sessionGrant();
+      if (existing) return existing;
+      const token = await restoreDevice();
+      if (!token) return;
+      await deviceKey(null);
+      const restored = { token, id: crypto.randomUUID() };
+      await chrome.storage.session.set({ [SESSION]: restored });
+      return restored;
+    }));
   if (current && current.grant?.id !== grant?.id) {
     expire();
     throw new UserError('The linked account changed. Reopen Gloss.');
@@ -75,33 +100,6 @@ export async function extensionLinkId() {
 async function verifyLink(linkId?: string) {
   if (extensionPage && (!linkId || linkId !== (await extensionLinkId())))
     throw new UserError('The linked account changed. Look up the word again.');
-}
-
-// A worker may sleep between two captures. Store only a non-extractable device
-// key indexed by an ephemeral session id. Neither the bearer nor study data is
-// stored here. A new browser session must link and unlock again.
-async function deviceKey(next?: Binding | null): Promise<Binding | undefined> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('gloss-extension-unlock', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('keys');
-    request.onerror = () => reject(new UserError('Could not access the extension key.'));
-    request.onsuccess = () => {
-      const db = request.result;
-      const tx = db.transaction('keys', next === undefined ? 'readonly' : 'readwrite');
-      const store = tx.objectStore('keys');
-      const read = store.get('session');
-      if (next === null) store.clear();
-      else if (next) store.put(next, 'session');
-      tx.oncomplete = () => {
-        db.close();
-        resolve(read.result);
-      };
-      tx.onabort = () => {
-        db.close();
-        reject(new UserError('Could not update the device key.'));
-      };
-    };
-  });
 }
 
 export async function api<T>(
@@ -144,6 +142,7 @@ export async function api<T>(
       );
   }
   const problem = responseProblem(response, path);
+  if (grant && problem instanceof SignedOut) await clearGrant(grant);
   if (current && (problem instanceof SignedOut || response.status === 403)) expire();
   throw problem;
 }
@@ -198,14 +197,25 @@ export async function linkExtension(code = '') {
     localBuild && !code
       ? await api<{ token: string }>('local/link', {})
       : await api<{ token: string }>('auth/redeem', { code: code.trim() });
-  await deviceKey(null);
-  await chrome.storage.session.remove([
-    'glossDisplay',
-    'glossAccountRevision',
-    'glossSignOutWarning',
-  ]);
-  await chrome.storage.session.set({ [SESSION]: { token, id: crypto.randomUUID() } });
+  await navigator.locks.request(deviceLock, async () => {
+    if (await sessionGrant()) throw new UserError('Sign out of the connected account first.');
+    await deviceKey(null);
+    if (!localBuild) await rememberDevice(token);
+    await chrome.storage.session.remove([
+      'glossDisplay',
+      'glossAccountRevision',
+      'glossSignOutWarning',
+    ]);
+    await chrome.storage.session.set({ [SESSION]: { token, id: crypto.randomUUID() } });
+  });
 }
+
+export async function accountApi<T>(path: string, body?: unknown) {
+  const grant = await getGrant();
+  await authorize(grant);
+  return api<T>(path, body, grant);
+}
+
 const signOutWarning =
   'This extension is disconnected. Gloss could not confirm that the server session ended.';
 
@@ -228,12 +238,7 @@ export async function logoutAccount() {
     await chrome.storage.session.set({ glossSignOutWarning: true });
   } finally {
     current = undefined;
-    if ((await getGrant())?.id === grant?.id) {
-      await Promise.all([
-        chrome.storage.session.remove([SESSION, 'glossDisplay', 'glossAccountRevision']),
-        deviceKey(null),
-      ]);
-    }
+    if (grant) await clearGrant(grant);
     expire();
   }
 }
@@ -375,4 +380,38 @@ export async function saveAccount(snapshot: Snapshot) {
     await chrome.storage.session.set({ glossAccountRevision: saved.version }).catch(() => {});
   }
   return saved;
+}
+
+export async function prepareRotation(
+  ownerId: string,
+  credentials: VaultCredential,
+  newPhrase: string,
+) {
+  if (extensionPage) throw new UserError('Change your passphrase on the website.');
+  const state = await api<State>('library');
+  if (state.ownerId !== ownerId || !state.library) throw new UserError('Account changed. Reload.');
+  const { snapshot } = await decodeLibrary(state.library, ownerId, credentials).catch(() => {
+    throw new UserError('Check your current passphrase or recovery key.');
+  });
+  const { key, recoveryKey } = await createSyncKey(ownerId, newPhrase);
+  return {
+    recoveryKey,
+    finish: async () => {
+      const { envelope, patch, baseline } = await prepareLibraryWrite(
+        snapshot.data,
+        key,
+        snapshot.version + 1,
+      );
+      patch.remove = (snapshot.baseline ?? []).map(({ kind, iv }) => ({ kind, iv }));
+      const { version } = await api<{ version: number }>(
+        'library',
+        { expectedVersion: snapshot.version, envelope, patch, rotate: true },
+        undefined,
+        'PUT',
+      );
+      if (version !== snapshot.version + 1)
+        throw new UserError('Reload and check your new credentials.');
+      await activate(key, { ...snapshot, version, baseline });
+    },
+  };
 }

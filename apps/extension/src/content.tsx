@@ -1,3 +1,4 @@
+import { listenForApproval } from './services/connect';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import FloatingToolTip from './FloatingToolTip';
@@ -161,3 +162,5 @@ function mountGloss() {
 }
 
 mountGloss();
+
+listenForApproval();

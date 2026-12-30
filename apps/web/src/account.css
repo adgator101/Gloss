@@ -206,3 +206,25 @@
     order: 2;
   }
 }
+
+.account-security li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.account-security small {
+  display: block;
+  color: var(--muted);
+}
+.account-security .danger {
+  color: var(--rust);
+}
+.account-security .editor {
+  width: 100%;
+}
+.account-page .toast[role='status'] {
+  color: white;
+}

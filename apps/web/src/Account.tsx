@@ -1,3 +1,5 @@
+import { invitation } from './friends/invite.ts';
+import { AccountSecurity, ConnectButton } from './AccountSecurity.tsx';
 import { UserError, userMessage } from '@gloss/core/errors';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
@@ -75,6 +77,7 @@ export function AccountGate({ children }: { children: ReactNode }) {
 }
 
 function AccountAccess({ children }: { children: ReactNode }) {
+  const [manual, setManual] = useState(false);
   const [stage, setStage] = useState<Stage>('loading');
   const [profile, setProfile] = useState<Profile | null>(null);
   const [setup, setSetup] = useState<Awaited<ReturnType<typeof prepareAccount>>>();
@@ -86,8 +89,14 @@ function AccountAccess({ children }: { children: ReactNode }) {
   function apply(state: Awaited<ReturnType<typeof inspectAccount>>) {
     if (!embedded && location.hash === '#sync') {
       const page = sessionStorage.getItem('glossReturn');
+      const invited = sessionStorage.getItem('glossInvite');
+      sessionStorage.removeItem('glossInvite');
       sessionStorage.removeItem('glossReturn');
-      go(page === 'link' || page === 'account' ? page : 'today', { replace: true });
+      go(page === 'link' || page === 'account' || page === 'friends' ? page : 'today', {
+        replace: true,
+      });
+      if (page === 'friends' && invited)
+        history.replaceState(null, '', '/friends#invite=' + encodeURIComponent(invited));
       notifySignIn();
     }
     setProfile(state.profile);
@@ -100,7 +109,7 @@ function AccountAccess({ children }: { children: ReactNode }) {
       if (
         area === 'session' &&
         'glossAccount' in changes &&
-        (changes.glossAccount as chrome.storage.StorageChange).oldValue
+        (!localBuild || (changes.glossAccount as chrome.storage.StorageChange).oldValue)
       )
         reset();
     };
@@ -188,8 +197,10 @@ function AccountAccess({ children }: { children: ReactNode }) {
           if (new URL(url).origin !== 'https://accounts.google.com')
             throw new UserError('Invalid sign-in address.');
           // OAuth returns to the home page. Remember only the requested destination.
-          if (route() === 'link' || route() === 'account')
+          if (route() === 'link' || route() === 'account' || route() === 'friends')
             sessionStorage.setItem('glossReturn', route());
+          if (invitation()) sessionStorage.setItem('glossInvite', invitation());
+          else sessionStorage.removeItem('glossInvite');
           location.assign(url);
         }
       } else if (stage === 'create' && profile) {
@@ -230,6 +241,12 @@ function AccountAccess({ children }: { children: ReactNode }) {
         )}
         <h1>{title}</h1>
         {profile && <p>{profile.email}</p>}
+        {profile && stage === 'unlock' && !embedded && route() === 'link' && (
+          <div className="account-block">
+            <p>Approve this browser extension here. Unlock inside the extension to start saving.</p>
+            <ConnectButton owner={profile.id} />
+          </div>
+        )}
         <form
           className="editor"
           key={stage}
@@ -242,8 +259,8 @@ function AccountAccess({ children }: { children: ReactNode }) {
             (embedded ? (
               <>
                 <p>
-                  Sign in on the web and choose <strong>Account → Link extension</strong>. Paste the
-                  single-use code here.
+                  Sign in on the website and select <strong>Connect extension</strong>. Return here
+                  to unlock your wordbook.
                 </p>
                 <a
                   className="link-btn"
@@ -251,17 +268,22 @@ function AccountAccess({ children }: { children: ReactNode }) {
                   rel="noopener noreferrer"
                   href={studioOrigin + '/link'}
                 >
-                  Get a code
+                  Connect with Gloss
                 </a>
-                <label>
-                  Linking code
-                  <input
-                    required
-                    autoComplete="off"
-                    name="secret"
-                    type={reveal ? 'text' : 'password'}
-                  />
-                </label>
+                <button type="button" className="link-btn" onClick={() => setManual(!manual)}>
+                  Use a code instead
+                </button>
+                {manual && (
+                  <label>
+                    Linking code
+                    <input
+                      required
+                      autoComplete="off"
+                      name="secret"
+                      type={reveal ? 'text' : 'password'}
+                    />
+                  </label>
+                )}
               </>
             ) : (
               <p>
@@ -349,7 +371,7 @@ function AccountAccess({ children }: { children: ReactNode }) {
             </button>
           )}
           {error && <p role="alert">{error}</p>}
-          {stage !== 'loading' && (
+          {stage !== 'loading' && !(embedded && stage === 'signin' && !manual) && (
             <button type="submit" className="btn primary" disabled={busy}>
               {busy
                 ? 'Please wait…'
@@ -417,6 +439,7 @@ function Pairing({
   busy: boolean;
   run: (operation: () => Promise<void>) => Promise<void>;
 }) {
+  const profile = useContext(User);
   const [pair, setPair] = useState<{ code: string; expires: number }>();
   const [seconds, setSeconds] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -448,10 +471,10 @@ function Pairing({
       </h2>
       {embedded ? (
         <p>
-          This extension is linked to your wordbook for this browser session.{' '}
           {localBuild
-            ? 'Unlock it again after restarting.'
-            : 'Link and unlock again after restarting.'}
+            ? 'This browser connects to your local account automatically.'
+            : 'This browser stays connected for up to 30 days.'}{' '}
+          Unlock your wordbook again after restarting.
         </p>
       ) : localBuild ? (
         <p>
@@ -503,11 +526,12 @@ function Pairing({
       ) : (
         <>
           <p>
-            Save words while you read or watch a video. Use a one-time code to connect this account
-            to the Gloss extension.
+            Connect the Gloss extension installed in this browser to {profile?.email}. Unlock it
+            separately to keep your words private.
           </p>
-          <button className="btn primary" disabled={busy} onClick={() => void run(generate)}>
-            Link extension
+          {profile && <ConnectButton owner={profile.id} />}
+          <button className="link-btn" disabled={busy} onClick={() => void run(generate)}>
+            Use a linking code instead
           </button>
         </>
       )}
@@ -687,6 +711,7 @@ export function AccountPage({
       </aside>
       <div className="account-stack">
         <Pairing busy={pending} run={run} />
+        {!embedded && profile && <AccountSecurity owner={profile.id} />}
         <section className="card account-block">
           <h2>
             <ShieldCheck /> Wordbook &amp; backups
