@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./social": "./src/social.ts",
     "./errors": "./src/errors.ts",
     "./wordType": "./src/wordType.ts",
     "./libraryRecords": "./src/libraryRecords.ts",

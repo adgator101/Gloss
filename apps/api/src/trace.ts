@@ -3,6 +3,8 @@ import { failureCode } from '@gloss/core/errors';
 
 const routes = new Set([
   '/v1/health',
+  '/v1/friends',
+  '/v1/devices',
   '/v1/auth/google/start',
   '/v1/auth/google/callback',
   '/v1/auth/pair',
