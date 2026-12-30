@@ -31,7 +31,7 @@ export function Memory({ words, now, onOpen }: { words: SavedWord[]; now: number
   if (known.length < 3)
     return (
       <section className="card memory">
-        <h2>What you’d remember right now</h2>
+        <h2>Memory estimate</h2>
         <p>Practice a few words and this shows which ones are fading, before they’re gone.</p>
       </section>
     );
@@ -44,7 +44,7 @@ export function Memory({ words, now, onOpen }: { words: SavedWord[]; now: number
     stacks[Math.max(0, Math.min(bins - 1, place))].push(row);
   }
   const tallest = Math.max(...stacks.map((s) => s.length));
-  const size = Math.min(26, 190 / tallest);
+  const size = Math.min(26, 190 / Math.min(40, tallest));
   const active = known.find((r) => r.word.word === hover);
   const point = (e: PointerEvent) => {
     const id = (e.target as Element).getAttribute('data-word');
@@ -53,47 +53,10 @@ export function Memory({ words, now, onOpen }: { words: SavedWord[]; now: number
   return (
     <section className="card memory">
       <h2>
-        About {expected} of {known.length} would come back to you right now
+        You could recall about {expected} of {known.length} words
       </h2>
-      <p>Each dot is a word you’ve practiced. They drift left until you review them.</p>
+      <p>Estimated from your review dates and results.</p>
       <div className="memory-grid">
-        <div className="dots">
-          <svg
-            viewBox="0 0 600 214"
-            role="img"
-            aria-label={'Estimated memory for ' + known.length + ' practiced words'}
-            onPointerMove={point}
-            onPointerLeave={() => setHover(undefined)}
-            onClick={(e) => {
-              const id = (e.target as Element).getAttribute('data-word');
-              const row = known.find((r) => r.word.word === id);
-              if (row) onOpen(row.word);
-            }}
-          >
-            <line x1="0" x2="600" y1="206" y2="206" stroke="var(--ink)" strokeWidth="2" />
-            {stacks.map((stack, x) =>
-              stack.map(({ word }, y) => (
-                <circle
-                  key={word.word}
-                  data-word={word.word}
-                  data-cloth={clothFor(word)}
-                  className={hover === word.word ? 'on' : ''}
-                  cx={x * 30 + 15}
-                  cy={206 - size * (y + 0.62)}
-                  r={size / 2 - 1}
-                  fill="var(--cloth)"
-                />
-              )),
-            )}
-          </svg>
-          <div className="dot-axis">
-            <span>50% or less</span>
-            <span className="dot-name">
-              {active ? active.word.word + ', ' + Math.round(active.chance * 100) + '% likely' : ''}
-            </span>
-            <span>Certain</span>
-          </div>
-        </div>
         <div>
           <h3>Fading first</h3>
           <ul className="fading">
@@ -107,37 +70,109 @@ export function Memory({ words, now, onOpen }: { words: SavedWord[]; now: number
               </li>
             ))}
           </ul>
-          <small>An estimate from your review dates and results.</small>
         </div>
+        <details className="memory-chart">
+          <summary>Recall distribution</summary>
+          <p>
+            {tallest > 40
+              ? 'Taller columns mean more words at that recall estimate.'
+              : 'Each dot is a word you’ve practiced. They drift left until you review them.'}
+          </p>
+          <div className="dots">
+            <svg
+              viewBox="0 0 600 214"
+              role="img"
+              aria-label={'Estimated memory for ' + known.length + ' practiced words'}
+              onPointerMove={point}
+              onPointerLeave={() => setHover(undefined)}
+              onClick={(e) => {
+                const id = (e.target as Element).getAttribute('data-word');
+                const row = known.find((r) => r.word.word === id);
+                if (row) onOpen(row.word);
+              }}
+            >
+              <line x1="0" x2="600" y1="206" y2="206" stroke="var(--ink)" strokeWidth="2" />
+              {stacks.map((stack, x) =>
+                tallest > 40 ? (
+                  <rect
+                    key={x}
+                    x={x * 30 + 3}
+                    y={206 - (190 * stack.length) / tallest}
+                    width="24"
+                    height={(190 * stack.length) / tallest}
+                    rx="4"
+                    fill="var(--noun)"
+                  >
+                    <title>{stack.length} words</title>
+                  </rect>
+                ) : (
+                  stack.map(({ word }, y) => (
+                    <circle
+                      key={word.word}
+                      data-word={word.word}
+                      data-cloth={clothFor(word)}
+                      className={hover === word.word ? 'on' : ''}
+                      cx={x * 30 + 15}
+                      cy={206 - size * (y + 0.62)}
+                      r={size / 2 - 1}
+                      fill="var(--cloth)"
+                    />
+                  ))
+                ),
+              )}
+            </svg>
+            <div className="dot-axis">
+              <span>50% or less</span>
+              <span className="dot-name">
+                {active
+                  ? active.word.word + ', ' + Math.round(active.chance * 100) + '% likely'
+                  : ''}
+              </span>
+              <span>100%</span>
+            </div>
+          </div>
+        </details>
       </div>
     </section>
   );
 }
 
-export function Forecast({ words, now }: { words: SavedWord[]; now: number }) {
+export function Forecast({
+  words,
+  now,
+  onOpen,
+}: {
+  words: SavedWord[];
+  now: number;
+  onOpen: Open;
+}) {
   const rows = reviewForecast(words, now);
   const peak = Math.max(1, ...rows.map((r) => r.words.length));
-  const [picked, setPicked] = useState(0);
+  const [selected, setSelected] = useState<string>();
+  const row = rows.find((r) => r.day === selected) ?? rows.find((r) => r.words.length) ?? rows[0];
   const total = rows.reduce((sum, row) => sum + row.words.length, 0);
-  const row = rows[picked];
-  const next = words
-    .map((w) => getWordSRS(w, now))
-    .filter((srs) => srs.status !== 'new' && srs.dueAt > now)
-    .reduce((min, srs) => Math.min(min, srs.dueAt), Infinity);
+
+  const next = words.reduce((min, word) => {
+    const srs = getWordSRS(word, now);
+    return srs.status !== 'new' && srs.dueAt > now ? Math.min(min, srs.dueAt) : min;
+  }, Infinity);
   return (
     <section className="card forecast">
-      <h2>{total ? 'The next two weeks' : 'No reviews planned yet'}</h2>
+      <h2>The next two weeks</h2>
       <p>
         {total
-          ? total + (total === 1 ? ' review is' : ' reviews are') + ' coming up.'
-          : 'Practice a word and its next review appears here.'}
+          ? total + (total === 1 ? ' review scheduled.' : ' reviews scheduled.')
+          : Number.isFinite(next)
+            ? 'No reviews in the next 14 days.'
+            : 'Practice a word to schedule your first review.'}
         {Number.isFinite(next) && !rows[0].words.length && (
           <>
             {' '}
-            The next one is{' '}
+            Next up on{' '}
             <time dateTime={new Date(next).toISOString()}>
               {new Date(next).toLocaleString(undefined, {
-                weekday: 'long',
+                day: 'numeric',
+                month: 'short',
                 hour: 'numeric',
                 minute: '2-digit',
               })}
@@ -146,29 +181,58 @@ export function Forecast({ words, now }: { words: SavedWord[]; now: number }) {
           </>
         )}
       </p>
-      <div className="forecast-bars" role="group" aria-label="Reviews by day">
-        {rows.map(({ day, words }, i) => (
-          <button
-            key={day}
-            aria-pressed={i === picked}
-            aria-label={(i ? shortDate(day) : 'Today') + ', ' + words.length + ' reviews'}
-            onPointerEnter={() => setPicked(i)}
-            onFocus={() => setPicked(i)}
-            onClick={() => setPicked(i)}
-          >
-            <span className="bar" style={{ '--part': words.length / peak } as CSSProperties} />
+      {total > 0 && (
+        <>
+          <div className="forecast-bars" role="group" aria-label="Reviews by day">
+            {rows.map(({ day, words }, i) => {
+              const date = new Date(day + 'T12:00:00');
+              const count = words.length;
+              return (
+                <button key={day} aria-pressed={day === row.day} onClick={() => setSelected(day)}>
+                  <span className="sr-only">
+                    {i === 0 ? 'Today, ' : ''}
+                    {date.toLocaleDateString(undefined, {
+                      weekday: 'long',
+                      month: 'short',
+                      day: 'numeric',
+                    })}
+                    , {count} {count === 1 ? 'review' : 'reviews'}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="bar"
+                    style={{ '--part': count / peak } as CSSProperties}
+                  >
+                    {count > 0 && <b>{count.toLocaleString(undefined, { notation: 'compact' })}</b>}
+                  </span>
+                  <span aria-hidden="true">
+                    {date.toLocaleDateString(undefined, { weekday: 'narrow' })}
+                  </span>
+                  <strong aria-hidden="true">{date.getDate()}</strong>
+                </button>
+              );
+            })}
+          </div>
+          <div className="forecast-day" aria-live="polite">
+            <b>{row.day === rows[0].day ? 'Today' : shortDate(row.day)}</b>
             <span>
-              {new Date(day + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'narrow' })}
+              {row.words.length
+                ? row.words.length + (row.words.length === 1 ? ' word' : ' words')
+                : 'Nothing due'}
             </span>
-          </button>
-        ))}
-      </div>
-      <p className="forecast-day">
-        <b>{picked ? shortDate(row.day) : 'Today'}</b>{' '}
-        {row.words.length
-          ? row.words.length + (row.words.length === 1 ? ' word' : ' words')
-          : 'Nothing due'}
-      </p>
+            {row.words.length > 0 && (
+              <div className="word-links">
+                {row.words.slice(0, 4).map((word) => (
+                  <button key={word.word} onClick={() => onOpen(word)}>
+                    {word.word}
+                  </button>
+                ))}
+                {row.words.length > 4 && <small>+{row.words.length - 4} more</small>}
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </section>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { Check, Copy, Download, Share2 } from 'lucide-react';
+import { PngSave } from '../PngSave.tsx';
 import { usePng } from '../usePng.ts';
 
 type Message = { kind: 'error' | 'done'; text: string };
@@ -59,20 +60,10 @@ export function CardExport({
     <>
       <div className="export-actions">
         {image ? (
-          <a
-            className="btn"
-            href={image.url}
-            download={image.file.name}
-            onClick={() =>
-              setMessage({
-                kind: 'done',
-                text: 'Download requested. Check your browser’s downloads.',
-              })
-            }
-          >
+          <PngSave image={image}>
             <Download aria-hidden />
             Save PNG
-          </a>
+          </PngSave>
         ) : (
           <button className="btn" type="button" disabled>
             <Download aria-hidden />

@@ -312,6 +312,23 @@ export async function browserAccount(store: ApiStore) {
     await expect(studio.locator('.day-words')).toContainText('3/3 correct');
     await expect(studio.locator('.lifetime')).toContainText('45');
     await expect(studio.locator('.lifetime')).toContainText('100%');
+    const weekActions = studio.locator('.week-actions .btn');
+    await expect(weekActions.first()).toContainText('Save picture with words');
+    await expect(weekActions.last()).toContainText('Share weekly recap');
+    const rectangles = () =>
+      weekActions.evaluateAll((nodes) =>
+        nodes.map((node) => node.getBoundingClientRect().toJSON()),
+      );
+    const [picture, share] = await rectangles();
+    expect(share.top).toBe(picture.top);
+    expect(share.height).toBe(picture.height);
+    expect(share.left).toBeGreaterThan(picture.right);
+    await studio.setViewportSize({ width: 390, height: 820 });
+    const [mobilePicture, mobileShare] = await rectangles();
+    expect(mobileShare.left).toBe(mobilePicture.left);
+    expect(mobileShare.width).toBe(mobilePicture.width);
+    expect(mobileShare.top).toBeGreaterThan(mobilePicture.bottom);
+    await studio.setViewportSize({ width: 1280, height: 820 });
     expect(await studio.evaluate(() => localStorage.length)).toBe(0);
     expect(await studio.evaluate(async () => await indexedDB.databases())).toEqual([]);
     await worker.evaluate(() =>
@@ -328,9 +345,15 @@ export async function browserAccount(store: ApiStore) {
       }),
     );
     await bundled.getByRole('navigation').getByRole('link', { name: 'Friends' }).click();
+    await bundled.evaluate(() => {
+      Reflect.set(window, 'showSaveFilePicker', () => new Promise(() => {}));
+    });
     await click(bundled, 'Open Today recap');
     const dayDownload = bundled.waitForEvent('download');
-    await bundled.getByRole('link', { name: 'Save PNG' }).click();
+    await click(bundled, 'Save PNG');
+    const fallback = bundled.getByRole('link', { name: 'Use browser download' });
+    await expect(fallback).toBeVisible({ timeout: 1500 });
+    await fallback.click();
     const dayImage = await dayDownload;
     expect(dayImage.suggestedFilename()).toMatch(/^gloss-today-.*[.]png$/);
     expect(await dayImage.failure()).toBeNull();

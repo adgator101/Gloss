@@ -1,7 +1,7 @@
 import { accounts } from '../../../packages/account/src/account.ts';
 import { RecapPrompt } from './friends/RecapPrompt.tsx';
-import { useMemo } from 'react';
-import { ArrowRight, CalendarDays, Import, Maximize2, Plus } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowRight, CalendarDays, Import, LayoutGrid, Rows3, Maximize2, Plus } from 'lucide-react';
 import {
   studyPlan,
   MAX_FOCUS_WORDS,
@@ -104,7 +104,27 @@ interface Props extends DashboardProps, GameActions {
   onFocus: (word: SavedWord) => void;
 }
 
+const viewKey = 'glossTodayView';
+function compactView() {
+  try {
+    return sessionStorage.getItem(viewKey) === 'compact';
+  } catch {
+    return false;
+  }
+}
+
 export function Today(props: Props) {
+  const [compact, setCompact] = useState(compactView);
+  function switchView() {
+    setCompact(!compact);
+    try {
+      if (compact) sessionStorage.removeItem(viewKey);
+      else sessionStorage.setItem(viewKey, 'compact');
+    } catch {
+      // Browsers with storage disabled can still switch layouts in memory.
+    }
+  }
+
   const {
     words,
     now,
@@ -140,7 +160,7 @@ export function Today(props: Props) {
   return (
     <>
       {activity.error && <p role="alert">{activity.error}</p>}
-      <div className={next ? 'today' : 'today first-visit'}>
+      <div className={next ? 'today' : 'today first-visit'} data-compact={compact || undefined}>
         <section className="card hero" aria-label={next ? 'Review schedule' : 'Your first word'}>
           <div className="today-date">
             <h1>Today</h1>
@@ -153,10 +173,21 @@ export function Today(props: Props) {
               })}
             </span>
           </div>
+          <button className="switch-view" onClick={switchView}>
+            {compact ? (
+              <>
+                <LayoutGrid aria-hidden /> Classic view
+              </>
+            ) : (
+              <>
+                <Rows3 aria-hidden /> Compact view
+              </>
+            )}
+          </button>
           <div className="hero-copy">
             <PracticeSummary plan={plan} now={now} remaining={progress.remaining} />
           </div>
-          <ReadingNook now={now} happy={!!next && (!count || !progress.remaining)} />
+          {!compact && <ReadingNook now={now} happy={!!next && (!count || !progress.remaining)} />}
           {next ? (
             <div className="hero-actions">
               <button className="btn primary" disabled={disabled} onClick={() => onPick(next)}>

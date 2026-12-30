@@ -490,10 +490,8 @@
   color: var(--ink);
 }
 .recent-practice {
-  margin-top: 26px;
-  padding-top: 20px;
-  border-top: 1px solid var(--line);
   overflow-wrap: anywhere;
+  border-left: 5px solid var(--gold);
 }
 .recent-date,
 .recent-date div {

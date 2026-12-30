@@ -483,3 +483,14 @@ mark {
     scroll-behavior: auto !important;
   }
 }
+
+.save-status {
+  flex-basis: 100%;
+  order: 1;
+  font-size: 15px;
+}
+.save-status .link-btn {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
