@@ -271,6 +271,46 @@ describe('PostgreSQL security integration', () => {
     }
   });
 
+  it('keeps operator permissions separate and limits exact account session actions', async () => {
+    const operators = new Pool({ ...db, user: admin, max: 1 });
+    const setup = await operators.connect();
+    const user = await store.upsertGoogleUser('support-test', 'support@example.test');
+    const hash = randomBytes(32);
+    await store.createSession(user.id, hash, Date.now() + 600000, 'web');
+    try {
+      await setup.query('CREATE ROLE gloss_support NOLOGIN NOINHERIT NOBYPASSRLS');
+      await setup.query(readFileSync(new URL('../../../ops/support.sql', import.meta.url), 'utf8'));
+      await assert.rejects(pool.query("select gloss_ops.devices($1,'sessions',null)", [user.id]), {
+        code: '42501',
+      });
+      await setup.query('SET ROLE gloss_support');
+      await assert.rejects(setup.query('SELECT * FROM account_libraries'), { code: '42501' });
+      await assert.rejects(setup.query('DELETE FROM gloss_ops.audit'), { code: '42501' });
+      for (let n = 0; n < 11; n++) {
+        const { rows } = await setup.query(
+          "select gloss_ops.record_event('staff1','CASE-1','sessions','-','started') as ok",
+        );
+        assert.equal(rows[0].ok, n < 10);
+      }
+      const { rows } = await setup.query(
+        "select gloss_ops.devices($1,'sessions',null) as devices",
+        [user.id],
+      );
+      const device = rows[0].devices[0];
+      assert.deepEqual(Object.keys(device).sort(), ['created_at', 'expires_at', 'id', 'kind']);
+      await setup.query("select gloss_ops.devices($1,'revoke',$2)", [
+        crypto.randomUUID(),
+        device.id,
+      ]);
+      assert.ok(await store.getActiveSessionByHash(hash));
+      await setup.query("select gloss_ops.devices($1,'revoke',$2)", [user.id, device.id]);
+      assert.equal(await store.getActiveSessionByHash(hash), null);
+    } finally {
+      setup.release(true);
+      await operators.end();
+    }
+  });
+
   it('syncs repeated lookups in a 10,000-word account over HTTP with a single delta read', async (t) => {
     const e2e = await import(new URL('../../../e2e/sync.postgres.ts', import.meta.url).href);
     await e2e.syncLookups(store, t);
