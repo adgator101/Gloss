@@ -1,3 +1,4 @@
+import { monitorClient } from '../../../../packages/account/src/diagnostics.ts';
 import { registerApproval } from './approve.ts';
 import { UserError, userMessage } from '@gloss/core/errors';
 import { ShortcutClaims } from './shortcut.ts';
@@ -612,3 +613,5 @@ chrome.runtime.onMessage.addListener(
     return false;
   },
 );
+
+monitorClient('worker');

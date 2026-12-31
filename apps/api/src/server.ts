@@ -126,7 +126,13 @@ class HttpError extends Error {
   }
 }
 
+const diagnostic = z.strictObject({
+  surface: z.enum(['studio', 'worker', 'extension']),
+  kind: z.enum(['error', 'rejection']),
+});
 export interface ApiDeps {
+  clientFailure?: (reference: string, failure: z.infer<typeof diagnostic>) => void;
+  release?: string;
   report?: (event: FailureTrace) => void;
   fetchFn?: typeof fetch;
   verifyKey?: JWTVerifyGetKey;
@@ -328,7 +334,19 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         throw new HttpError(403, 'Origin not allowed.');
       }
 
+      if (method === 'POST' && path === '/v1/diagnostics' && deps.clientFailure) {
+        const { user, session } = await requireAuth(req);
+        await enforceRateLimit('diagnostic:' + user.id, 5, 60000);
+        const item = diagnostic.safeParse(await readJsonBody(req, 128));
+        if (!item.success) throw new HttpError(400, 'Invalid report.');
+        if ((item.data.surface === 'studio') !== (session.kind === 'web'))
+          throw new HttpError(403, 'Wrong client.');
+        deps.clientFailure(trace.reference, item.data);
+        return send(202, { ok: true });
+      }
       if (method === 'GET' && path === '/v1/health') {
+        if (deps.release && /^[a-f0-9]{40}$/.test(deps.release))
+          res.setHeader('X-Gloss-Release', deps.release);
         return send(200, {
           ok: true,
           features: {

@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: gloss-beta
+    runtime: node
+    plan: free
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --include=dev && npm run build:web
+    startCommand: npm run start:api
+    healthCheckPath: /v1/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: GLOSS_SERVE_STUDIO
+        value: "1"
+      - key: GLOSS_DB_POOL_SIZE
+        value: "4"
+      - key: GLOSS_API_ORIGIN
+        sync: false
+      - key: GLOSS_WEB_ORIGIN
+        sync: false
+      - key: GLOSS_IDLE_MAINTENANCE
+        value: "0"
+      - key: GLOSS_STUDIO_ORIGIN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: GLOSS_SESSION_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GLOSS_EXTENSION_ORIGINS
+        sync: false
+      - key: GLOSS_FIREFOX_APPROVAL
+        value: "1"

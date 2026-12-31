@@ -3,6 +3,7 @@ import { failureCode } from '@gloss/core/errors';
 
 const routes = new Set([
   '/v1/health',
+  '/v1/diagnostics',
   '/v1/friends',
   '/v1/devices',
   '/v1/auth/google/start',
@@ -19,7 +20,7 @@ const routes = new Set([
   '/v1/speech/assess',
 ]);
 
-function routeName(path: string) {
+export function routeName(path: string) {
   if (routes.has(path)) return path;
   if (path.startsWith('/v1/records/')) return '/v1/records/:id';
   if (path.startsWith('/v1/dictionary/')) return '/v1/dictionary/:word';

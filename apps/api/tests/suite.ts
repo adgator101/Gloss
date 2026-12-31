@@ -197,12 +197,14 @@ export async function startFixture(
     ...overrides,
   });
 
+  const reports: unknown[] = [];
   const failures: FailureTrace[] = [];
   const handler = createApiHandler(config, store, {
     fetchFn,
     verifyKey,
     now,
     report: (event) => failures.push(event),
+    clientFailure: (id, report) => reports.push({ id, report }),
   });
   const server: Server = createServer((req, res) => void handler(req, res));
   await new Promise<void>((resolve, reject) => {
@@ -247,6 +249,7 @@ export async function startFixture(
   }
 
   return {
+    reports,
     failures,
     base,
     config,
@@ -556,6 +559,27 @@ export function testApi(name: string, createStore: () => ApiStore) {
         durationMs: trace.durationMs,
         timestamp: trace.timestamp,
       });
+    });
+
+    it('accepts only authenticated diagnostic categories, dropping untrusted fields', async () => {
+      const send = (body: unknown, Cookie = '') =>
+        fetch(fx.base + '/v1/diagnostics', {
+          method: 'POST',
+          headers: {
+            Origin: 'https://studio.example.com',
+            Cookie,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        });
+      const report = { surface: 'studio', kind: 'error' };
+      assert.equal((await send(report)).status, 401);
+      const cookie = await fx.signIn('telemetry', 'telemetry@example.org');
+      assert.equal((await send({ ...report, url: 'private' }, cookie)).status, 400);
+      assert.equal((await send({ ...report, surface: 'worker' }, cookie)).status, 403);
+      const result = await send(report, cookie);
+      assert.equal(result.status, 202);
+      assert.deepEqual(fx.reports, [{ id: result.headers.get('X-Gloss-Request-Id'), report }]);
     });
 
     it('reports health features and enforces strict CORS allow-list', async () => {

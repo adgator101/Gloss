@@ -1,3 +1,6 @@
+import { fileURLToPath } from 'node:url';
+import { studioFiles } from './studio.ts';
+import { monitoring, metrics } from './monitoring.ts';
 import { createServer } from 'node:http';
 import { Pool } from 'pg';
 import { startMaintenance } from './maintenance.ts';
@@ -25,13 +28,48 @@ pool.on('error', () => console.error('Database connection lost.'));
 const store = new PostgresApiStore(pool);
 await store.checkRowSecurity();
 
-const handler = createApiHandler(config, store);
+const serve =
+  process.env.GLOSS_SERVE_STUDIO === '1'
+    ? studioFiles(
+        fileURLToPath(new URL('../../web/dist/', import.meta.url)),
+        fileURLToPath(new URL('../../web/vercel.json', import.meta.url)),
+      )
+    : undefined;
+const monitor = monitoring(process.env.GLOSS_SENTRY_DSN);
+const stats = metrics();
+const interval = setInterval(() => {
+  const sample = stats.flush();
+  const dropped = monitor?.takeDropped() ?? 0;
+  if (sample.requests || dropped)
+    console.info(
+      JSON.stringify({
+        ...sample,
+        dropped,
+        connections: pool.totalCount,
+        waiting: pool.waitingCount,
+      }),
+    );
+}, 60000).unref();
+const handler = createApiHandler(config, store, {
+  report: monitor?.report,
+  clientFailure: monitor?.client,
+  release: process.env.RENDER_GIT_COMMIT,
+});
+let lastActivity = 0;
 const server = createServer((req, res) => {
+  if (serve?.(req, res)) return;
+  const start = performance.now();
+  if (req.url !== '/v1/health') lastActivity = Date.now();
+  res.once('finish', () => stats.record(res.statusCode, performance.now() - start));
   void handler(req, res);
 });
 
-const stopMaintenance = startMaintenance(pool);
+const stopMaintenance = startMaintenance(
+  pool,
+  () => process.env.GLOSS_IDLE_MAINTENANCE !== '0' || Date.now() - lastActivity < 90000,
+);
 function stop() {
+  clearInterval(interval);
   stopMaintenance();
   server.close(() => void pool.end());
 }

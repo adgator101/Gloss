@@ -25,14 +25,18 @@ export async function pruneTransientRows(db: SqlClient, limit = batch) {
   return rows[0];
 }
 
-export function startMaintenance(db: SqlClient) {
+export function startMaintenance(db: SqlClient, active: () => boolean = () => true) {
   let stopped = false;
+  let backlog = true;
   let timer: NodeJS.Timeout | undefined;
   async function sweep() {
     let delay = 60_000;
     try {
-      const { entries, buckets } = await pruneTransientRows(db);
-      if (entries === batch || buckets === batch) delay = 1000;
+      if (active() || backlog) {
+        const { entries, buckets } = await pruneTransientRows(db);
+        backlog = entries === batch || buckets === batch;
+        if (backlog) delay = 1000;
+      }
     } catch {
       console.error('Gloss cache cleanup failed. Check database availability and runtime grants.');
     }

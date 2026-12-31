@@ -16,5 +16,6 @@ if (raw) {
     throw new Error('Use a single exact HTTPS Studio origin.');
 }
 export const accountBuild = {
+  __GLOSS_DIAGNOSTICS__: JSON.stringify(process.env.GLOSS_DIAGNOSTICS === '1' && !offline),
   __GLOSS_STUDIO_ORIGIN__: JSON.stringify(offline ? null : (raw ?? '')),
 };
