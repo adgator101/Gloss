@@ -46,3 +46,12 @@ gloss-wordbook*.tsv
 # Local browser test reports
 /test-results/
 /playwright-report/
+
+# Operator credentials and backup archives
+*.dump
+*.dump.gpg
+*.pem
+*.key
+*.p12
+*.pfx
+*.pgpass

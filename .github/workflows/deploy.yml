@@ -1,0 +1,52 @@
+name: Deploy verified Studio release
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        required: true
+        options: [staging, production]
+      backup_verified:
+        type: boolean
+        description: Restore tested for this target or empty new database
+        required: true
+        default: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: deploy-${{ inputs.target }}
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && inputs.backup_verified
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    environment: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Require successful checks for this exact main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh run list --workflow checks.yml --event push --branch main --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion')" = success
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build:production
+        env:
+          GLOSS_STUDIO_ORIGIN: ${{ vars.GLOSS_STUDIO_ORIGIN }}
+      - name: Run migrations as the schema owner
+        env:
+          NODE_ENV: production
+          GLOSS_MIGRATION_URL: ${{ secrets.GLOSS_MIGRATION_URL }}
+        run: npm run db:migrate
+      - name: Deploy the tested revision and verify HTTPS
+        env:
+          GLOSS_STUDIO_ORIGIN: ${{ vars.GLOSS_STUDIO_ORIGIN }}
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: node ops/deploy.mjs

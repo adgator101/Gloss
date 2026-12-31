@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "dev": "node scripts/dev-studio.mjs",
+    "ops:support": "node apps/api/src/support/cli.ts",
     "db:migrate": "node apps/api/src/migrate.ts",
     "dev:local-api": "node scripts/dev-studio.mjs --api-only",
     "dev:api": "npm run dev --workspace @gloss/api",
@@ -23,7 +24,7 @@
     "build:web": "npm run build --workspace @gloss/web",
     "typecheck": "npm run typecheck --workspace @gloss/core && npm run typecheck --workspace @gloss/api && npm run typecheck --workspace @gloss/extension && npm run typecheck --workspace @gloss/landing && npm run typecheck --workspace @gloss/web && tsc -p e2e",
     "lint": "eslint .",
-    "test": "npm run test --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present && node --test ops/*.test.mjs",
     "build:local": "node scripts/build-clients.mjs local",
     "build:production": "node scripts/build-clients.mjs production",
     "test:account": "node scripts/build-clients.mjs test",

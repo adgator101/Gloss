@@ -1,0 +1,33 @@
+name: Encrypted database backup
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 3 * * *'
+permissions:
+  contents: read
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main' && vars.GLOSS_ENABLE_BACKUPS == 'true'
+    environment: production-backup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Encrypt directly to the recovery key
+        env:
+          PGHOST: ${{ secrets.PGHOST }}
+          PGUSER: ${{ secrets.PGUSER }}
+          PGDATABASE: ${{ secrets.PGDATABASE }}
+          PGPASSWORD: ${{ secrets.PGPASSWORD }}
+          BACKUP_PUBLIC_KEY: ${{ secrets.BACKUP_PUBLIC_KEY }}
+        run: |
+          export PATH="$(find /usr/lib/postgresql -name pg_dump -printf '%h\n' | sort -V | tail -1):$PATH"
+          bash ops/backup.sh "$RUNNER_TEMP/gloss.dump.gpg"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: encrypted-database-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gloss.dump.gpg
+          if-no-files-found: error
+          retention-days: 7
