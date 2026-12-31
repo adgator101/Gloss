@@ -74,7 +74,7 @@ describe('PostgreSQL security integration', () => {
       assert.equal(
         (await setup.query('SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations')).rows[0]
           .n,
-        6,
+        7,
       );
       await assert.rejects(new PostgresApiStore(setup).checkRowSecurity(), /row security/);
     } finally {
@@ -96,7 +96,7 @@ describe('PostgreSQL security integration', () => {
       await setup.query('CREATE DATABASE gloss_fresh');
       await Promise.all([migrateDatabase(fresh), migrateDatabase(fresh)]);
       const journal = await fresh.query('SELECT hash FROM drizzle.__drizzle_migrations');
-      assert.equal(journal.rowCount, 6);
+      assert.equal(journal.rowCount, 7);
       await fresh.query("UPDATE drizzle.__drizzle_migrations SET hash = 'altered' WHERE id = 1");
       await assert.rejects(migrateDatabase(fresh), /Migration history/);
     } finally {
@@ -211,6 +211,66 @@ describe('PostgreSQL security integration', () => {
     for (const row of rows) assert.match(row.bucket_key, /^[0-9a-f]{64}$/);
   });
 
+  it('pages equal session timestamps and revokes a later device without losing the cursor', async () => {
+    const fixture = await startFixture(store);
+    const owner = new Pool({ ...db, user: admin });
+    try {
+      const Cookie = await fixture.signIn('paged', 'page@example.test');
+      const user = await store.upsertGoogleUser('paged', 'page@example.test');
+      await owner.query(
+        `INSERT INTO sessions(user_id,token_hash,created_at,expires_at,kind)
+       SELECT $1,sha256(i::text::bytea),now()-interval '1 hour',now()+interval '1 hour','extension' FROM generate_series(1,107) AS i`,
+        [user.id],
+      );
+      const url = fixture.base + '/v1/devices';
+      const headers = {
+        Cookie,
+        Origin: 'https://studio.example.com',
+        'Content-Type': 'application/json',
+      };
+      const seen = new Set<string>();
+      let next: string | undefined,
+        removed = '';
+      do {
+        const result = await fetch(url + (next ? '?before=' + next : ''), { headers });
+        assert.equal(result.status, 200);
+        const page = (await result.json()) as { devices: { id: string }[]; next?: string };
+        assert.ok(page.devices.length <= 25);
+        for (const row of page.devices) {
+          assert.ok(!seen.has(row.id));
+          seen.add(row.id);
+        }
+        next = page.next;
+        if (seen.size === 50) {
+          removed = next!;
+          assert.equal(
+            (
+              await fetch(url, {
+                headers,
+                method: 'POST',
+                body: JSON.stringify({ owner: user.id, action: 'revoke', id: removed }),
+              })
+            ).status,
+            200,
+          );
+        }
+      } while (next);
+      assert.equal(seen.size, 108);
+      assert.equal(
+        (
+          await owner.query('SELECT 1 FROM sessions WHERE id=$1 AND revoked_at IS NOT NULL', [
+            removed,
+          ])
+        ).rowCount,
+        1,
+      );
+      assert.equal((await fetch(url + '?before=bad', { headers })).status, 400);
+    } finally {
+      await owner.end();
+      await fixture.close();
+    }
+  });
+
   it('syncs repeated lookups in a 10,000-word account over HTTP with a single delta read', async (t) => {
     const e2e = await import(new URL('../../../e2e/sync.postgres.ts', import.meta.url).href);
     await e2e.syncLookups(store, t);
@@ -245,6 +305,69 @@ describe('PostgreSQL security integration', () => {
       false,
     );
     assert.equal(await store.getActiveSessionByHash(extension.tokenHash), null);
+  });
+
+  it('keeps concurrent sync writes isolated with four pooled connections', async (t) => {
+    const limited = new Pool({
+      ...db,
+      user: 'gloss_runtime',
+      max: 4,
+      connectionTimeoutMillis: 5000,
+    });
+    const api = new PostgresApiStore(limited);
+    try {
+      const users = await Promise.all(
+        Array.from({ length: 16 }, (_, i) =>
+          api.upsertGoogleUser('load' + i, 'load' + i + '@example.test'),
+        ),
+      );
+      const times: number[] = [];
+      await Promise.all(
+        users.map(async (user, i) => {
+          let prior = '';
+          for (let v = 0; v < 12; v++) {
+            const start = performance.now();
+            const iv = String(i * 100 + v).padStart(16, '0');
+            const version = await api.putLibrary(
+              user.id,
+              v,
+              {
+                index: { iv: 'i'.repeat(16), ciphertext: 'x'.repeat(160) },
+                header: v
+                  ? undefined
+                  : JSON.stringify({
+                      ownerId: user.id,
+                      format: 'gloss-library',
+                      passphraseWrap: { ciphertext: 'a'.repeat(64) },
+                    }),
+              },
+              {
+                insert: [{ kind: 'stats', iv, ciphertext: 'x'.repeat(512) }],
+                remove: prior ? [{ kind: 'stats', iv: prior }] : [],
+              },
+            );
+            assert.equal(version, v + 1);
+            const page = await api.getLibrary(user.id, v);
+            assert.deepEqual(
+              page?.records?.map((r) => r.iv),
+              [iv],
+            );
+            times.push(performance.now() - start);
+            prior = iv;
+          }
+        }),
+      );
+      times.sort((a, b) => a - b);
+      t.diagnostic(
+        '16 accounts, 192 write/read pairs, 4 connections, p95 ' +
+          times[Math.ceil(times.length * 0.95) - 1].toFixed(1) +
+          ' ms',
+      );
+      assert.ok(limited.totalCount <= 4);
+      assert.equal(limited.waitingCount, 0);
+    } finally {
+      await limited.end();
+    }
   });
 
   it('rolls back a failed conversion, isolates records and applies only the winning revision', async () => {

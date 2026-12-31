@@ -539,11 +539,16 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         }
         if (req.headers.authorization || session.kind === 'extension')
           throw new HttpError(403, 'Manage sessions on the website.');
-        if (method === 'GET')
+        if (method === 'GET') {
+          const before = z.nullable(z.uuid()).safeParse(url.searchParams.get('before'));
+          if (!before.success) throw new HttpError(400, 'Invalid device page.');
           return send(200, {
             owner: user.id,
-            devices: await store.account(user.id, (q) => q.devices(session.id)),
+            ...(await store.account(user.id, (q) =>
+              q.devices(session.id, before.data ?? undefined),
+            )),
           });
+        }
         if (origin !== config.webOrigin) throw new HttpError(403, 'Website required.');
         const parsed = deviceAction.safeParse(await readJsonBody(req, 1024));
         if (!parsed.success) throw new HttpError(400, 'Invalid account action.');

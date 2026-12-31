@@ -14,7 +14,13 @@ if (process.env.NODE_ENV === 'production' && !config.google)
   throw new Error('Configure Google sign-in and GLOSS_SESSION_KEY for production.');
 if (process.env.NODE_ENV === 'production' && config.apiOrigin !== config.webOrigin)
   throw new Error('Studio and the /v1 API must share one public origin.');
-const pool = new Pool(databaseConfig(connectionString, process.env.NODE_ENV === 'production'));
+const pool = new Pool(
+  databaseConfig(
+    connectionString,
+    process.env.NODE_ENV === 'production',
+    process.env.GLOSS_DB_POOL_SIZE,
+  ),
+);
 pool.on('error', () => console.error('Database connection lost.'));
 const store = new PostgresApiStore(pool);
 await store.checkRowSecurity();

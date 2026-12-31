@@ -60,3 +60,9 @@ test('production PostgreSQL requires verified TLS without parameter overrides', 
   assert.deepEqual(db.ssl, { rejectUnauthorized: true });
   assert.equal(db.connectionString, base);
 });
+
+test('bounds the database connection budget per instance', () => {
+  assert.equal(databaseConfig('local', false, '4').max, 4);
+  for (const invalid of ['0', '51', '3.5', '-1', 'NaN'])
+    assert.throws(() => databaseConfig('local', false, invalid));
+});

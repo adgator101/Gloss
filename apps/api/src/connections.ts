@@ -20,7 +20,10 @@ export function scopedAccount(client: SqlClient, owner: string) {
   const involved = or(eq(connections.sender, owner), eq(connections.recipient, owner));
   const mine = eq(sessions.owner, owner);
 
-  async function devices(current: string): Promise<Device[]> {
+  async function devices(
+    current: string,
+    before?: string,
+  ): Promise<{ devices: Device[]; next?: string }> {
     const rows = await db
       .select({
         id: sessions.id,
@@ -34,17 +37,24 @@ export function scopedAccount(client: SqlClient, owner: string) {
           mine,
           isNull(sessions.revoked),
           gt(sessions.expires, sql`now()`),
-          ne(sessions.kind, 'pair'),
+          sql`${sessions.kind} <> 'pair'`,
+          // Keep PostgreSQL timestamp precision even if the cursor session was revoked.
+          before
+            ? sql`(${sessions.created},${sessions.id}) < (
+            SELECT created_at,id FROM sessions WHERE user_id=${owner} AND id=${before}
+          )`
+            : undefined,
         ),
       )
-      .orderBy(desc(sessions.created))
-      .limit(100);
-    return rows.map((r) => ({
+      .orderBy(desc(sessions.created), desc(sessions.id))
+      .limit(26);
+    const devices = rows.slice(0, 25).map((r) => ({
       ...r,
       current: r.id === current,
       created: r.created.toISOString(),
       expires: r.expires.toISOString(),
     }));
+    return { devices, next: rows.length > 25 ? devices.at(-1)?.id : undefined };
   }
   async function revoke(filter: { only: string } | { except: string } | { all: true }) {
     await lockSessionOwner(client, owner);

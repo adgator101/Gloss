@@ -113,6 +113,8 @@ export function ExtensionApproval({
 export function AccountSecurity({ owner }: { owner: string }) {
   const { approved, setApproved } = useContext(Approval)!;
   const [devices, setDevices] = useState<Device[]>();
+  const [next, setNext] = useState<string>();
+  const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -120,22 +122,38 @@ export function AccountSecurity({ owner }: { owner: string }) {
   const [rotation, setRotation] = useState<Awaited<ReturnType<typeof prepareRotation>>>();
   const [recovery, setRecovery] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [cursor, setCursor] = useState<{
+    id: string;
+    owner: string;
+    revision: number;
+    approved: typeof approved;
+  }>();
+  const before =
+    cursor && cursor.owner === owner && cursor.revision === revision && cursor.approved === approved
+      ? cursor.id
+      : undefined;
   useEffect(() => {
     let live = true;
-    api<{ devices: Device[]; owner: string }>('devices')
+    api<{ devices: Device[]; owner: string; next?: string }>(
+      before ? 'devices?before=' + encodeURIComponent(before) : 'devices',
+    )
       .then((result) => {
         if (!live) return;
         if (result.owner !== owner) throw new UserError('Your account changed. Refresh Gloss.');
-        setDevices(result.devices);
+        setDevices((prior) => (before ? [...(prior ?? []), ...result.devices] : result.devices));
+        setNext(result.next);
         setLoadError('');
       })
       .catch((cause) => {
         if (live) setLoadError(userMessage(cause, 'Could not load devices.'));
+      })
+      .finally(() => {
+        if (live) setLoading(false);
       });
     return () => {
       live = false;
     };
-  }, [owner, revision, approved]);
+  }, [owner, revision, approved, before]);
   function close() {
     setPanel(undefined);
     setRotation(undefined);
@@ -236,6 +254,18 @@ export function AccountSecurity({ owner }: { owner: string }) {
           </li>
         ))}
       </ul>
+      {next && !loadError && (
+        <button
+          className="link-btn"
+          disabled={busy || loading}
+          onClick={() => {
+            setLoading(true);
+            setCursor({ id: next, owner, revision, approved });
+          }}
+        >
+          {loading ? 'Loading…' : 'Show older devices'}
+        </button>
+      )}
       {!panel ? (
         <div className="pair-actions">
           <button className="btn" disabled={busy} onClick={() => setPanel('rotate')}>

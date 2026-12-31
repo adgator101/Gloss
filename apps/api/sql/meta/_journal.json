@@ -43,6 +43,13 @@
       "when": 1798502405000,
       "tag": "006_library_pages",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798502406000,
+      "tag": "007_device_pages",
+      "breakpoints": true
     }
   ]
 }
