@@ -37,7 +37,7 @@ interface PracticeOptions {
   run: (action: () => Promise<unknown>) => Promise<boolean>;
   starterWords: (message?: string, limit?: number) => Promise<SavedWord[]>;
   selectWord: (item?: SavedWord) => void;
-  setBusy: (pending: boolean) => void;
+  savePractice: typeof recordPractice;
   updatePractice: (library: Library, sessions: PracticeSession[]) => void;
 }
 
@@ -50,7 +50,7 @@ export function practiceActions({
   run,
   starterWords,
   selectWord,
-  setBusy,
+  savePractice,
   updatePractice,
 }: PracticeOptions) {
   function start(mode: PracticeSession['mode'], pool = words, challenge = false) {
@@ -98,25 +98,21 @@ export function practiceActions({
         open({ kind: 'practice', practice: round, challenge });
         return;
       }
-      setBusy(true);
-      try {
-        const result = await recordPractice(
-          round,
-          guess,
-          words.find((w) => w.word === round.questions[0].word),
-        );
-        updatePractice(result.library, result.sessions);
-        open({
-          kind: 'practice',
-          practice: result.round,
-          challenge,
-          initialGuess: guess,
-          initialGains: result.xp,
-          startingProgress: progress,
-        });
-      } finally {
-        setBusy(false);
-      }
+
+      const result = await savePractice(
+        round,
+        guess,
+        words.find((w) => w.word === round.questions[0].word),
+      );
+
+      open({
+        kind: 'practice',
+        practice: result.round,
+        challenge,
+        initialGuess: guess,
+        initialGains: result.xp,
+        startingProgress: progress,
+      });
     });
   return { start, revisit, review, match, play, updatePractice };
 }

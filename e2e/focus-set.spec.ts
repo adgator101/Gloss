@@ -200,8 +200,8 @@ test('opening Focus directly leaves an empty library alone and hides the next-da
   await finishStarter(page, 0);
   await click(page, 'Finish word');
   await page.clock.setFixedTime(new Date(date.getTime() + 86400000 + 300000));
+  // Focus consumes the one-shot route and replaces it with /. Reloading here races that transition.
   await page.goto('/focus');
-  await page.reload();
   await expect(page.locator('h1')).toHaveText('Word 1 of 1');
   await expect(page.getByRole('main')).not.toContainText(/lucid/i);
   await expect(page.getByRole('textbox')).toBeFocused();

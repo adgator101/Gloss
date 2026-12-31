@@ -1,5 +1,6 @@
+import { createWriteGate } from './writeGate.ts';
 import { FriendNotice } from './friends/FriendNotice.tsx';
-import { userMessage } from '@gloss/core/errors';
+import { UserError, userMessage } from '@gloss/core/errors';
 import { practiceActions } from './practiceActions.ts';
 import { useStudyNavigation } from './useStudyNavigation.ts';
 import { accounts } from '../../../packages/account/src/account.ts';
@@ -72,6 +73,7 @@ export default function App() {
   const [now, setNow] = useState(Date.now);
   const activity = useWordProgress(library, now);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [exclusiveWrite] = useState(createWriteGate);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [dismissedUpdate, dismissUpdate] = useState('');
@@ -187,6 +189,32 @@ export default function App() {
     commitLibrary(next);
   }
 
+  async function write<T extends { library: Library; sessions?: PracticeSession[] }>(
+    work: () => Promise<T>,
+  ): Promise<T> {
+    return exclusiveWrite(async () => {
+      setBusy(true);
+      setError('');
+      try {
+        const result = await work();
+        if (result.sessions) updatePractice(result.library, result.sessions);
+        else commitLibrary(result.library);
+        return result;
+      } catch (cause) {
+        if (cause instanceof UserError) throw cause;
+        throw new UserError(
+          userMessage(cause, 'Could not confirm this save. Reload to check your progress.'),
+        );
+      } finally {
+        setBusy(false);
+      }
+    });
+  }
+
+  function savePractice(...args: Parameters<typeof recordPractice>) {
+    return write(() => recordPractice(...args));
+  }
+
   async function answerWord(
     round: PracticeRound,
     answer: string,
@@ -195,30 +223,19 @@ export default function App() {
   ) {
     selectWord(item);
     setNotice('');
-    setBusy(true);
-    try {
-      const result = await recordPractice(round, answer, item, evidence);
-      updatePractice(result.library, result.sessions);
-      return { round: result.round, xp: result.xp };
-    } finally {
-      setBusy(false);
-    }
+    const result = await savePractice(round, answer, item, evidence);
+    return { round: result.round, xp: result.xp };
   }
 
   async function save(data: VaultData, message = '') {
-    setBusy(true);
-    setError('');
-    try {
-      const result = await accessLibrary(
+    const result = await write(async () => ({
+      library: await accessLibrary(
         { ...currentLibrary, savedWords: data.savedWords, stats: data.stats ?? stats },
         data.practice ? mergePractice(await loadHistory(), data.practice) : undefined,
-      );
-      commitLibrary(result);
-      if (message) setNotice(message);
-      return result;
-    } finally {
-      setBusy(false);
-    }
+      ),
+    }));
+    if (message) setNotice(message);
+    return result.library;
   }
 
   async function run(action: () => Promise<unknown>) {
@@ -246,7 +263,7 @@ export default function App() {
     run,
     starterWords,
     selectWord,
-    setBusy,
+    savePractice,
     updatePractice,
   });
   const { start, revisit, review, match } = practice;
