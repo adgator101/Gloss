@@ -11,11 +11,15 @@
 | Page interaction | [pageSelection](../apps/extension/src/services/pageSelection.ts) reads the page. [usePageSelection](../apps/extension/src/services/usePageSelection.ts) handles pointer and viewport events. | Check trusted events and editable fields before acting. Keep event registration and cleanup together. |
 | Captions and preferences | [SubtitleOverlay](../apps/extension/src/components/SubtitleOverlay.tsx) owns caption timing and interaction. [useTooltipPreferences](../apps/extension/src/services/useTooltipPreferences.ts) reads preferences and local bookmarks. | Release timers and video observers on unmount. Account builds request display settings from the background worker. |
 
-## Remaining work in priority order
+## Save ordering and session history
 
-1. **Tooltip save and unlock.** Move pending saves and bookmark confirmation into one hook. First add a browser test that switches accounts while a save is waiting for unlock. Verify that a pending removal always requires another click and that an older reply cannot update a different word.
-2. **Studio writes.** Consolidate busy state, error handling and the refresh after a successful write across practice and general edits. Test a failed save, retry, and simultaneous edit from another tab. Preserve the existing conflict message and never retry a write automatically.
-3. **Device history.** Add cursor pagination to the device query and account view together. Test more than 100 sessions, identical timestamps, and revoking a session on a later page.
+- [Tooltip saves](../apps/extension/src/services/useTooltipSave.ts) bind pending writes to the original link when a linked device is locked. Changing account or selection invalidates the request. A pending removal refreshes status and requires a fresh click.
+- [Studio writes](../apps/web/src/writeGate.ts) reject overlapping actions. The same completion path applies a confirmed revision for edits, single-word answers and daily guesses. An error releases the gate without replaying the write.
+- [Device history](../apps/api/src/connections.ts) uses 25-row pages and one lookahead. The optional `before` UUID resolves to an owner-scoped PostgreSQL timestamp and ID, including when revoked between requests. Migration 007 adds the corresponding partial index.
+
+## Instance sizing
+
+Set `GLOSS_DB_POOL_SIZE` to a whole number from 1 to 50 per instance. The default is 10. Reserve connections for migrations, maintenance, monitoring and overlap during rollout before dividing the remaining database budget across replicas. The integration test uses 16 accounts, four connections and 192 database write/read pairs. Its p95 includes pool waits, transactions and row checks on synthetic records. It excludes authentication, network latency and client encryption. A separate HTTP test exercises a 10,000-word account.
 
 ## Verification
 

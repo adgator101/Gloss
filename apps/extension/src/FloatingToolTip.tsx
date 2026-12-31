@@ -1,5 +1,6 @@
-import { UserError, userMessage } from '@gloss/core/errors';
-import { accounts, autoConnect } from '../../../packages/account/src/account.ts';
+import { useTooltipSave } from './services/useTooltipSave';
+import { UserError } from '@gloss/core/errors';
+import { accounts } from '../../../packages/account/src/account.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PipFace } from './components/PipFace';
 import { SaveNotice } from './components/SaveNotice';
@@ -20,12 +21,7 @@ import { findAllVideos } from './services/subtitleService';
 import { matchingContext } from './services/selectionContext';
 import { claimShortcut, isEditableEvent } from './services/shortcut';
 import { stopSpeaking } from './services/ttsService';
-import {
-  isLookupCandidate,
-  normalizeSettings,
-  sanitizeWord,
-  wordService,
-} from './services/wordService';
+import { isLookupCandidate, normalizeSettings, sanitizeWord } from './services/wordService';
 import { currentCaption, replay, type Caption } from './services/captionService';
 import { useTooltipPreferences } from './services/useTooltipPreferences';
 import type {
@@ -47,19 +43,6 @@ interface HistorySnapshot {
   cached?: boolean;
 }
 
-interface Bookmark {
-  linkId?: string;
-  savedAt?: number;
-}
-
-interface SaveRequest extends Bookmark {
-  action: 'account_toggle';
-  entry: DictionaryEntry;
-  remove: boolean;
-  mediaTime?: number;
-  contextSentence?: string;
-}
-
 interface FloatingToolTipProps {
   onContextInvalidated?: () => void;
 }
@@ -69,13 +52,6 @@ function playbackTime(): number | undefined {
   return video?.currentTime;
 }
 
-const accessLabel = (result?: { locked?: boolean; needsLink?: boolean }) =>
-  result?.locked
-    ? result.needsLink && !autoConnect
-      ? 'Link to save'
-      : 'Unlock to save'
-    : undefined;
-
 const openGloss = () => void chrome.runtime.sendMessage({ action: 'account_open' }).catch(() => {});
 
 function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
@@ -84,10 +60,6 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
   const [wordData, setWordData] = useState<DictionaryResponse | null>(null);
   const [queriedWord, setQueriedWord] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [accessNeeded, setAccessNeeded] = useState<string>();
-  const [saving, setSaving] = useState(false);
-
   const [caption, setCaption] = useState<Caption>();
   const [replaying, setReplaying] = useState(false);
   const endReplay = useRef<(() => void) | undefined>(undefined);
@@ -95,16 +67,10 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
   const [reviewed, setReviewed] = useState<string>();
   const reviewRef = useRef(review);
   const [notice, setNotice] = useState<{ word: string; ok: boolean; locked?: boolean }>();
-  // An interrupted save waits here, in this tab only, until Gloss is unlocked.
-  const pendingSave = useRef<SaveRequest | undefined>(undefined);
   const mediaTimeRef = useRef<number | undefined>(undefined);
   const [selectionCoords, setSelectionCoords] = useState<SelectionCoords | null>(null);
   const { settings, setSettings, savedWords, updateSavedWords, tokens } =
     useTooltipPreferences(onContextInvalidated);
-  const [accountSaved, setAccountSaved] = useState<string>();
-  const [lookupUnconfirmed, setLookupUnconfirmed] = useState(false);
-  const statusRequest = useRef(0);
-  const bookmark = useRef<Bookmark>({});
   const [selectionPill, setSelectionPill] = useState<SelectionPillState | null>(null);
   const [navStack, setNavStack] = useState<HistorySnapshot[]>([]);
   const [isPinned, setIsPinned] = useState(false);
@@ -115,6 +81,19 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
   const currentSnapshotRef = useRef<HistorySnapshot | null>(null);
   const currentEntryRef = useRef<DictionaryEntry | null>(null);
   const currentContextRef = useRef<string | undefined>(undefined);
+  const {
+    saving,
+    saveError,
+    accessNeeded,
+    accountSaved,
+    lookupUnconfirmed,
+    setLookupUnconfirmed,
+    bookmark,
+    setAccountSaved,
+    resetSave,
+    handleToggleSave,
+    refreshSaveStatus,
+  } = useTooltipSave(settingsRef, currentContextRef, mediaTimeRef, updateSavedWords, openGloss);
   const navStackRef = useRef<HistorySnapshot[]>([]);
   const latestRequestIdRef = useRef(0);
   const pageAnchorRef = useRef<PageAnchor | null>(null);
@@ -158,17 +137,6 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
       endReplay.current = undefined;
       setReplaying(false);
     });
-  }, []);
-
-  const resetSave = useCallback(() => {
-    statusRequest.current++;
-    bookmark.current = {};
-    pendingSave.current = undefined;
-    setAccessNeeded(undefined);
-    setAccountSaved(undefined);
-    setLookupUnconfirmed(false);
-    setSaving(false);
-    setSaveError(null);
   }, []);
 
   const closePopup = useCallback(() => {
@@ -332,7 +300,7 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
         onContextInvalidatedRef.current?.();
       }
     },
-    [resetSave],
+    [resetSave, bookmark, setAccountSaved, setLookupUnconfirmed],
   );
 
   // StrictMode-safe go back: compute next stack outside state setter.
@@ -358,120 +326,6 @@ function FloatingToolTip({ onContextInvalidated }: FloatingToolTipProps) {
     currentSnapshotRef.current = previous;
     setIsLoading(false);
   }, [resetSave]);
-
-  const sendSave = useCallback(async (message: SaveRequest) => {
-    const id = ++statusRequest.current;
-    setSaving(true);
-    setSaveError(null);
-    try {
-      let { linkId } = message;
-      if (!linkId && !message.remove) {
-        const status = await chrome.runtime.sendMessage({
-          action: 'account_status',
-          entry: { word: message.entry.word },
-        });
-        if (id !== statusRequest.current) return;
-        if (!status?.linkId) {
-          setAccessNeeded(accessLabel(status));
-          setSaveError(status?.error || 'Check your account and try again.');
-          return;
-        }
-        linkId = status.linkId;
-      }
-      const result = await chrome.runtime.sendMessage({ ...message, linkId });
-      if (id !== statusRequest.current) return;
-      setAccessNeeded(message.remove && result?.locked ? 'Unlock to remove' : accessLabel(result));
-      if (typeof result?.saved !== 'boolean' || result.error) {
-        setSaveError(
-          result?.error || 'Gloss did not confirm the change. Reload this page and try again.',
-        );
-        return;
-      }
-      bookmark.current = { linkId, savedAt: result.savedAt };
-      setAccountSaved(result.saved ? message.entry.word : '');
-    } catch {
-      if (id === statusRequest.current)
-        setSaveError('Gloss did not respond. Refresh this page and try again.');
-    } finally {
-      if (id === statusRequest.current) setSaving(false);
-    }
-  }, []);
-
-  const refreshSaveStatus = useCallback(async (word: string) => {
-    const id = ++statusRequest.current;
-    const result = await chrome.runtime
-      .sendMessage({ action: 'account_status', entry: { word } })
-      .catch(() => undefined);
-    if (id !== statusRequest.current) return;
-    bookmark.current = { linkId: result?.linkId, savedAt: result?.savedAt };
-    setAccountSaved(result?.saved ? word : '');
-    setAccessNeeded(accessLabel(result));
-  }, []);
-
-  // Coming back to the tab after unlocking finishes the save once.
-  useEffect(() => {
-    if (!accounts) return;
-    const retry = () => {
-      if (document.visibilityState !== 'visible' || !pendingSave.current) return;
-      const message = pendingSave.current;
-      pendingSave.current = undefined;
-      if (message.remove) {
-        // After re-authentication, verify the new account's word status and
-        // leave the actual removal to a fresh click.
-        void refreshSaveStatus(message.entry.word);
-      } else void sendSave(message);
-    };
-    window.addEventListener('focus', retry);
-    document.addEventListener('visibilitychange', retry);
-    return () => {
-      window.removeEventListener('focus', retry);
-      document.removeEventListener('visibilitychange', retry);
-    };
-  }, [sendSave, refreshSaveStatus]);
-
-  const handleToggleSave = useCallback(
-    (entry: DictionaryEntry, remove = false) => {
-      setSaveError(null);
-      const shouldSaveContext = settingsRef.current.saveContextSentence !== false;
-      const meta = shouldSaveContext
-        ? {
-            contextSentence: currentContextRef.current,
-            sourceUrl: window.location.href,
-            sourceTitle: document.title,
-            mediaTime: mediaTimeRef.current,
-          }
-        : undefined;
-
-      if (accounts) {
-        if (saving) return;
-        const message: SaveRequest = {
-          ...bookmark.current,
-          action: 'account_toggle',
-          remove,
-          entry,
-          contextSentence: meta?.contextSentence,
-          mediaTime: meta?.mediaTime,
-        };
-        if (accessNeeded) {
-          // Only an explicit request to link/unlock may leave a save pending.
-          // Never replay a destructive operation after changing accounts.
-          pendingSave.current = message;
-          openGloss();
-        } else void sendSave(message);
-        return;
-      }
-      wordService
-        .toggleSavedWord(entry, { ...meta, preferredAccent: settingsRef.current.preferredAccent })
-        .then(({ list }) => {
-          updateSavedWords(list);
-        })
-        .catch((err: unknown) => {
-          const msg = userMessage(err, 'Could not save word. Please try again.');
-          setSaveError(msg);
-        });
-    },
-    [sendSave, accessNeeded, saving, updateSavedWords],
-  );
 
   async function rateWord(rating: 'again' | 'good', ms: number) {
     if (!review) return;

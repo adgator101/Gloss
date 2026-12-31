@@ -443,7 +443,18 @@ export async function browserAccount(store: ApiStore) {
     await reader.bringToFront();
     await choose('Remove');
     await choose('Save word', false);
+    // Queue a save while locked, then sign out instead of unlocking this account.
+    await worker.evaluate(() => chrome.storage.session.clear());
+    await expect(bundled.getByRole('heading', { name: 'Unlock your wordbook' })).toBeVisible();
+    await reader.bringToFront();
+    await reader.locator('span').dblclick();
+    await choose('Explain selected text with Gloss');
+    const waiting = context.waitForEvent('page');
+    await choose('Unlock to save');
+    const lockedTab = await waiting;
+    await expect(lockedTab.getByRole('heading', { name: 'Unlock your wordbook' })).toBeVisible();
     await click(bundled, 'Sign out');
+    await lockedTab.close();
     await click(bundled, 'Use a code instead');
     await expect(bundled.getByLabel('Linking code')).toBeVisible();
     expect(await worker.evaluate(() => chrome.storage.session.get('glossAccount'))).toEqual({});

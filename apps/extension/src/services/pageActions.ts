@@ -1,5 +1,5 @@
 import { UserError, userMessage } from '@gloss/core/errors';
-import { accounts, SignedOut } from '../../../../packages/account/src/account.ts';
+import { accounts, SignedOut, extensionLinkId } from '../../../../packages/account/src/account.ts';
 import { bookmarkStatus, isSafeHttpUrl, wordService } from './wordService.ts';
 import type { DictionaryEntry, ExtensionMessage } from '@gloss/core';
 
@@ -37,7 +37,15 @@ async function handle(request: PageAction, sourceUrl: string, sourceTitle?: stri
   const word = request.action === 'review_word' ? request.word : request.entry?.word;
   if (typeof word !== 'string' || !word.trim() || word.length > 200)
     throw new UserError('Invalid word.');
-  if (request.action === 'account_status') return bookmarkStatus(word);
+  if (request.action === 'account_status') {
+    const linkId = await extensionLinkId();
+    try {
+      return await bookmarkStatus(word);
+    } catch (error) {
+      if (error instanceof SignedOut) return { locked: true, needsLink: error.needsLink, linkId };
+      throw error;
+    }
+  }
   const { savedAt, linkId } = request;
   if (accounts && (typeof linkId !== 'string' || !linkId))
     throw new UserError('Look up the word again to confirm your account.');
