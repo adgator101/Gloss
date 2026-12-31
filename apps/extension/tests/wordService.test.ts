@@ -3,14 +3,63 @@ import assert from 'node:assert/strict';
 import {
   buildLookupCandidates,
   detectAccent,
+  fetchWordDetailed,
   getAudioUrl,
   getPhoneticText,
   isSafeHttpUrl,
   normalizeAudioUrl,
+  playAudioInContext,
+  stopAudioInContext,
   normalizeWiktionaryHtml,
   sanitizeWord,
 } from '../src/services/wordService.ts';
 import type { DictionaryEntry } from '../src/types/wordType.ts';
+
+it('ignores stale playback callbacks after a second pronunciation starts', async (t) => {
+  const clips: FakeAudio[] = [];
+  class FakeAudio {
+    onended: (() => void) | null = null;
+    paused = false;
+    constructor() {
+      clips.push(this);
+    }
+    play() {
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+    }
+  }
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'Audio');
+  Object.assign(globalThis, { Audio: FakeAudio });
+  t.after(() => {
+    stopAudioInContext();
+    if (original) Object.defineProperty(globalThis, 'Audio', original);
+    else Reflect.deleteProperty(globalThis, 'Audio');
+  });
+
+  const first = playAudioInContext('https://example.com/first.mp3');
+  const ended = clips[0].onended!;
+  const second = playAudioInContext('https://example.com/second.mp3');
+  assert.deepEqual(await first, { success: false, error: 'interrupted' });
+  assert.equal(clips[0].paused, true);
+  ended();
+  clips[1].onended!();
+  assert.deepEqual(await second, { success: true });
+});
+
+it('propagates cancellation while fetching spelling suggestions', async (t) => {
+  const controller = new AbortController();
+  const reason = new DOMException('Cancelled by reader', 'AbortError');
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.includes('?sl=')) {
+      controller.abort(reason);
+      throw reason;
+    }
+    return Response.json([], { status: 404 });
+  });
+  await assert.rejects(fetchWordDetailed('xyz', controller.signal), (error) => error === reason);
+});
 
 describe('buildLookupCandidates', () => {
   it('preserves original casing first and appends lowercase', () => {

@@ -220,7 +220,6 @@ export function formatInterval(days: number): string {
   return `${years}y`;
 }
 
-// The same interval in words, for sentences rather than buttons.
 export function describeInterval(days: number): string {
   const count = (value: number, unit: string) => value + ' ' + unit + (value === 1 ? '' : 's');
   if (!Number.isFinite(days) || days < 0.5) return days > 0.04 ? 'a few hours' : '10 minutes';

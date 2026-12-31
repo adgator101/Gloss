@@ -22,6 +22,8 @@
 └── PRIVACY.md       # Privacy policy & Google API Limited Use disclosure
 ```
 
+The [architecture guide](docs/architecture.md) maps Studio and extension responsibilities to source files and lists the next refactors and their regression tests.
+
 ## Application stack
 
 Gloss uses npm workspaces, React 19, TypeScript 6, Vite 8, Tailwind CSS 4 and Lucide. The Chrome and Firefox extensions use Manifest V3. Shared TypeScript modules handle SM-2 scheduling, practice, Zod validation and Web Crypto encryption.

@@ -1,4 +1,4 @@
-import { scopedAccount, type AccountQueries } from './connections.ts';
+import { lockSessionOwner, scopedAccount, type AccountQueries } from './connections.ts';
 import type { DictionaryEntry } from '@gloss/core/wordType';
 
 import {
@@ -88,6 +88,16 @@ export interface PutRecordResult {
   record: VaultRecordRow;
 }
 
+export interface SessionGrant {
+  kind: 'pair' | 'extension';
+  tokenHash: Uint8Array;
+  expiresAt: number;
+}
+
+export function canIssueSession(parent: SessionKind, next: SessionGrant['kind']) {
+  return next === 'extension' ? parent === 'pair' : parent === 'web' || parent === 'legacy';
+}
+
 export interface ApiStore {
   account?<T>(owner: string, fn: (queries: AccountQueries) => Promise<T>): Promise<T>;
   getLibraryVersion(userId: string): Promise<number | null>;
@@ -99,7 +109,7 @@ export interface ApiStore {
     patch?: LibraryPatch,
     keepSession?: string,
   ): Promise<number | null>;
-  consumePairing(hash: Uint8Array, now: number): Promise<string | null>;
+  issueSession(parentHash: Uint8Array, grant: SessionGrant, now: number): Promise<boolean>;
   upsertGoogleUser(googleSub: string, email: string): Promise<UserRow>;
   getUserById(userId: string): Promise<UserRow | null>;
   createSession(
@@ -236,14 +246,22 @@ export class PostgresApiStore implements ApiStore {
     });
   }
 
-  async consumePairing(hash: Uint8Array, now: number) {
-    return this.withSession(hash, now, async (client, session) => {
-      const result = await client.query(
-        'UPDATE sessions SET revoked_at=now() WHERE id=$1 AND revoked_at IS NULL AND expires_at>now()',
-        [session.id],
+  async issueSession(parentHash: Uint8Array, grant: SessionGrant, now: number) {
+    const issued = await this.withSession(parentHash, now, async (client, parent) => {
+      if (!parent.kind || !canIssueSession(parent.kind, grant.kind)) return false;
+      await lockSessionOwner(client, parent.userId);
+      const active = await client.query(
+        `SELECT id FROM sessions WHERE id=$1 AND revoked_at IS NULL
+         AND expires_at > clock_timestamp() FOR UPDATE`,
+        [parent.id],
       );
-      return result.rowCount === 1 ? session.userId : null;
+      if (!active.rowCount) return false;
+      if (parent.kind === 'pair')
+        await client.query('UPDATE sessions SET revoked_at=now() WHERE id=$1', [parent.id]);
+      await this.insertSession(client, parent.userId, grant.tokenHash, grant.expiresAt, grant.kind);
+      return true;
     });
+    return issued ?? false;
   }
 
   private withTenant<T>(userId: string, fn: (client: SqlClient) => Promise<T>): Promise<T> {
@@ -315,15 +333,25 @@ export class PostgresApiStore implements ApiStore {
     expiresAt: number,
     kind: SessionKind = 'web',
   ): Promise<SessionRow> {
-    return this.withTenant(userId, async (client) => {
-      const res = await client.query<{ id: string }>(
-        `INSERT INTO sessions (user_id, token_hash, expires_at,kind)
+    return this.withTenant(userId, (client) =>
+      this.insertSession(client, userId, tokenHash, expiresAt, kind),
+    );
+  }
+
+  private async insertSession(
+    client: SqlClient,
+    userId: string,
+    tokenHash: Uint8Array,
+    expiresAt: number,
+    kind: SessionKind,
+  ) {
+    const res = await client.query<{ id: string }>(
+      `INSERT INTO sessions (user_id, token_hash, expires_at,kind)
          VALUES ($1, $2, to_timestamp($3 / 1000.0),$4)
          RETURNING id`,
-        [userId, Buffer.from(tokenHash), expiresAt, kind],
-      );
-      return { id: res.rows[0].id, userId, tokenHash, expiresAt, revokedAt: null, kind };
-    });
+      [userId, Buffer.from(tokenHash), expiresAt, kind],
+    );
+    return { id: res.rows[0].id, userId, tokenHash, expiresAt, revokedAt: null, kind };
   }
 
   private withSession<T>(

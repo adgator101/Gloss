@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { LibraryPatch, LibraryRecord } from '@gloss/core/libraryRecords';
 import {
   applyMemoryPatch,
+  checkLegacyUpdate,
   splitLibraryHeader,
   restoreEnvelope,
   LibraryConflict,
@@ -9,6 +10,9 @@ import {
 } from '../src/libraryStore.ts';
 import {
   AccountLimitError,
+  canIssueSession,
+  type SessionKind,
+  type SessionGrant,
   BYTE_LIMIT,
   RECORD_LIMIT,
   RECORD_PAGE_SIZE,
@@ -54,6 +58,7 @@ export class MemoryApiStore implements ApiStore {
     if ((current?.version ?? 0) !== expected || (current?.records && !patch)) return null;
     if (typeof write === 'string' && this.split.has(userId) && !keepSession)
       throw new LibraryConflict();
+    if (current && typeof write === 'string') checkLegacyUpdate(current.envelope, write);
     const envelope =
       typeof write === 'string'
         ? write
@@ -71,11 +76,18 @@ export class MemoryApiStore implements ApiStore {
     this.libraries.set(userId, next);
     return expected + 1;
   }
-  async consumePairing(hash: Uint8Array, now: number) {
+  async issueSession(hash: Uint8Array, grant: SessionGrant, now: number) {
     const item = this.sessions.get(this.hashKey(hash));
-    if (!item || item.revokedAt !== null || item.expiresAt <= now) return null;
-    item.revokedAt = now;
-    return item.userId;
+    if (
+      !item?.kind ||
+      item.revokedAt !== null ||
+      item.expiresAt <= now ||
+      !canIssueSession(item.kind, grant.kind)
+    )
+      return false;
+    if (item.kind === 'pair') item.revokedAt = now;
+    await this.createSession(item.userId, grant.tokenHash, grant.expiresAt, grant.kind);
+    return true;
   }
   private usersBySub = new Map<string, UserRow>();
   private usersById = new Map<string, UserRow>();
@@ -116,9 +128,11 @@ export class MemoryApiStore implements ApiStore {
     userId: string,
     tokenHash: Uint8Array,
     expiresAt: number,
+    kind: SessionKind = 'web',
   ): Promise<SessionRow> {
     const row: SessionRow = {
       id: randomUUID(),
+      kind,
       userId,
       tokenHash: new Uint8Array(tokenHash),
       expiresAt,

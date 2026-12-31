@@ -16,7 +16,9 @@ const CSV_HEADERS = [
 
 const FORMULA_TRIGGER_RAW = /^[=+\-@\t\r]/;
 const FORMULA_TRIGGER_TRIMMED = /^[=+\-@]/;
-const GUARDED_FORMULA_PREFIX = /^'[=+\-@\t\r]/;
+function needsFormulaGuard(value: string): boolean {
+  return FORMULA_TRIGGER_RAW.test(value) || FORMULA_TRIGGER_TRIMMED.test(value.trimStart());
+}
 
 function isActiveWord(word: SavedWord): boolean {
   return word.deletedAt == null;
@@ -27,27 +29,21 @@ function isActiveWord(word: SavedWord): boolean {
  * when the raw value or its left-trimmed form starts with a formula trigger.
  */
 export function neutralizeCsvCell(value: string): string {
-  if (!value) return '';
-  if (FORMULA_TRIGGER_RAW.test(value) || FORMULA_TRIGGER_TRIMMED.test(value.trimStart())) {
-    return `'${value}`;
-  }
-  return value;
+  return needsFormulaGuard(value) ? `'${value}` : value;
 }
 
-/**
- * Reverse `neutralizeCsvCell` on import: strips a single leading apostrophe ONLY
- * when immediately followed by a formula trigger (`=`, `+`, `-`, `@`, `\t`, `\r`).
- * Legitimate leading apostrophes (e.g. `'tis`, `'cause`, `'hello'`) are preserved.
- */
+// Escape literal apostrophes before formula-like text so our importer can
+// remove exactly one guard, even for values that already had a guard.
+function hasGuardPrefix(value: string): boolean {
+  return value.startsWith("'") && needsFormulaGuard(value.replace(/^'+/, ''));
+}
+
 function stripFormulaGuard(value: string): string {
-  if (GUARDED_FORMULA_PREFIX.test(value)) {
-    return value.slice(1);
-  }
-  return value;
+  return hasGuardPrefix(value) ? value.slice(1) : value;
 }
 
 function quoteCsvCell(value: string): string {
-  const safe = neutralizeCsvCell(value);
+  const safe = hasGuardPrefix(value) ? `'${value}` : neutralizeCsvCell(value);
   return `"${safe.replace(/"/g, '""')}"`;
 }
 
@@ -168,7 +164,7 @@ export function exportSavedWords(
   }
 }
 
-function parseCsvRows(input: string): string[][] {
+function parseCsvRows(input: string): string[][] | null {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -191,7 +187,7 @@ function parseCsvRows(input: string): string[][] {
       continue;
     }
 
-    if (ch === '"') {
+    if (ch === '"' && field.length === 0) {
       inQuotes = true;
     } else if (ch === ',') {
       row.push(field);
@@ -212,6 +208,7 @@ function parseCsvRows(input: string): string[][] {
     }
   }
 
+  if (inQuotes) return null;
   if (field.length > 0 || row.length > 0) {
     row.push(field);
     rows.push(row);
@@ -398,7 +395,9 @@ export function parseImportedWords(
     return { words, skipped: skipped + dupes };
   }
 
-  const rows = parseCsvRows(cleaned).filter((row) =>
+  const parsedRows = parseCsvRows(cleaned);
+  if (!parsedRows) return { words: [], skipped: 0, error: 'Unclosed quoted field in CSV.' };
+  const rows = parsedRows.filter((row) =>
     row.some((cell) => cell.trim().length > 0),
   );
   if (rows.length < 2) {
@@ -451,43 +450,22 @@ export function parseImportedWords(
 
   for (let i = 1; i < rows.length; i += 1) {
     const row = rows[i];
-    const word = getCell(row, wordIdx).trim();
-    const definition = getCell(row, defIdx).trim();
-    if (!word || !definition) {
-      skipped += 1;
-      continue;
-    }
-
-    const savedAt = normalizeTimestamp(getCell(row, savedAtIdx), now);
-    const phoneticRaw = getCell(row, phoneticIdx).trim();
-    const example = getCell(row, exampleIdx).trim();
-    const contextSentence = getCell(row, contextIdx).trim();
-    const tagsRaw = getCell(row, tagsIdx).trim();
-    const notes = getCell(row, notesIdx).trim();
-    const sourceUrl = getCell(row, sourceUrlIdx).trim();
-
-    const entry: SavedWord = {
-      word,
-      phonetic: phoneticRaw || null,
-      partOfSpeech: getCell(row, posIdx).trim(),
-      definition,
-      savedAt,
-      updatedAt: savedAt,
-    };
-
-    if (example) entry.example = example;
-    if (contextSentence) entry.contextSentence = contextSentence;
-    if (tagsRaw) {
-      const tags = tagsRaw
-        .split(';')
-        .map((t) => t.trim())
-        .filter(Boolean);
-      if (tags.length > 0) entry.tags = tags;
-    }
-    if (notes) entry.notes = notes;
-    if (sourceUrl) entry.sourceUrl = sourceUrl;
-
-    if (savedWordSchema.safeParse(entry).success) valid.push(entry);
+    const entry = sanitizeImportedWord(
+      {
+        word: getCell(row, wordIdx),
+        definition: getCell(row, defIdx),
+        savedAt: getCell(row, savedAtIdx),
+        phonetic: getCell(row, phoneticIdx),
+        partOfSpeech: getCell(row, posIdx),
+        example: getCell(row, exampleIdx),
+        contextSentence: getCell(row, contextIdx),
+        tags: getCell(row, tagsIdx).split(';'),
+        notes: getCell(row, notesIdx),
+        sourceUrl: getCell(row, sourceUrlIdx),
+      },
+      now,
+    );
+    if (entry) valid.push(entry);
     else skipped += 1;
   }
 

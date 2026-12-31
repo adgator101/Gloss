@@ -154,7 +154,6 @@ function Prompt({ drill, answered }: { drill: Drill; answered: boolean }) {
   );
 }
 
-// Tell the learner what they actually picked, not only that it was wrong.
 function mixUp(drill: Drill, choice: string, words: SavedWord[]) {
   if (drill.kind === 'meaning') {
     const other = words.find((w) => w.definition === choice);

@@ -1,14 +1,3 @@
-/**
- * Performance-first subtitle detection, context capture & word hit-testing.
- * - Lazily discovers open Shadow DOM roots (throttled + MutationObserver-gated)
- *   so pages without videos pay near-zero overhead.
- * - Caches <video> and caption element lookups to keep mousemove fast.
- * - Supports YouTube, Netflix, Prime, Disney+, Hulu, Apple TV+, Video.js, Plyr,
- *   JW Player, Vidstack, Artplayer, DPlayer, Flowplayer, Clappr, MediaElement,
- *   Shaka, Bitmovin, open Shadow DOMs, native HTML5 <track> cues, and a conservative
- *   overlay fallback for custom video players.
- */
-
 const SUBTITLE_SELECTORS = [
   '.ytp-caption-segment',
   '.player-timedtext-text-container',
@@ -174,9 +163,6 @@ export function tokenizeCueLine(line: string): string[] {
   return line.trim().split(/\s+/).filter(Boolean);
 }
 
-/**
- * Truncate text to maxLen on a clean word boundary with an ellipsis.
- */
 function trimContextText(raw: string, maxLen = MAX_CONTEXT_LENGTH): string | undefined {
   const cleaned = cleanCueText(raw);
   if (!cleaned) return undefined;
@@ -187,9 +173,6 @@ function trimContextText(raw: string, maxLen = MAX_CONTEXT_LENGTH): string | und
   return `${cut.trimEnd()}…`;
 }
 
-/**
- * Extract the surrounding subtitle cue sentence for a matched element or text node.
- */
 export function extractSubtitleSentence(
   el: Element | null | undefined,
   maxLen = MAX_CONTEXT_LENGTH,
@@ -217,16 +200,10 @@ export function extractSubtitleSentence(
   return trimContextText(el.textContent ?? '', maxLen);
 }
 
-/**
- * Keyboard accessibility helper: true for keys that activate a focused subtitle token.
- */
 export function isSubtitleActivateKey(event: { key: string }): boolean {
   return event.key === 'Enter' || event.key === ' ';
 }
 
-/**
- * Keyboard accessibility helper: move focus left/right across native subtitle cue tokens.
- */
 export function focusAdjacentSubtitleToken(
   container: HTMLElement | null,
   current: HTMLElement,
@@ -276,9 +253,6 @@ function ensureDomObserver(): void {
   domObserver.observe(document.documentElement, { childList: true, subtree: true });
 }
 
-/**
- * Disconnect internal observers and clear cached DOM references.
- */
 export function disposeSubtitleService(): void {
   if (domObserver) {
     domObserver.disconnect();
@@ -334,7 +308,6 @@ function collectShadowRootsBounded(
 }
 
 function getShadowRootsIfNeeded(now: number, force: boolean): Set<ShadowRoot> {
-  // First check known player hosts (cheap selector query).
   const hasKnownHosts = document.querySelector(KNOWN_VIDEO_HOST_SELECTORS) !== null;
   const shouldRescan =
     force ||
@@ -349,7 +322,6 @@ function getShadowRootsIfNeeded(now: number, force: boolean): Set<ShadowRoot> {
   shadowScanDirty = false;
 
   const nextRoots = new Set<ShadowRoot>();
-  // Keep still-connected known roots.
   for (const root of cachedShadowRoots) {
     if (root.host.isConnected) {
       nextRoots.add(root);
@@ -382,7 +354,6 @@ export function findAllVideos(force = false): HTMLVideoElement[] {
   const ttl = cachedVideos.length > 0 ? VIDEO_CACHE_TTL_MS : EMPTY_VIDEO_CACHE_TTL_MS;
 
   if (!force && !videoCacheDirty && now - cachedVideosAt < ttl) {
-    // Drop disconnected video nodes cheaply.
     if (cachedVideos.length === 0 || cachedVideos.every((v) => v.isConnected)) {
       return cachedVideos;
     }
@@ -567,7 +538,6 @@ function findOverlayWordInsideVideo(
     const el = candidates[i];
     if (el.id === OWN_HOST_ID || el === video) continue;
 
-    // Fast non-layout checks first.
     let hasDirectText = false;
     for (let c = 0; c < el.childNodes.length; c += 1) {
       const child = el.childNodes[c];
@@ -651,7 +621,6 @@ export function findSubtitleWordAtPoint(x: number, y: number): SubtitleWordHit |
 
   const range = document.createRange();
 
-  // Fast path: known subtitle/caption selectors.
   const elements = getSubtitleElements();
   for (let i = 0; i < elements.length; i += 1) {
     const el = elements[i];
@@ -673,7 +642,6 @@ export function getActiveNativeCue(): NativeCueState | null {
   const videos = findAllVideos();
   if (videos.length === 0) return null;
 
-  // Only check native text tracks before querying DOM subtitle visibility.
   let found: NativeCueState | null = null;
   for (let i = 0; i < videos.length; i += 1) {
     const video = videos[i];

@@ -174,6 +174,12 @@ export async function practiceHistory(library: Library) {
     : decryptPractice(library.practiceVault);
 }
 
+type AccountRevision = Pick<Snapshot, 'ownerId' | 'version'>;
+
+export function isNewerRevision(current: AccountRevision | undefined, next: AccountRevision) {
+  return current?.ownerId === next.ownerId && next.version > current.version;
+}
+
 export function accountLibrary(account: Snapshot): Library {
   const { savedWords, stats } = account.data;
   return validate({

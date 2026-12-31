@@ -401,6 +401,22 @@ describe('exportService security and round-trips', () => {
     assert.equal(fromArray.skipped, 3);
   });
 
+  it('round-trips formula guards and literal apostrophes through CSV', () => {
+    for (const notes of ['  =sum', "'=literal", "''+literal", "'tis", 'two "quotes"']) {
+      const result = parseImportedWords(formatSavedWordsCsv([makeWord({ word: 'one', definition: 'first', notes })]));
+      assert.equal(result.words[0]?.notes, notes.trim());
+    }
+  });
+
+  it('rejects incomplete CSV without merging rows and preserves inch marks', () => {
+    const header = 'Word,Definition\n';
+    const broken = parseImportedWords(header + 'one,first\ntwo,"second\nthree,third');
+    assert.match(broken.error ?? '', /unclosed/i);
+    assert.deepEqual(broken.words, []);
+    const valid = parseImportedWords(header + 'inch,1" long\r\nfoot,12 inches');
+    assert.deepEqual(valid.words.map((word) => word.definition), ['1" long', '12 inches']);
+  });
+
   it('returns clean errors for malformed import data', () => {
     assert.ok(parseImportedWords('   ').error);
     assert.ok(parseImportedWords('{not valid json').error);

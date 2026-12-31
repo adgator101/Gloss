@@ -4,23 +4,16 @@ import { UserError } from '@gloss/core/errors';
 import { accounts } from '../../../../packages/account/src/account.ts';
 import { accountArea, readPractice, saveWithPractice, type Area } from './accountStorage.ts';
 import {
-  baseForm,
-  buildLookupCandidates,
   cleanSourceUrl,
   entryToSavedWord,
   getPhoneticText,
-  MAX_WORD_LENGTH,
-  normalizeAudioUrl,
-  preferAccent,
   sanitizeWord,
   type SaveWordMeta,
 } from '@gloss/core/dictionary';
-import {
-  MAX_SUGGESTIONS,
-  normalizeDatamuse,
-  normalizeFreeDictionary,
-  normalizeWiktionary,
-} from '@gloss/core/dictionarySources';
+import { getCacheStats, clearDictionaryCache } from './dictionaryCache.ts';
+import { fetchWord, fetchWordDetailed } from './dictionaryLookup.ts';
+import { normalizeSettings } from './extensionSettings.ts';
+import { canUseStorage, withStorageLock } from './extensionRuntime.ts';
 import {
   changeDailyGoal,
   deleteWordRecord,
@@ -33,550 +26,38 @@ import {
   type PracticeSession,
 } from '@gloss/core';
 import { mergeImport, mergeStats } from '@gloss/core/syncMerge';
-export * from '@gloss/core/dictionary';
 import { DEFAULT_LEARNING_STATS, DEFAULT_SETTINGS } from '../types/wordType.ts';
 import type {
-  APIErrorResponse,
-  AccentPreference,
-  CacheStats,
-  DictionaryCacheEntry,
   DictionaryEntry,
-  DictionaryResponse,
-  DictionarySource,
-  DoubleClickMode,
   ExtensionSettings,
-  FontSizeOption,
   LearningStats,
   LookupHistoryEntry,
   SRSRating,
   SavedWord,
-  ThemeMode,
 } from '../types/wordType.ts';
-import { formatSavedWordsCsv as exportFormatSavedWordsCsv } from './exportService.ts';
 import { scheduleReview, updateStatsAfterLookup, updateStatsAfterReview } from './srsService.ts';
 
-const FREE_DICTIONARY_API_URL = 'https://api.dictionaryapi.dev/api/v2/entries/en/';
-const WIKTIONARY_API_URL = 'https://en.wiktionary.org/api/rest_v1/page/definition/';
-const DATAMUSE_API_URL = 'https://api.datamuse.com/words';
+export * from '@gloss/core/dictionary';
+export { getCacheStats, clearDictionaryCache, fetchWord, fetchWordDetailed, normalizeSettings };
+export type { FetchWordOptions, FetchWordDetailedResult } from './dictionaryLookup.ts';
+export { formatSavedWordsCsv } from './exportService.ts';
+export { playAudioInContext, stopAudioInContext } from './pronunciationAudio.ts';
 
-const FREE_DICT_TIMEOUT_MS = 6_000;
-const WIKTIONARY_TIMEOUT_MS = 5_000;
-const DATAMUSE_TIMEOUT_MS = 4_000;
-const AUDIO_TIMEOUT_MS = 15_000;
-
-const DICT_CACHE_KEY = 'glossDictCache';
 const HISTORY_ENTRIES_KEY = 'glossHistoryEntries';
 const LEGACY_HISTORY_KEY = 'searchHistory';
 const SAVED_WORDS_KEY = 'savedWords';
 const SETTINGS_KEY = 'settings';
 const LEARNING_STATS_KEY = 'glossLearningStats';
 
-const MAX_CACHE_ENTRIES = 150;
-const CACHE_HIT_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-const CACHE_NOT_FOUND_TTL_MS = 10 * 60 * 1000; // 10 minutes
-
 const MAX_LEGACY_HISTORY_ITEMS = 20;
 const MAX_HISTORY_ENTRIES = 50;
 const MAX_SAVED_WORDS = 500;
 const MAX_TOMBSTONES = 500;
 
-export interface FetchWordOptions {
-  bypassCache?: boolean;
-  preferredAccent?: AccentPreference;
-  // Set while following “past of …” to its base, so it is followed once.
-  exact?: boolean;
-}
-
-export interface FetchWordDetailedResult {
-  data: DictionaryResponse;
-  source: DictionarySource;
-  cached: boolean;
-}
-
 export interface HistoryMeta extends SaveWordMeta {
   partOfSpeech?: string;
   phonetic?: string | null;
 }
-
-interface StoredDictCache {
-  entries: Record<string, DictionaryCacheEntry>;
-  hits: number;
-  misses: number;
-}
-
-const storageLocks = new Map<string, Promise<unknown>>();
-
-function withStorageLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  if (
-    globalThis.navigator?.locks &&
-    ['chrome-extension:', 'moz-extension:'].includes(globalThis.location?.protocol)
-  ) {
-    return navigator.locks.request('gloss-storage-' + key, fn);
-  }
-  const prev = storageLocks.get(key) ?? Promise.resolve();
-  const next = prev.catch(() => undefined).then(fn);
-  const tail = next.catch(() => undefined);
-  storageLocks.set(key, tail);
-  void tail.finally(() => {
-    if (storageLocks.get(key) === tail) {
-      storageLocks.delete(key);
-    }
-  });
-  return next;
-}
-
-function canUseStorage(): boolean {
-  try {
-    return typeof chrome !== 'undefined' && Boolean(chrome.runtime?.id && chrome.storage?.local);
-  } catch {
-    return false;
-  }
-}
-
-function createTimedSignal(
-  timeoutMs: number,
-  externalSignal?: AbortSignal,
-): { signal: AbortSignal; cleanup: () => void; didTimeout: () => boolean } {
-  const controller = new AbortController();
-  let timedOut = false;
-
-  const onExternalAbort = () => {
-    controller.abort(externalSignal?.reason);
-  };
-
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      controller.abort(externalSignal.reason);
-    } else {
-      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
-    }
-  }
-
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort(new DOMException('Request timed out', 'AbortError'));
-  }, timeoutMs);
-
-  return {
-    signal: controller.signal,
-    didTimeout: () => timedOut,
-    cleanup: () => {
-      clearTimeout(timer);
-      externalSignal?.removeEventListener('abort', onExternalAbort);
-    },
-  };
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof DOMException && error.name === 'AbortError';
-}
-
-let volatileCache: StoredDictCache = { entries: {}, hits: 0, misses: 0 };
-async function readDictCache(): Promise<StoredDictCache> {
-  if (accounts) return volatileCache;
-  if (!canUseStorage()) return { entries: {}, hits: 0, misses: 0 };
-  try {
-    const result = await chrome.storage.local.get(DICT_CACHE_KEY);
-    const raw = result[DICT_CACHE_KEY] as Partial<StoredDictCache> | undefined;
-    if (!raw || typeof raw !== 'object') {
-      return { entries: {}, hits: 0, misses: 0 };
-    }
-    const entries: Record<string, DictionaryCacheEntry> = {};
-    if (raw.entries && typeof raw.entries === 'object') {
-      for (const [k, v] of Object.entries(raw.entries)) {
-        if (v && typeof v === 'object' && 'data' in v && typeof v.expiresAt === 'number') {
-          entries[k] = v;
-        }
-      }
-    }
-    return {
-      entries,
-      hits: typeof raw.hits === 'number' && Number.isFinite(raw.hits) ? raw.hits : 0,
-      misses: typeof raw.misses === 'number' && Number.isFinite(raw.misses) ? raw.misses : 0,
-    };
-  } catch {
-    return { entries: {}, hits: 0, misses: 0 };
-  }
-}
-
-async function writeDictCache(cache: StoredDictCache): Promise<void> {
-  if (accounts) {
-    volatileCache = cache;
-    return;
-  }
-  if (!canUseStorage()) return;
-  await chrome.storage.local.set({ [DICT_CACHE_KEY]: cache });
-}
-
-function pruneAndCapCache(
-  entries: Record<string, DictionaryCacheEntry>,
-  now: number,
-): Record<string, DictionaryCacheEntry> {
-  const fresh: Record<string, DictionaryCacheEntry> = {};
-  for (const [k, v] of Object.entries(entries)) {
-    if (v.expiresAt > now) {
-      fresh[k] = v;
-    }
-  }
-  const keys = Object.keys(fresh);
-  if (keys.length > MAX_CACHE_ENTRIES) {
-    const toDrop = keys.length - MAX_CACHE_ENTRIES;
-    for (let i = 0; i < toDrop; i++) {
-      delete fresh[keys[i]];
-    }
-  }
-  return fresh;
-}
-
-async function getCachedLookup(wordKey: string): Promise<DictionaryCacheEntry | null> {
-  if (!canUseStorage()) return null;
-  return withStorageLock(DICT_CACHE_KEY, async () => {
-    const cache = await readDictCache();
-    const now = Date.now();
-    const entry = Object.hasOwn(cache.entries, wordKey) ? cache.entries[wordKey] : undefined;
-
-    if (!entry || entry.expiresAt <= now) {
-      if (entry) {
-        delete cache.entries[wordKey];
-      }
-      cache.misses += 1;
-      cache.entries = pruneAndCapCache(cache.entries, now);
-      await writeDictCache(cache);
-      return null;
-    }
-
-    // Refresh LRU order by deleting and re-inserting at the end.
-    delete cache.entries[wordKey];
-    const updated: DictionaryCacheEntry = {
-      ...entry,
-      hitCount: (entry.hitCount ?? 0) + 1,
-    };
-    cache.entries[wordKey] = updated;
-    cache.hits += 1;
-    await writeDictCache(cache);
-    return updated;
-  });
-}
-
-async function setCachedLookup(
-  wordKey: string,
-  data: DictionaryResponse,
-  source: DictionarySource,
-): Promise<void> {
-  if (!canUseStorage()) return;
-  const isHit = Array.isArray(data) && data.length > 0;
-  const now = Date.now();
-  const ttl = isHit ? CACHE_HIT_TTL_MS : CACHE_NOT_FOUND_TTL_MS;
-
-  await withStorageLock(DICT_CACHE_KEY, async () => {
-    const cache = await readDictCache();
-    delete cache.entries[wordKey];
-    cache.entries[wordKey] = {
-      key: wordKey,
-      data,
-      source,
-      cachedAt: now,
-      expiresAt: now + ttl,
-      hitCount: 0,
-    };
-    cache.entries = pruneAndCapCache(cache.entries, now);
-    await writeDictCache(cache);
-  });
-}
-
-export async function getCacheStats(): Promise<CacheStats> {
-  if (!canUseStorage()) return { entries: 0, approxBytes: 0, hits: 0, misses: 0 };
-  const cache = await readDictCache();
-  const now = Date.now();
-  const active = pruneAndCapCache(cache.entries, now);
-  const serialized = JSON.stringify(active);
-  const approxBytes =
-    typeof TextEncoder !== 'undefined'
-      ? new TextEncoder().encode(serialized).byteLength
-      : serialized.length * 2;
-  return {
-    entries: Object.keys(active).length,
-    approxBytes,
-    hits: cache.hits,
-    misses: cache.misses,
-  };
-}
-
-export async function clearDictionaryCache(): Promise<void> {
-  if (!canUseStorage()) return;
-  await withStorageLock(DICT_CACHE_KEY, async () => {
-    if (accounts) {
-      volatileCache = { entries: {}, hits: 0, misses: 0 };
-      return;
-    }
-    await chrome.storage.local.remove(DICT_CACHE_KEY);
-  });
-}
-
-async function fetchFreeDictionaryCandidate(
-  word: string,
-  externalSignal?: AbortSignal,
-): Promise<
-  { status: 'found'; entries: DictionaryEntry[] } | { status: 'not_found'; error: APIErrorResponse }
-> {
-  const { signal, cleanup, didTimeout } = createTimedSignal(FREE_DICT_TIMEOUT_MS, externalSignal);
-  try {
-    const response = await fetch(`${FREE_DICTIONARY_API_URL}${encodeURIComponent(word)}`, {
-      signal,
-    });
-
-    if (response.status === 429) {
-      throw new Error('Too many requests. Please wait a moment and try again.');
-    }
-
-    if (!response.ok && response.status !== 404) {
-      throw new Error(`Dictionary service returned an error (${response.status}).`);
-    }
-
-    return normalizeFreeDictionary(word, await response.json());
-  } catch (error) {
-    if (isAbortError(error) && didTimeout()) {
-      throw new Error('Free Dictionary request timed out.', { cause: error });
-    }
-    throw error;
-  } finally {
-    cleanup();
-  }
-}
-
-async function fetchWiktionaryCandidate(
-  word: string,
-  externalSignal?: AbortSignal,
-): Promise<DictionaryEntry[] | null> {
-  const { signal, cleanup, didTimeout } = createTimedSignal(WIKTIONARY_TIMEOUT_MS, externalSignal);
-  try {
-    const response = await fetch(`${WIKTIONARY_API_URL}${encodeURIComponent(word)}`, {
-      signal,
-      headers: { Accept: 'application/json' },
-    });
-
-    if (response.status === 404) {
-      return null;
-    }
-
-    if (!response.ok) {
-      throw new Error(`Wiktionary returned an error (${response.status}).`);
-    }
-
-    return normalizeWiktionary(word, await response.json());
-  } catch (error) {
-    if (isAbortError(error) && didTimeout()) {
-      throw new Error('Wiktionary request timed out.', { cause: error });
-    }
-    throw error;
-  } finally {
-    cleanup();
-  }
-}
-
-async function fetchDatamuse(
-  word: string,
-  externalSignal?: AbortSignal,
-): Promise<{ entries: DictionaryEntry[] | null; suggestions: string[] }> {
-  const { signal, cleanup, didTimeout } = createTimedSignal(DATAMUSE_TIMEOUT_MS, externalSignal);
-  try {
-    const url = `${DATAMUSE_API_URL}?sp=${encodeURIComponent(word)}&md=d&max=${MAX_SUGGESTIONS}`;
-    const response = await fetch(url, { signal });
-
-    if (!response.ok) {
-      throw new Error(`Datamuse returned an error (${response.status}).`);
-    }
-
-    return normalizeDatamuse(word, await response.json());
-  } catch (error) {
-    if (isAbortError(error) && didTimeout()) {
-      throw new Error('Datamuse request timed out.', { cause: error });
-    }
-    throw error;
-  } finally {
-    cleanup();
-  }
-}
-
-async function fetchDatamuseSuggestions(
-  word: string,
-  externalSignal?: AbortSignal,
-): Promise<string[]> {
-  const { signal, cleanup } = createTimedSignal(DATAMUSE_TIMEOUT_MS, externalSignal);
-  try {
-    const url = `${DATAMUSE_API_URL}?sl=${encodeURIComponent(word)}&max=${MAX_SUGGESTIONS}`;
-    const response = await fetch(url, { signal });
-    if (!response.ok) return [];
-    return normalizeDatamuse(word, await response.json()).suggestions;
-  } catch {
-    return [];
-  } finally {
-    cleanup();
-  }
-}
-
-const lookupWord = async (
-  rawWord: string,
-  signal?: AbortSignal,
-  options?: FetchWordOptions,
-): Promise<FetchWordDetailedResult> => {
-  const word = sanitizeWord(rawWord);
-  if (!word) {
-    throw new UserError('Please select or type a valid word.');
-  }
-  if (word.length > MAX_WORD_LENGTH) {
-    throw new UserError('Selection is too long. Please select a single word or short phrase.');
-  }
-
-  const cacheKey = word.toLowerCase();
-  if (!options?.bypassCache) {
-    const cached = await getCachedLookup(cacheKey);
-    if (cached) {
-      return {
-        data: cached.data,
-        source: 'cache',
-        cached: true,
-      };
-    }
-  }
-
-  const candidates = buildLookupCandidates(word);
-  let lastNotFound: APIErrorResponse | null = null;
-  let lastTransientError: Error | null = null;
-  let hadConfirmedNotFound = false;
-
-  const ensureNotAborted = () => {
-    if (signal?.aborted) {
-      throw new DOMException('Lookup cancelled.', 'AbortError');
-    }
-  };
-
-  // 1. Free Dictionary API (per-candidate 6s timeout)
-  for (const candidate of candidates) {
-    ensureNotAborted();
-    try {
-      const res = await fetchFreeDictionaryCandidate(candidate, signal);
-      if (res.status === 'found') {
-        await setCachedLookup(cacheKey, res.entries, 'free-dictionary');
-        return {
-          data: res.entries,
-          source: 'free-dictionary',
-          cached: false,
-        };
-      }
-      hadConfirmedNotFound = true;
-      lastNotFound = res.error;
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      lastTransientError = error instanceof Error ? error : new Error('Dictionary lookup failed.');
-    }
-  }
-
-  // 2. Wiktionary REST API fallback (5s timeout, try original + lower/first stem)
-  const wiktCandidates = candidates.slice(0, 2);
-  for (const candidate of wiktCandidates) {
-    ensureNotAborted();
-    try {
-      const entries = await fetchWiktionaryCandidate(candidate, signal);
-      const base = !options?.exact && entries && baseForm(entries);
-      if (base && base.toLowerCase() !== candidate.toLowerCase()) {
-        const found = await lookupWord(base, signal, { ...options, exact: true });
-        if (Array.isArray(found.data)) {
-          await setCachedLookup(cacheKey, found.data, 'wiktionary');
-          return found;
-        }
-      }
-      if (entries && entries.length > 0) {
-        await setCachedLookup(cacheKey, entries, 'wiktionary');
-        return {
-          data: entries,
-          source: 'wiktionary',
-          cached: false,
-        };
-      }
-      hadConfirmedNotFound = true;
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      lastTransientError = error instanceof Error ? error : new Error('Wiktionary lookup failed.');
-    }
-  }
-
-  // 3. Datamuse fallback + spelling suggestions (4s timeout)
-  let suggestions: string[] = [];
-  for (const candidate of wiktCandidates) {
-    ensureNotAborted();
-    try {
-      const dm = await fetchDatamuse(candidate, signal);
-      if (dm.entries && dm.entries.length > 0) {
-        await setCachedLookup(cacheKey, dm.entries, 'datamuse');
-        return {
-          data: dm.entries,
-          source: 'datamuse',
-          cached: false,
-        };
-      }
-      hadConfirmedNotFound = true;
-      if (dm.suggestions.length > 0 && suggestions.length === 0) {
-        suggestions = dm.suggestions;
-      }
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      lastTransientError = error instanceof Error ? error : new Error('Datamuse lookup failed.');
-    }
-  }
-
-  // If every single source suffered transient network/5xx/timeout errors, do NOT cache!
-  if (!hadConfirmedNotFound && lastTransientError) {
-    if (lastTransientError instanceof TypeError) {
-      throw new UserError('Network error. Please check your internet connection.', 'offline');
-    }
-    throw lastTransientError;
-  }
-
-  if (suggestions.length === 0 && !signal?.aborted) {
-    suggestions = await fetchDatamuseSuggestions(word, signal);
-  }
-
-  const notFound: APIErrorResponse = {
-    title: lastNotFound?.title ?? 'No Definitions Found',
-    message: lastNotFound?.message ?? `We couldn't find a definition for "${word}".`,
-    resolution:
-      lastNotFound?.resolution ?? 'Try checking the spelling or search Wiktionary / Google below.',
-    queriedWord: word,
-    ...(suggestions.length > 0 ? { suggestions } : {}),
-  };
-
-  // Only cache confirmed not-found responses when no transient errors occurred
-  if (!lastTransientError) {
-    await setCachedLookup(cacheKey, notFound, 'free-dictionary');
-  }
-
-  return {
-    data: notFound,
-    source: 'free-dictionary',
-    cached: false,
-  };
-};
-
-export async function fetchWordDetailed(
-  rawWord: string,
-  signal?: AbortSignal,
-  options?: FetchWordOptions,
-): Promise<FetchWordDetailedResult> {
-  const result = await lookupWord(rawWord, signal, options);
-  return { ...result, data: preferAccent(result.data, options?.preferredAccent) };
-}
-
-const fetchWordExplanation = async (
-  rawWord: string,
-  signal?: AbortSignal,
-  options?: FetchWordOptions,
-): Promise<DictionaryResponse> => {
-  const result = await fetchWordDetailed(rawWord, signal, options);
-  return result.data;
-};
-
-export const fetchWord = fetchWordExplanation;
 
 function normalizeHistoryEntry(item: unknown): LookupHistoryEntry | null {
   if (typeof item === 'string') {
@@ -668,7 +149,7 @@ async function captureContext(
   meta?: Pick<SaveWordMeta, 'sourceUrl' | 'sourceTitle' | 'contextSentence' | 'mediaTime'>,
 ) {
   try {
-    const result = await (db ?? (await readArea())).get(SETTINGS_KEY);
+    const result = await db.get(SETTINGS_KEY);
     const settings = result[SETTINGS_KEY] as Partial<ExtensionSettings> | undefined;
     if (settings?.saveContextSentence === false) return null;
   } catch (error) {
@@ -793,86 +274,6 @@ const clearSearchHistory = async (): Promise<void> => {
     });
   });
 };
-
-export function normalizeSettings(raw: Partial<ExtensionSettings> | undefined): ExtensionSettings {
-  const doubleClickMode: DoubleClickMode =
-    raw?.doubleClickMode === 'off' ||
-    raw?.doubleClickMode === 'alt' ||
-    raw?.doubleClickMode === 'always'
-      ? raw.doubleClickMode
-      : DEFAULT_SETTINGS.doubleClickMode;
-
-  const theme: ThemeMode =
-    raw?.theme === 'auto' || raw?.theme === 'light' || raw?.theme === 'dark'
-      ? raw.theme
-      : DEFAULT_SETTINGS.theme;
-
-  const preferredAccent: AccentPreference =
-    raw?.preferredAccent === 'us' ||
-    raw?.preferredAccent === 'uk' ||
-    raw?.preferredAccent === 'au' ||
-    raw?.preferredAccent === 'any'
-      ? raw.preferredAccent
-      : (DEFAULT_SETTINGS.preferredAccent ?? 'any');
-
-  const fontSize: FontSizeOption =
-    raw?.fontSize === 'sm' || raw?.fontSize === 'md' || raw?.fontSize === 'lg'
-      ? raw.fontSize
-      : (DEFAULT_SETTINGS.fontSize ?? 'md');
-
-  const showSynonymsCount =
-    typeof raw?.showSynonymsCount === 'number' && Number.isFinite(raw.showSynonymsCount)
-      ? Math.max(0, Math.min(20, Math.round(raw.showSynonymsCount)))
-      : (DEFAULT_SETTINGS.showSynonymsCount ?? 5);
-
-  const dailyReviewGoal =
-    typeof raw?.dailyReviewGoal === 'number' && Number.isFinite(raw.dailyReviewGoal)
-      ? Math.max(1, Math.min(200, Math.round(raw.dailyReviewGoal)))
-      : (DEFAULT_SETTINGS.dailyReviewGoal ?? 10);
-
-  const googleClientId =
-    typeof raw?.googleClientId === 'string' && raw.googleClientId.trim().length > 0
-      ? raw.googleClientId.trim()
-      : undefined;
-
-  return {
-    showSelectionButton:
-      typeof raw?.showSelectionButton === 'boolean'
-        ? raw.showSelectionButton
-        : DEFAULT_SETTINGS.showSelectionButton,
-    doubleClickMode,
-    subtitleModeEnabled:
-      typeof raw?.subtitleModeEnabled === 'boolean'
-        ? raw.subtitleModeEnabled
-        : DEFAULT_SETTINGS.subtitleModeEnabled,
-    autoPauseVideo:
-      typeof raw?.autoPauseVideo === 'boolean'
-        ? raw.autoPauseVideo
-        : DEFAULT_SETTINGS.autoPauseVideo,
-    theme,
-    autoSync:
-      typeof raw?.autoSync === 'boolean' ? raw.autoSync : (DEFAULT_SETTINGS.autoSync ?? false),
-    preferredAccent,
-    ttsFallback:
-      typeof raw?.ttsFallback === 'boolean'
-        ? raw.ttsFallback
-        : (DEFAULT_SETTINGS.ttsFallback ?? true),
-    fontSize,
-    saveContextSentence:
-      typeof raw?.saveContextSentence === 'boolean'
-        ? raw.saveContextSentence
-        : (DEFAULT_SETTINGS.saveContextSentence ?? true),
-    reviewOnLookup: raw?.reviewOnLookup !== false,
-    showSynonymsCount,
-    compactMode:
-      typeof raw?.compactMode === 'boolean'
-        ? raw.compactMode
-        : (DEFAULT_SETTINGS.compactMode ?? false),
-    dailyReviewGoal,
-    ...(googleClientId ? { googleClientId } : {}),
-    ...(typeof raw?.updatedAt === 'number' ? { updatedAt: raw.updatedAt } : {}),
-  };
-}
 
 const getSettings = async (db?: Area): Promise<ExtensionSettings> => {
   if (!canUseStorage()) return DEFAULT_SETTINGS;
@@ -1226,10 +627,6 @@ export const reviewSavedWord = async (
     { withStats: true, linkId },
   );
 
-export function formatSavedWordsCsv(words: SavedWord[]): string {
-  return exportFormatSavedWordsCsv(words);
-}
-
 export function formatEntryForCopy(entry: DictionaryEntry): string {
   const phonetic = getPhoneticText(entry);
   const parts = [phonetic ? `${entry.word} (${phonetic})` : entry.word];
@@ -1243,92 +640,8 @@ export function formatEntryForCopy(entry: DictionaryEntry): string {
   return parts.join('\n');
 }
 
-let activeAudio: HTMLAudioElement | null = null;
-let finishActiveAudio: ((result: { success: boolean; error?: string }) => void) | null = null;
-
-export function stopAudioInContext(): void {
-  if (finishActiveAudio) {
-    const finish = finishActiveAudio;
-    finishActiveAudio = null;
-    finish({ success: false, error: 'interrupted' });
-  }
-  if (activeAudio) {
-    activeAudio.onended = null;
-    activeAudio.onerror = null;
-    try {
-      activeAudio.pause();
-    } catch {
-      // Ignore pause errors during teardown.
-    }
-    activeAudio.src = '';
-    try {
-      activeAudio.load();
-    } catch {
-      // Ignore load errors during teardown.
-    }
-    activeAudio = null;
-  }
-}
-
-export function playAudioInContext(url: string): Promise<{ success: boolean; error?: string }> {
-  const normalized = normalizeAudioUrl(url);
-  if (!normalized) {
-    return Promise.resolve({ success: false, error: 'Invalid audio URL.' });
-  }
-
-  if (typeof Audio === 'undefined') {
-    return Promise.resolve({ success: false, error: 'Audio playback is unavailable.' });
-  }
-
-  stopAudioInContext();
-
-  return new Promise((resolve) => {
-    const audio = new Audio(normalized);
-    activeAudio = audio;
-    let settled = false;
-
-    const finish = (result: { success: boolean; error?: string }) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeoutId);
-      if (finishActiveAudio === finish) {
-        finishActiveAudio = null;
-      }
-      if (activeAudio === audio) {
-        audio.onended = null;
-        audio.onerror = null;
-        if (!result.success) {
-          try {
-            audio.pause();
-          } catch {
-            // Ignore pause errors during cleanup.
-          }
-          audio.src = '';
-        }
-        activeAudio = null;
-      }
-      resolve(result);
-    };
-
-    const timeoutId = setTimeout(() => {
-      finish({ success: false, error: 'Audio playback timed out' });
-    }, AUDIO_TIMEOUT_MS);
-
-    finishActiveAudio = finish;
-
-    audio.onended = () => finish({ success: true });
-    audio.onerror = () => finish({ success: false, error: 'Could not play pronunciation audio.' });
-    audio.play().catch(() => {
-      finish({
-        success: false,
-        error: 'Playback failed.',
-      });
-    });
-  });
-}
-
 export const wordService = {
-  fetchWordExplanation,
+  fetchWordExplanation: fetchWord,
   fetchWordDetailed,
   fetchWord,
   getSearchHistory,

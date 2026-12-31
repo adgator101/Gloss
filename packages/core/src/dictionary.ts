@@ -161,10 +161,6 @@ function hasDoubledFinalConsonant(stem: string): boolean {
   return last === prev && /[bcdfgklmnpqrstvwxz]/.test(last);
 }
 
-/**
- * Generate a small set of fallback lookup candidates for common English inflections
- * (e.g. "studied" -> "study", "happier" -> "happy", "wolves" -> "wolf", "running" -> "run").
- */
 export function buildLookupCandidates(word: string): string[] {
   const cleaned = word.trim();
   const lower = cleaned.toLowerCase();
@@ -180,26 +176,10 @@ export function buildLookupCandidates(word: string): string[] {
   push(cleaned);
   if (cleaned !== lower) push(lower);
 
-  // Only attempt stemming for single words.
   if (!lower.includes(' ') && lower.length > 3) {
-    // -ied -> -y (studied -> study, carried -> carry)
-    if (lower.endsWith('ied') && lower.length > 4) {
-      push(`${lower.slice(0, -3)}y`);
-    }
-
-    // -ier -> -y (happier -> happy, easier -> easy)
-    if (lower.endsWith('ier') && lower.length > 4) {
-      push(`${lower.slice(0, -3)}y`);
-    }
-
-    // -iest -> -y (happiest -> happy, easiest -> easy)
-    if (lower.endsWith('iest') && lower.length > 5) {
-      push(`${lower.slice(0, -4)}y`);
-    }
-
-    // -ies -> -y (cities -> city, studies -> study)
-    if (lower.endsWith('ies') && lower.length > 4) {
-      push(`${lower.slice(0, -3)}y`);
+    const ySuffix = ['ied', 'ier', 'iest', 'ies'].find((suffix) => lower.endsWith(suffix));
+    if (ySuffix && lower.length > ySuffix.length + 1) {
+      push(`${lower.slice(0, -ySuffix.length)}y`);
     } else if (lower.endsWith('ves') && lower.length > 4) {
       // -ves -> -f / -fe / -ve (wolves -> wolf, knives -> knife, solves -> solve)
       const stem = lower.slice(0, -3);
@@ -218,40 +198,13 @@ export function buildLookupCandidates(word: string): string[] {
       push(lower.slice(0, -1));
     }
 
-    // -ing (running -> run, making -> make, playing -> play)
-    if (lower.endsWith('ing') && lower.length > 5) {
-      const stem = lower.slice(0, -3);
-      if (hasDoubledFinalConsonant(stem)) {
-        push(stem.slice(0, -1));
-      }
-      push(stem);
-      push(`${stem}e`);
-    } else if (lower.endsWith('ed') && lower.length > 4) {
-      // -ed (stopped -> stop, baked -> bake, explained -> explain)
-      const stem = lower.slice(0, -2);
-      if (hasDoubledFinalConsonant(stem)) {
-        push(stem.slice(0, -1));
-      }
-      push(stem);
-      push(`${stem}e`);
-    } else if (lower.endsWith('est') && lower.length > 5) {
-      // -est (biggest -> big, fastest -> fast, nicest -> nice)
-      const stem = lower.slice(0, -3);
-      if (hasDoubledFinalConsonant(stem)) {
-        push(stem.slice(0, -1));
-      }
-      push(stem);
-      push(`${stem}e`);
-    } else if (lower.endsWith('er') && lower.length > 4) {
-      // -er (bigger -> big, faster -> fast, nicer -> nice)
-      const stem = lower.slice(0, -2);
-      if (hasDoubledFinalConsonant(stem)) {
-        push(stem.slice(0, -1));
-      }
+    const ending = ['ing', 'ed', 'est', 'er'].find((suffix) => lower.endsWith(suffix));
+    if (ending && lower.length > ending.length + 2) {
+      const stem = lower.slice(0, -ending.length);
+      if (hasDoubledFinalConsonant(stem)) push(stem.slice(0, -1));
       push(stem);
       push(`${stem}e`);
     } else if (lower.endsWith('ly') && lower.length > 4) {
-      // -ly (happily -> happy, quickly -> quick)
       const stem = lower.slice(0, -2);
       if (stem.endsWith('i') && stem.length > 2) {
         push(`${stem.slice(0, -1)}y`);

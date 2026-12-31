@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, MutableRefObject, PointerEvent as ReactPointerEvent } from 'react';
 import { Pin, X } from 'lucide-react';
 import { PipFace } from './PipFace';
-import type { SelectionCoords } from '../FloatingToolTip';
+import type { SelectionCoords } from '../services/pageSelection';
 import { isTtsAvailable, speakText, stopSpeaking } from '../services/ttsService';
 import { getAudioUrl, playAudioInContext } from '../services/wordService';
 import type { ThemeTokens } from '../styles/theme';
@@ -181,7 +181,6 @@ const TooltipUI = ({
     setAudioErrorState(message ? { word, message } : null);
   }, []);
 
-  // Stop active audio/TTS on unmount.
   useEffect(() => {
     return () => {
       audioRequestIdRef.current += 1;
@@ -193,7 +192,6 @@ const TooltipUI = ({
     };
   }, []);
 
-  // Re-clamp tooltip inside viewport on resize or fullscreen transitions.
   useEffect(() => {
     const syncViewport = () => {
       setViewportSize({ width: window.innerWidth, height: window.innerHeight });
@@ -352,7 +350,6 @@ const TooltipUI = ({
     onClose();
   }, [onClose, stopAllAudio]);
 
-  // Drag-by-header handlers (smooth rAF-throttled + pointer capture).
   const handleDragPointerDown = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (e.button !== 0) return;
@@ -583,7 +580,6 @@ const TooltipUI = ({
     fontFamily: 'inherit',
   };
 
-  // Screen-reader polite status announcement for loading, saved, audio, and error states.
   const liveMessage = isLoading
     ? `Looking up ${queriedWord || 'word'}…`
     : saveError

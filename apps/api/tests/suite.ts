@@ -385,6 +385,8 @@ export function testApi(name: string, createStore: () => ApiStore) {
       assert.equal((await write(alice, 0, { ...envelope, savedWords: [] })).status, 400);
       assert.equal((await write(alice, 0)).status, 200);
       assert.equal((await write(bob, 0)).status, 403);
+      const changed = { ...envelope, recoveryWrap: { ...wrap, iv: 'x'.repeat(16) } };
+      assert.equal((await write(alice, 1, changed)).status, 409);
       const updates = await Promise.all([write(alice, 1), write(alice, 1)]);
       assert.deepEqual(updates.map((r) => r.status).sort(), [200, 409]);
       const read = (await (await fetch(url, { headers: extHeaders })).json()) as {
