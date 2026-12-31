@@ -216,11 +216,42 @@ describe('PostgreSQL security integration', () => {
     await e2e.syncLookups(store, t);
   });
 
+  it('rolls back grant consumption on issuance failure and respects revocation', async () => {
+    const user = await store.upsertGoogleUser('session-grants', 'grants@example.org');
+    const now = Date.now();
+    const expiresAt = now + 60000;
+    const web = randomBytes(32);
+    const pair = { kind: 'pair' as const, tokenHash: randomBytes(33), expiresAt };
+    const extension = { kind: 'extension' as const, tokenHash: randomBytes(32), expiresAt };
+    await store.createSession(user.id, web, expiresAt);
+    assert.equal(await store.issueSession(web, pair, now), true);
+    await assert.rejects(
+      store.issueSession(pair.tokenHash, { ...extension, tokenHash: web }, now),
+      { code: '23505' },
+    );
+    assert.equal(await store.issueSession(pair.tokenHash, extension, now), true);
+    const pending = { ...pair, tokenHash: randomBytes(33) };
+    const concurrent = { ...extension, tokenHash: randomBytes(32) };
+    assert.equal(await store.issueSession(web, pending, now), true);
+    // Either operation can win the owner lock. Neither order may leave access.
+    await Promise.all([
+      store.issueSession(pending.tokenHash, concurrent, now),
+      store.account(user.id, (q) => q.revoke({ all: true })),
+    ]);
+    assert.equal(await store.getActiveSessionByHash(concurrent.tokenHash), null);
+    assert.equal(await store.getActiveSessionByHash(pending.tokenHash), null);
+    assert.equal(
+      await store.issueSession(web, { ...pair, tokenHash: randomBytes(33) }, now),
+      false,
+    );
+    assert.equal(await store.getActiveSessionByHash(extension.tokenHash), null);
+  });
+
   it('rolls back a failed conversion, isolates records and applies only the winning revision', async () => {
     const a = await store.upsertGoogleUser('large-library', 'large@example.org');
     const b = await store.upsertGoogleUser('other-library', 'other@example.org');
-    const original = 'a'.repeat(120);
-    const index = 'b'.repeat(128);
+    const original = JSON.stringify({ ownerId: a.id, payload: 'a'.repeat(120) });
+    const index = JSON.stringify({ ownerId: a.id, payload: 'b'.repeat(128) });
     const words = Array.from({ length: 10_000 }, (_, i) => ({
       kind: 'word' as const,
       iv: String(i).padStart(16, '0'),
@@ -258,9 +289,16 @@ describe('PostgreSQL security integration', () => {
   it('rejects oversized snapshots and serializes competing writes at the record limit', async () => {
     const user = await store.upsertGoogleUser('quota-test', 'quota@example.org');
     const bytes = 16 * 1024 * 1024;
-    const previous = 'a'.repeat(100);
+    const previous = JSON.stringify({ ownerId: user.id, payload: 'a'.repeat(100) });
     await store.putLibrary(user.id, 0, previous);
-    await assert.rejects(store.putLibrary(user.id, 1, 'b'.repeat(bytes + 1)), { code: '23514' });
+    await assert.rejects(
+      store.putLibrary(
+        user.id,
+        1,
+        JSON.stringify({ ownerId: user.id, payload: 'b'.repeat(bytes + 1) }),
+      ),
+      { code: '23514' },
+    );
     assert.deepEqual(await store.getLibrary(user.id), { version: 1, envelope: previous });
     const record = {
       recordId: 'overflow',

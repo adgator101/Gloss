@@ -7,6 +7,12 @@ import { friendLists } from './friendLists.ts';
 import { blocks, cards, connections, profiles, sessions, users } from './schema.ts';
 import type { SqlClient } from './store.ts';
 
+// Serialize session issuance and revocation before either reads active sessions.
+// A separate statement after acquiring this lock sees the latest committed rows.
+export async function lockSessionOwner(client: SqlClient, owner: string) {
+  await client.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [owner]);
+}
+
 // Created only within the existing tenant transaction. No pool-level queries
 // here: all ORM operations must use the connection carrying that tenant scope.
 export function scopedAccount(client: SqlClient, owner: string) {
@@ -41,6 +47,7 @@ export function scopedAccount(client: SqlClient, owner: string) {
     }));
   }
   async function revoke(filter: { only: string } | { except: string } | { all: true }) {
+    await lockSessionOwner(client, owner);
     await db
       .update(sessions)
       .set({ revoked: sql`now()` })

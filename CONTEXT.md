@@ -154,14 +154,14 @@ flowchart LR
 
 ## 3. Current Extension API Flow Map (Reference)
 
-All external requests in the extension currently run **client-side** (no backend proxy). Core orchestrator: `fetchWordDetailed` in `apps/extension/src/services/wordService.ts`.
+The extension calls dictionary providers directly through [fetchWordDetailed](apps/extension/src/services/dictionaryLookup.ts). The [dictionary cache](apps/extension/src/services/dictionaryCache.ts) uses memory in account builds and local storage in the offline build. See the [architecture guide](docs/architecture.md) for the Studio and content script boundaries.
 
 ```mermaid
 flowchart TD
-    TRIG["Triggers: FloatingToolTip.tsx / ToolBarUI.tsx / Context Menu"] --> BG["background.ts (fetch_word)"]
-    BG --> FW["wordService.ts: fetchWordDetailed()"]
-    FW --> CACHE{"chrome.storage.local<br/>LRU+TTL Cache (150 max)"}
-    CACHE -->|"Fresh HIT"| OUT["Save history + lookup stat + return"]
+    TRIG["Triggers: FloatingToolTip.tsx / Popup.tsx / Context Menu"] --> BG["background.ts (fetch_word)"]
+    BG --> FW["dictionaryLookup.ts: fetchWordDetailed()"]
+    FW --> CACHE{"dictionaryCache.ts<br/>LRU+TTL Cache (150 max)"}
+    CACHE -->|"Fresh HIT"| OUT["Record successful lookups and return"]
     CACHE -->|"MISS / bypassCache"| FD["1. Free Dictionary API (6s timeout)<br/>up to 6 stemmed candidates"]
     FD -->|"200 Entry[]"| STORE["Cache 7d + return"]
     FD -->|"404 / err"| WIK["2. Wiktionary REST API (5s timeout)<br/>first 2 candidates, English only"]

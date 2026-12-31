@@ -4,12 +4,6 @@ import { attemptXp, drillSkill, type PracticeAttempt, type SavedWord } from '@gl
 import { Link } from './Link.tsx';
 import './focusSet.css';
 
-export interface FocusSlot {
-  word: string;
-  savedAt: number;
-  attempts?: PracticeAttempt[];
-}
-
 interface FocusBarProps {
   position: number;
   size: number;

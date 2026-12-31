@@ -9,6 +9,8 @@ export function clothFor(item: Pick<SavedWord, 'partOfSpeech'>): Cloth {
   return cloths.find((name) => part === name || part.startsWith(name + ' ')) ?? 'other';
 }
 
+export const wordKey = (item: SavedWord) => item.word.trim().toLowerCase();
+
 export const isDue = (item: SavedWord, now: number) =>
   getWordSRS(item, now).status !== 'new' && isDueForReview(item, now);
 

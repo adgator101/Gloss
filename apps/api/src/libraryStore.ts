@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   recordKinds,
   recordLimits,
@@ -11,10 +12,19 @@ export class AccountLimitError extends Error {}
 export class LibraryConflict extends Error {}
 export type LibraryWrite = string | { index: { iv: string; ciphertext: string }; header?: string };
 
-export function splitLibraryHeader(envelope: string) {
+function libraryHeader(envelope: string) {
   const { payload, ...header } = JSON.parse(envelope);
   if (!payload || !header.ownerId) throw new LibraryConflict();
-  return JSON.stringify({ ...header, format: 'gloss-library' });
+  return { ...header, format: 'gloss-library' };
+}
+
+export function splitLibraryHeader(envelope: string) {
+  return JSON.stringify(libraryHeader(envelope));
+}
+
+// A legacy conversion may change the format and payload only.
+export function checkLegacyUpdate(original: string, next: string) {
+  if (!isDeepStrictEqual(libraryHeader(original), libraryHeader(next))) throw new LibraryConflict();
 }
 
 export function restoreEnvelope(header: string | null, index: string) {
@@ -107,7 +117,7 @@ async function lockRevision(
   userId: string,
   expected: number,
   partitioned: boolean,
-  compact: boolean,
+  readOriginal: boolean,
 ) {
   const { rows } = await client.query<
     Usage & { key_header: string | null; original: string | null }
@@ -117,7 +127,7 @@ async function lockRevision(
             key_header, CASE WHEN key_header IS NULL AND $4 THEN envelope END AS original
      FROM account_libraries
      WHERE user_id=$1 AND version=$2 AND (NOT partitioned OR $3) FOR UPDATE`,
-    [userId, expected, partitioned, compact],
+    [userId, expected, partitioned, readOriginal],
   );
   return rows[0];
 }
@@ -155,9 +165,10 @@ export async function writeLibrary(
   if (supplied && (!patch || (expected && !rotate))) throw new LibraryConflict();
   if (compact && (!expected || !patch || rotate)) throw new LibraryConflict();
   const locked =
-    expected === 0 ? undefined : await lockRevision(client, userId, expected, !!patch, compact);
+    expected === 0 ? undefined : await lockRevision(client, userId, expected, !!patch, !rotate);
   if (expected && !locked) return null;
   if (locked?.key_header && !compact && !rotate) throw new LibraryConflict();
+  if (locked && typeof write === 'string') checkLegacyUpdate(locked.original!, write);
   const usage = locked ?? emptyUsage();
   // Split an older snapshot only under its revision lock. Routine writes
   // never supply credentials and cannot replace an existing key header.

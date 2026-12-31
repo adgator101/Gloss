@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import './studio.css';
 import { accounts } from '../../../packages/account/src/account.ts';
-import { AccountGate } from './Account.tsx';
+import { AccountGate } from './AccountGate.tsx';
 import App from './App.tsx';
 import { upgradeAddress } from './route.ts';
 

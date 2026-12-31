@@ -438,7 +438,7 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
       if (method === 'POST' && path === '/v1/auth/pair') {
         if (origin !== config.webOrigin || req.headers.authorization)
           throw new HttpError(403, 'Use the Gloss website to link an extension.');
-        const { user, session } = await requireAuth(req);
+        const { user, session, tokenHash } = await requireAuth(req);
         if (session.kind === 'extension')
           throw new HttpError(403, 'Use the Gloss website to link an extension.');
         const hasBody =
@@ -451,12 +451,16 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
           throw new HttpError(403, 'Installation approval unavailable.');
         await enforceRateLimit('pair:' + user.id, 5, 60_000);
         const code = randomBytes(24).toString('base64url');
-        await store.createSession(
-          user.id,
-          pairingHash(code, installation),
-          now() + 120_000,
-          'pair',
+        const issued = await store.issueSession(
+          tokenHash,
+          {
+            kind: 'pair',
+            tokenHash: pairingHash(code, installation),
+            expiresAt: now() + 120_000,
+          },
+          now(),
         );
+        if (!issued) throw new HttpError(401, 'Session expired or revoked.');
         return send(200, { code });
       }
       if (method === 'POST' && path === '/v1/auth/redeem') {
@@ -476,11 +480,18 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         const installation = verifier
           ? { origin, challenge: sha256(verifier).toString('base64url') }
           : undefined;
-        const userId = await store.consumePairing(pairingHash(code, installation), now());
-        if (!userId) throw new HttpError(401, 'Linking code expired or already used.');
         const token = (installation ? 'fx.' : '') + randomBytes(32).toString('base64url');
         const digest = installation ? installationHash(origin, token) : sha256(token);
-        await store.createSession(userId, digest, now() + 30 * 86400000, 'extension');
+        const issued = await store.issueSession(
+          pairingHash(code, installation),
+          {
+            kind: 'extension',
+            tokenHash: digest,
+            expiresAt: now() + 30 * 86400000,
+          },
+          now(),
+        );
+        if (!issued) throw new HttpError(401, 'Linking code expired or already used.');
         return send(200, { token });
       }
       if (
