@@ -37,9 +37,21 @@ const serve =
     : undefined;
 const monitor = monitoring(process.env.GLOSS_SENTRY_DSN);
 const stats = metrics();
+const shareMetrics = process.env.GLOSS_SUPPORT_METRICS === '1';
 const interval = setInterval(() => {
   const sample = stats.flush();
   const dropped = monitor?.takeDropped() ?? 0;
+  if (shareMetrics && (sample.requests || dropped)) {
+    void pool
+      .query('SELECT public.gloss_record_window($1,$2,$3,$4,$5)', [
+        sample.requests,
+        sample.errors,
+        sample.slow,
+        sample.meanMs,
+        dropped,
+      ])
+      .catch(() => console.warn('Could not record aggregate service metrics.'));
+  }
   if (sample.requests || dropped)
     console.info(
       JSON.stringify({
@@ -59,7 +71,11 @@ let lastActivity = 0;
 const server = createServer((req, res) => {
   if (serve?.(req, res)) return;
   const start = performance.now();
-  if (req.url !== '/v1/health') lastActivity = Date.now();
+  if (req.url?.split('?')[0] === '/v1/health') {
+    void handler(req, res);
+    return;
+  }
+  lastActivity = Date.now();
   res.once('finish', () => stats.record(res.statusCode, performance.now() - start));
   void handler(req, res);
 });

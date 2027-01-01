@@ -283,7 +283,21 @@ describe('PostgreSQL security integration', () => {
       await assert.rejects(pool.query("select gloss_ops.devices($1,'sessions',null)", [user.id]), {
         code: '42501',
       });
+      await assert.rejects(pool.query('SELECT * FROM gloss_ops.minutes'), { code: '42501' });
+      await pool.query(
+        'SELECT public.gloss_record_window(8,1,2,100,0), public.gloss_record_window(12,0,1,50,1)',
+      );
+      await assert.rejects(pool.query('SELECT public.gloss_record_window(1,2,0,20,0)'));
       await setup.query('SET ROLE gloss_support');
+      assert.deepEqual(
+        (
+          await setup.query(
+            'SELECT sum(requests)::int AS traffic,sum(elapsed_ms)::int AS elapsed FROM gloss_ops.minutes',
+          )
+        ).rows,
+        [{ traffic: 20, elapsed: 1400 }],
+      );
+      await assert.rejects(setup.query('DELETE FROM gloss_ops.minutes'), { code: '42501' });
       await assert.rejects(setup.query('SELECT * FROM account_libraries'), { code: '42501' });
       await assert.rejects(setup.query('DELETE FROM gloss_ops.audit'), { code: '42501' });
       for (let n = 0; n < 11; n++) {

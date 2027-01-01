@@ -38,7 +38,7 @@ export default defineConfig([
     languageOptions: { globals: globals.node },
   },
   {
-    files: ['e2e/firefox/*.js'],
+    files: ['ops/dashboard/*.mjs', 'e2e/firefox/*.js'],
     extends: [js.configs.recommended],
     languageOptions: {
       globals: { ...globals.browser, ...globals.webextensions },

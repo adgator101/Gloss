@@ -25,6 +25,7 @@ jobs:
       - run: npm run build:test-extension
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+      - run: npm run test:superadmin
       - run: npm run test:extension
       - run: npm run test:firefox
       - run: npm run test:account

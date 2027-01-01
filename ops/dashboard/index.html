@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en" data-mode="__MODE__" data-expires="__EXPIRY__">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Gloss · Operations</title>
+    <link rel="icon" href="/icon.png" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.mjs"></script>
+  </head>
+  <body>
+    <aside>
+      <div class="brand">
+        <img alt="" width="38" height="38" src="/icon.png" />Gloss <small>Ops</small>
+      </div>
+      <nav aria-label="Support tools">
+        <button data-page="overview" aria-current="page">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" /></svg
+          >Overview
+        </button>
+        <button data-page="sessions">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M12 17H3V4h17v5M8 17v4m-4 0h7M15 12h7v10h-7z" /></svg
+          >Sessions
+        </button>
+        <button data-page="trace">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <circle cx="10" cy="10" r="7" />
+            <path d="m15 15 6 6M10 7v3m0 3h.01" /></svg
+          >Error lookup
+        </button>
+      </nav>
+      <div class="note">
+        <strong id="mode"></strong>
+        <p id="detail"></p>
+      </div>
+    </aside>
+    <main>
+      <header>
+        <label for="case">Support case</label
+        ><input
+          autocomplete="off"
+          id="case"
+          placeholder="CASE-42"
+          required
+          pattern="CASE-[0-9]{1,12}"
+          maxlength="17"
+        /><span id="badge"></span>
+      </header>
+      <div class="content">
+        <div class="row">
+          <h1 tabindex="-1">Service overview</h1>
+          <button id="refresh">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 10a8 8 0 1 0 0 5m0-11v6h-6" /></svg
+            >Refresh
+          </button>
+        </div>
+        <p id="message" role="status"></p>
+        <section id="overview" hidden>
+          <div class="row">
+            <p id="updated"></p>
+            <strong class="good">Database reachable</strong>
+          </div>
+          <div class="metrics">
+            <article>
+              <h2>API requests</h2>
+              <b id="requests"></b>
+              <p>Last 60 minutes</p>
+            </article>
+            <article>
+              <h2>Avg. response</h2>
+              <b id="mean"></b>
+              <p>Across requests</p>
+            </article>
+            <article>
+              <h2>Server errors</h2>
+              <b id="errors"></b>
+              <p id="rate"></p>
+            </article>
+            <article>
+              <h2>Slow requests</h2>
+              <b id="slow"></b>
+              <p>1 second or longer</p>
+            </article>
+          </div>
+          <div class="panels">
+            <article>
+              <div class="row">
+                <h2>Request volume</h2>
+                <small>Per minute</small>
+              </div>
+              <div id="chart"></div>
+              <div class="row" id="times"></div>
+              <p id="summary"></p>
+            </article>
+            <article>
+              <h2>Database estimates</h2>
+              <dl id="tables"></dl>
+              <p>Approximate row counts</p>
+            </article>
+          </div>
+        </section>
+        <section id="sessions" hidden>
+          <p>Check the newest 100 active sessions for one verified account.</p>
+          <form>
+            <label for="owner">Account support ID</label
+            ><input
+              id="owner"
+              placeholder="Paste the account UUID"
+              pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}"
+              required
+              autocomplete="off"
+              maxlength="36"
+            /><button class="primary">Find sessions</button>
+          </form>
+          <div id="devices"></div>
+        </section>
+        <section id="trace" hidden>
+          <p>Find a single sanitized report from the last seven days.</p>
+          <form>
+            <label for="reference">Error reference</label
+            ><input
+              id="reference"
+              required
+              autocomplete="off"
+              pattern="[0-9a-f]{20}"
+              maxlength="20"
+              placeholder="20 lowercase hexadecimal characters"
+            /><button class="primary">Look up error</button>
+          </form>
+          <div id="report"></div>
+        </section>
+      </div>
+    </main>
+    <dialog aria-labelledby="warning">
+      <h2 id="warning">Revoke access?</h2>
+      <p id="target"></p>
+      <form method="dialog">
+        <button value="cancel" autofocus>Cancel</button
+        ><button class="danger" value="confirm">Revoke access</button>
+      </form>
+    </dialog>
+  </body>
+</html>
