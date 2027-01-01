@@ -10,7 +10,7 @@
 
 ```text
 ├── apps/
-│   ├── api/         # @gloss/api       — Phase 4 backend (Postgres+RLS schema, auth, E2EE sync, dictionary/AI/speech)
+│   ├── api/         # @gloss/api       — Phase 4 backend (Postgres+RLS schema, auth, encrypted sync, dictionary/AI/speech)
 │   ├── extension/   # @gloss/extension — Chrome & Firefox MV3 browser extension (v0.0.1-beta)
 │   ├── web/         # @gloss/web       — The Gloss app, bundled and standalone
 │   └── landing/     # @gloss/landing   — Public marketing website (Vercel root: apps/landing)
@@ -18,7 +18,7 @@
 │   ├── account/     # Shared account client and account encryption
 │   ├── core/        # @gloss/core      — Dictionary, SM-2, practice, validation, Drive and encryption
 │   └── backup-ui/   # @gloss/backup-ui — Shared React backup and recovery controls
-├── CONTEXT.md       # Full vision, API flow map, security/E2EE architecture & phase roadmap
+├── CONTEXT.md       # Full vision, API flow map, security architecture & phase roadmap
 └── PRIVACY.md       # Privacy policy & Google API Limited Use disclosure
 ```
 
@@ -37,13 +37,13 @@ PostgreSQL is the source of truth for accounts and sessions. The clients encrypt
 
 [PostgreSQL storage](apps/api/README.md#how-the-account-library-scales) separates words, practice sessions, activity days, totals, lookup history and encrypted index pages. Routine saves send only the encrypted index, changed records and removal identifiers along with the owner and revision. New devices download the current library once. Progress includes lifetime counters, up to 371 days of activity and the latest 250 practice sessions. Lookup history keeps up to 50 recent entries during capture. Only successful dictionary matches while the library is available count as lookups. Gloss does not collect a separate stream of product usage events.
 
-**Upgrading a development checkout** requires restarting `npm run dev` to apply the new schema and reloading the rebuilt extension. Refresh open reading tabs to pick up the new selection logic. The next successful save converts an older account. Older builds cannot open a converted library.
+**Upgrading a development checkout** requires restarting `npm run dev` to apply the new schema and reloading the rebuilt extension. Refresh open reading tabs to pick up the new selection logic. Open the website to update an older account once. Older builds cannot open a converted library.
 
 | Where | What is there |
 | --- | --- |
 | PostgreSQL | Encrypted library records, accounts, sessions, optional friend profiles and shared cards, public dictionary cache |
 | Extension session storage | A revocable session token and display settings, cleared when the browser closes |
-| Extension IndexedDB | Session-bound unlock key and a wrapped, revocable hosted authorization with a non-exportable device key |
+| Extension IndexedDB | Wrapped, revocable hosted authorization with a non-exportable device key |
 | Older installations | Words saved before accounts existed, until you import them |
 
 The code for browser-only storage and Google Drive sync remains for that import and for regression tests. Account builds never save words that way. The released beta still does.
@@ -59,22 +59,30 @@ npm ci
 npm run dev
 ```
 
-Open [Gloss](http://localhost:5173) and choose **Continue with local account**. Create a passphrase and save the recovery key. The development launcher runs Vite, a loopback API on 8787 and a private socket-only PostgreSQL cluster under `$XDG_STATE_HOME/gloss-studio` (default `~/.local/state/gloss-studio`). Ctrl+C stops the services and preserves this database. It ignores `DATABASE_URL`. The two fixed test accounts are accessible to local processes. Only run it on a trusted workstation. The deployable API has no local login route.
+Open [Gloss](http://localhost:5173) and choose **Continue with local account**. The development launcher runs Vite, a loopback API on 8787 and a private socket-only PostgreSQL cluster under `$XDG_STATE_HOME/gloss-studio` (default `~/.local/state/gloss-studio`). Ctrl+C stops the services and preserves this database. It ignores `DATABASE_URL`. The two fixed test accounts are accessible to local processes. Only run it on a trusted workstation. The deployable API has no local login route.
 
-If Vite is already running on localhost port 5173, run `npm run dev:local-api` in another terminal. Running only `dev:web` requires an API at 127.0.0.1 port 8787. For live Google sign-in and hosted accounts, use the [API setup](apps/api/README.md#postgresql-setup).
+To run Studio and the API separately, use `npm run dev:api` and `npm run dev:web` in separate terminals. Studio proxies to 127.0.0.1 on port 8787. With no `DATABASE_URL`, the API starts the same private PostgreSQL database as `npm run dev`. If the local API is already running, the command reports that and exits. No second API process is needed.
+
+For a configured database, follow the [API setup](apps/api/README.md#postgresql-setup). The API development command reads the shell first, then `apps/api/.env`, then the repository root `.env`. Restart after editing these files. Use `npm run dev:local-api` to force the private database and ignore both files.
 
 For local Chromium, run `npm run build:local` and load `apps/extension/dist` unpacked. The Linux launcher allows the exact ID for that path. Use the local account for the following steps.
 
-<a id="use-captured-words-in-studio"></a>
+### Signing in
+
+Sign in with Google to open your wordbook and progress on the web. A private development build uses a local account. Gloss manages the encryption keys for synced data, so the service can read that data. Sign out when you finish on a shared computer.
+
+**Upgrading an existing wordbook** takes one step on the website. Enter your old passphrase or recovery key and choose **Update and continue**. The browser opens the old data locally and saves it with account-managed encryption. This signs out other sessions. Reconnect your extensions after the update. If you lose both old secrets before migrating, Gloss cannot open your previous library.
+
+**Encrypted backup** remains optional. Store the backup passphrase or recovery key separately from the downloaded file. Google sign-in cannot recover that file.
 
 ### Use captured words in Gloss
 
-1. Open the extension popup. Local Chromium connects automatically. Local Firefox uses website approval. In a hosted build choose **Connect with Gloss**, sign in on the website and approve **Connect extension**. Return to the popup to unlock. Chrome offers a two-minute code as a fallback.
-2. Unlock again after restarting the browser. The hosted extension remembers its authorization for up to 30 days. Sign out or revoke it from **Account → Devices & security** on the web.
-3. Select a word on a page and choose Pip. Pick the meaning that fits and choose **Save word**. Gloss keeps the sentence you selected it in, and a YouTube link keeps its video and time. When prompted, choose **Link to save** or **Unlock to save**. Keep the card open, finish in the new tab and return to your page. If a reply gets lost, **Try saving again** checks the wordbook and keeps an existing entry. **Remove** is a separate action.
+1. Open the extension popup. Local Chromium connects automatically. Local Firefox uses website approval. In a hosted build choose **Connect with Gloss**, sign in on the website and approve **Connect extension**. Chrome offers a two-minute code as a fallback.
+2. The hosted extension remembers its authorization for up to 30 days. Sign out or revoke it from **Account → Devices & security** on the web.
+3. Select a word on a page and choose Pip. Pick the meaning that fits and choose **Save word**. Gloss keeps the sentence you selected it in, and a YouTube link keeps its video and time. When prompted, choose **Link to save** or **Open Gloss to save**. Keep the card open, finish in the new tab and return to your page. If a reply gets lost, **Try saving again** checks the wordbook and keeps an existing entry. **Remove** is a separate action.
    - In a video, hold **Alt** (**Option** on Mac) and click a caption word. The selectable copy of native captions only appears while you hold the key. Ordinary playback clicks stay with the player. The card shows the whole line. Choose another word to select the phrase between them, then **Look up**. **Replay line** plays the line again and stops at its end. It is available on YouTube and on players with standard caption tracks. With nothing selected, the lookup shortcut (Ctrl+Shift+E, or Command+Shift+E on Mac) opens the caption on screen, so you can do this from the keyboard.
    - When you look up a saved word that is due, Pip asks what it means first. Choose **Show meaning**, then **I knew it** or **I forgot**. It counts as a flashcard review. **Skip to the full definition** records nothing. Turn this off in the popup with **Let me recall words that are due**.
-4. Open **Account** in the top bar to edit your display name, change your daily goal, make an encrypted backup, import a file or sign out. **Lock this tab** on the web requires your passphrase or recovery key again in that tab. The popup’s **Account and backups** opens this page in the extension.
+4. Open **Account** in the top bar to edit your display name, change your daily goal, make an encrypted backup, import a file or sign out. The popup’s **Account and backups** opens this page in the extension.
 5. For an older installation, use **Account → Import previous browser data** on the original origin or in the original extension profile. Check the account and count before confirming. The old copy remains intact. You can also restore an encrypted backup.
 
 ### Friends, trophies and recap cards
@@ -164,6 +172,8 @@ Choose **More practice → Start daily session** on Today. Each session starts w
 
 ### Deploying Gloss
 
+See [beta hosting and backups](docs/operations.md) for a no-VPS trial, deployment checks, encrypted backups and optional Sentry reporting. Hosting and scheduled backups require separate configuration.
+
 Serve the app and proxy `/v1/*` to the API on the same HTTPS origin. Pages have real addresses such as `/wordbook`, so serve `index.html` for any path that is not a file. `apps/web/vercel.json` does this on Vercel. Configure the exact installed extension origins on the server. Set `GLOSS_STUDIO_ORIGIN` to the public HTTPS app origin without a trailing slash and run `npm run build:production`. This builds the app, both extensions and the landing site and runs the artifact checks. The standalone static files alone cannot provide account access. A build with no configured extension origin cannot link to an account. See [deployment checks](SECURITY.md#before-release).
 
 The [Studio deployment and extension linking plan](docs/studio-deployment.md) covers staging, production setup, store identities, and the Firefox rollout.
@@ -174,11 +184,11 @@ The [Studio deployment and extension linking plan](docs/studio-deployment.md) co
 npm ci
 
 # Run apps individually
-npm run dev:api          # Requires DATABASE_URL and API configuration
+npm run dev:api          # Private PostgreSQL by default, configured API with DATABASE_URL
 npm run dev:extension
 npm run dev:landing
 npm run dev:web
-npm run start:api
+npm run start:api        # Requires DATABASE_URL in the environment
 
 # Verify everything
 npm run typecheck        # core, api, extension, landing, web and E2E tests
