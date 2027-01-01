@@ -1,7 +1,5 @@
 # Gloss — Monorepo Context, Product Vision & Master Plan
 
-Use short, purpose-based branches such as `feature/device-history`, `fix/studio-save-recovery` or `ci/release-preflight`. Keep P0 and P1 as issue priorities. Start independent work from updated `main`. For a dependent change, target the preceding branch for review so each diff contains one change. After a parent merges, retarget the child to main and verify its diff. If the parent was squashed, replay only the child commits onto current main.
-
 This file is the **single source of truth** for designers, developers, and AI assistants working on **Gloss** inside this monorepo:
 - `packages/core` (`@gloss/core`) — shared Chrome-free types, SM-2, dictionary normalization, sync merges, validation, export/import and encrypted vaults
 - `packages/backup-ui` (`@gloss/backup-ui`) — shared backup and recovery dialogs for the extension and the app
