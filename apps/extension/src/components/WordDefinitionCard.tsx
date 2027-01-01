@@ -37,7 +37,6 @@ export interface WordDefinitionCardProps {
   audioError?: string | null;
   lookupUnconfirmed?: boolean;
   saveError?: string | null;
-  // Link or unlock directly from the definition when the account needs it.
   saveLabel?: string;
   saving?: boolean;
   isSaved?: boolean;

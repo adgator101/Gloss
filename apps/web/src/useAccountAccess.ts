@@ -8,14 +8,12 @@ import {
   api,
   identity,
   inspectAccount,
-  prepareAccount,
-  unlockAccount,
+  migrateAccount,
   extensionSignOutWarning,
   linkExtension,
   autoConnect,
   SignedOut,
   ACCOUNT_CHANGE,
-  type Profile,
 } from '../../../packages/account/src/account.ts';
 
 declare const __GLOSS_LOCAL_FRIENDS__: boolean;
@@ -23,8 +21,7 @@ declare const __GLOSS_LOCAL_FRIENDS__: boolean;
 type Access =
   | { stage: 'loading' | 'offline' }
   | { stage: 'signin'; development: boolean }
-  | Awaited<ReturnType<typeof inspectAccount>>
-  | { stage: 'confirm'; profile: Profile; setup: Awaited<ReturnType<typeof prepareAccount>> };
+  | Awaited<ReturnType<typeof inspectAccount>>;
 
 function isReturnPage(page: string | null) {
   return page === 'link' || page === 'account' || page === 'friends';
@@ -121,14 +118,24 @@ export function useAccountAccess() {
       if (document.visibilityState === 'visible')
         void identity()
           .then((user) => {
-            if (live && user.id !== profile.id) location.reload();
+            if (
+              live &&
+              (user.id !== profile.id || user.browserSession?.id !== profile.browserSession?.id)
+            )
+              location.reload();
           })
           .catch((err) => {
             if (live && err instanceof SignedOut) location.reload();
           });
     };
+    const expiresAt = profile.browserSession?.expiresAt;
+    const timer =
+      expiresAt && expiresAt > Date.now()
+        ? window.setTimeout(() => location.reload(), expiresAt - Date.now())
+        : undefined;
     window.addEventListener('focus', verify);
     return () => {
+      window.clearTimeout(timer);
       live = false;
       window.removeEventListener('focus', verify);
     };
@@ -150,19 +157,13 @@ export function useAccountAccess() {
           return;
         }
         apply(await inspectAccount());
-      } else if (access.stage === 'create') {
-        if (value !== data.get('repeat')) throw new UserError('The passphrases do not match.');
-        const setup = await prepareAccount(access.profile.id, value);
-        setAccess({ stage: 'confirm', profile: access.profile, setup });
-      } else if (access.stage === 'confirm') {
-        await access.setup.finish();
-        setAccess({ stage: 'ready', profile: access.profile });
-      } else if (access.stage === 'unlock') {
-        await unlockAccount(
-          access.profile.id,
+      } else if (access.stage === 'migrate' && !embedded) {
+        await migrateAccount(
+          access.profile,
           recovery ? { recoveryKey: value.trim() } : { passphrase: value },
         );
-        setAccess({ stage: 'ready', profile: access.profile });
+        notifySignIn();
+        location.reload();
       } else if (access.stage === 'offline') location.reload();
     } catch (err) {
       setError(userMessage(err, 'Unable to reach Gloss.'));

@@ -42,7 +42,7 @@ export function SaveNotice({
         {ok
           ? `Saved “${word}”`
           : locked
-            ? 'Gloss is locked, so nothing was saved.'
+            ? 'Open Gloss to check your connection, then save again.'
             : `Could not save “${word}”.`}
       </span>
       {locked && (
@@ -58,7 +58,7 @@ export function SaveNotice({
             cursor: 'pointer',
           }}
         >
-          Unlock
+          Open Gloss
         </button>
       )}
     </div>

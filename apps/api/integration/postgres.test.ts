@@ -138,7 +138,7 @@ describe('PostgreSQL security integration', () => {
 
   if (process.env.GLOSS_TEST_FIREFOX === '1') {
     it(
-      'approves and unlocks two clean Firefox installations without registering their IDs',
+      'connects two clean Firefox installations without registering their IDs',
       { timeout: 120000 },
       async () => {
         const e2e = await import(new URL('../../../e2e/firefox/account.mjs', import.meta.url).href);
@@ -154,6 +154,14 @@ describe('PostgreSQL security integration', () => {
       async () => {
         const e2e = await import(new URL('../../../e2e/account.postgres.ts', import.meta.url).href);
         await e2e.browserAccount(store);
+      },
+    );
+    it(
+      'migrates existing wordbooks once and opens them with sign-in alone',
+      { timeout: 90000 },
+      async () => {
+        const e2e = await import(new URL('../../../e2e/accountMigration.ts', import.meta.url).href);
+        await e2e.accountMigration(store);
       },
     );
     it(
@@ -182,6 +190,10 @@ describe('PostgreSQL security integration', () => {
         Origin: 'https://studio.example.com',
         Cookie: cookie.split('=')[0] + '=' + token,
       };
+      const me = await fetch(fixture.base + '/v1/auth/me', {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      assert.deepEqual(await me.json(), { user: { id: user.id, email: user.email } });
       assert.equal((await fetch(fixture.base + '/v1/devices', { headers })).status, 403);
       assert.equal(
         (await fetch(fixture.base + '/v1/auth/pair', { method: 'POST', headers })).status,

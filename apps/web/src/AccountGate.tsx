@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { userMessage } from '@gloss/core/errors';
 import { firefox, studioOrigin } from '../../../packages/account/src/account.ts';
 import { invitation } from './friends/invite.ts';
-import { ApprovalProvider, ExtensionApproval } from './AccountSecurity.tsx';
+import { ApprovalProvider } from './AccountSecurity.tsx';
 import { AccountProfile } from './accountProfile.ts';
 import { useAccountAccess } from './useAccountAccess.ts';
 import { embedded } from './library.ts';
@@ -62,9 +62,7 @@ function AccountAccess({ children }: { children: ReactNode }) {
       ? ['Link this extension', 'Link extension']
       : ['Sign in to Gloss', signInLabel],
     offline: ['Unable to open Gloss', 'Retry'],
-    create: ['Protect your wordbook', 'Create recovery key'],
-    confirm: ['Keep your recovery key', 'Create wordbook'],
-    unlock: ['Unlock your wordbook', 'Unlock'],
+    migrate: ['Update your wordbook', 'Update and continue'],
   }[stage];
   return (
     <main className="account-gate">
@@ -73,28 +71,23 @@ function AccountAccess({ children }: { children: ReactNode }) {
           <img width="34" height="34" alt="" src="./favicon.svg" />
           Gloss
         </div>
-        <Pip mood={error ? 'retry' : stage === 'confirm' ? 'happy' : 'ready'} />
+        <Pip mood={error ? 'retry' : 'ready'} />
       </div>
       <div className="gate-content">
-        {(stage === 'create' || stage === 'confirm') && (
-          <strong className="setup-step">
-            Wordbook setup · Step {stage === 'create' ? 1 : 2} of 2
-          </strong>
-        )}
         <h1>{title}</h1>
         {invitation() && (
           <p>
-            Someone invited you to be friends on Gloss. You’ll see their name after you unlock. You
+            Someone invited you to be friends on Gloss. You’ll see their name after you sign in. You
             decide whether to send a request.
           </p>
         )}
-        {profile && <p>{profile.email}</p>}
-        {profile && stage === 'unlock' && !embedded && route() === 'link' && (
-          <div className="account-block">
-            <ExtensionApproval owner={profile.id}>
-              Approve this browser extension here. Unlock inside the extension to start saving.
-            </ExtensionApproval>
-          </div>
+        {profile && (
+          <p className="signed-in">
+            <CheckCircle2 size={16} />
+            <span>
+              Signed in as <strong>{profile.email}</strong>
+            </span>
+          </p>
         )}
         <form
           className="editor"
@@ -112,7 +105,7 @@ function AccountAccess({ children }: { children: ReactNode }) {
               <>
                 <p>
                   Sign in on the website and select <strong>Connect extension</strong>. Return here
-                  to unlock your wordbook.
+                  to start saving words.
                 </p>
                 <a
                   className="link-btn"
@@ -142,82 +135,50 @@ function AccountAccess({ children }: { children: ReactNode }) {
             ) : (
               <p>
                 {development
-                  ? 'This development account saves your encrypted wordbook in PostgreSQL on this computer.'
-                  : 'Practice your saved words on the web and in the extension. Your encrypted wordbook travels with your account.'}
+                  ? 'Continue to your private development account on this computer.'
+                  : 'Sync your words and progress across devices. Gloss manages encryption and can access your synced data.'}
               </p>
             ))}
-          {stage === 'create' && (
-            <>
-              <p>
-                Create a passphrase of at least 12 characters. Gloss encrypts your words, notes and
-                progress before saving them to your account.
-              </p>
-              <label>
-                Passphrase
-                <input
-                  name="secret"
-                  type={reveal ? 'text' : 'password'}
-                  minLength={12}
-                  required
-                  autoComplete="new-password"
-                />
-              </label>
-              <label>
-                Confirm passphrase
-                <input
-                  name="repeat"
-                  type={reveal ? 'text' : 'password'}
-                  required
-                  autoComplete="new-password"
-                />
-              </label>
-            </>
-          )}
-          {stage === 'confirm' && (
-            <>
-              <p>
-                Save this key somewhere safe. If you lose both the key and your passphrase, Gloss
-                cannot recover your wordbook.
-              </p>
-              <label>
-                Recovery key
-                <input
-                  readOnly
-                  value={access.setup.recoveryKey}
-                  onFocus={(e) => e.target.select()}
-                />
-              </label>
-              <label className="acknowledge">
-                <input required type="checkbox" /> I saved my recovery key
-              </label>
-            </>
-          )}
-          {stage === 'unlock' && (
-            <>
-              <label>
-                {recovery ? 'Recovery key' : 'Passphrase'}
-                <input
-                  key={String(recovery)}
-                  type={reveal ? 'text' : 'password'}
-                  name="secret"
-                  autoComplete={recovery ? 'off' : 'current-password'}
-                  required
-                />
-              </label>
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => {
-                  setRecovery(!recovery);
-                  setReveal(false);
-                  setError('');
-                }}
-              >
-                Use {recovery ? 'passphrase' : 'recovery key'}
-              </button>
-            </>
-          )}
-          {(stage === 'create' || stage === 'unlock') && (
+          {stage === 'migrate' &&
+            (embedded ? (
+              <>
+                <p>
+                  Update your existing wordbook once on the website, then reconnect this extension.
+                </p>
+                <a
+                  className="btn primary"
+                  href={studioOrigin + '/link'}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open Gloss
+                </a>
+              </>
+            ) : (
+              <>
+                <p>
+                  Enter your old {recovery ? 'recovery key' : 'passphrase'} once. After this update,
+                  signing in opens your words and progress on every device.
+                </p>
+                <p>
+                  Gloss will manage encryption and can access synced data. Your old secret stays on
+                  this device. Other sessions will sign out.
+                </p>
+                <label>
+                  {recovery ? 'Recovery key' : 'Passphrase'}
+                  <input
+                    key={String(recovery)}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    type={reveal ? 'text' : 'password'}
+                    name="secret"
+                    autoComplete={recovery ? 'off' : 'current-password'}
+                    required
+                  />
+                </label>
+              </>
+            ))}
+          {stage === 'migrate' && !embedded && (
             <button
               type="button"
               className="link-btn reveal"
@@ -229,9 +190,24 @@ function AccountAccess({ children }: { children: ReactNode }) {
             </button>
           )}
           {error && <p role="alert">{error}</p>}
-          {stage !== 'loading' && !(embedded && stage === 'signin' && !manual) && (
-            <button type="submit" className="btn primary" disabled={busy}>
-              {busy ? 'Please wait…' : action}
+          {stage !== 'loading' &&
+            !(embedded && (stage === 'migrate' || (stage === 'signin' && !manual))) && (
+              <button type="submit" className="btn primary" disabled={busy}>
+                {busy ? 'Please wait…' : action}
+              </button>
+            )}
+          {stage === 'migrate' && !embedded && (
+            <button
+              type="button"
+              className="link-btn"
+              disabled={busy}
+              onClick={() => {
+                setRecovery(!recovery);
+                setReveal(false);
+                setError('');
+              }}
+            >
+              Use {recovery ? 'passphrase' : 'recovery key'}
             </button>
           )}
           {__GLOSS_LOCAL_FRIENDS__ &&

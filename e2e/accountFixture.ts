@@ -6,21 +6,14 @@ import type { ApiStore } from '../apps/api/src/store.ts';
 
 const root = fileURLToPath(new URL('../apps/web', import.meta.url));
 export const base = 'http://127.0.0.1:4396';
-export const phrase = 'river snowy woods summer noon';
 export function click(page: Page, name: string) {
   return page.getByRole('button', { name, exact: true }).click();
 }
-export async function createWordbook(page: Page) {
-  await page.getByLabel('Passphrase', { exact: true }).fill(phrase);
-  await page.getByLabel('Confirm passphrase').fill(phrase);
-  await click(page, 'Create recovery key');
-  await page.getByRole('checkbox').check();
-  await click(page, 'Create wordbook');
-}
-export async function unlock(page: Page) {
-  await page.getByLabel('Passphrase', { exact: true }).fill(phrase);
-  await click(page, 'Unlock');
-  await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible();
+export async function expectReady(page: Page) {
+  await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible({
+    timeout: 10000,
+  });
+  await expect(page.getByLabel('Passphrase', { exact: true })).toHaveCount(0);
 }
 
 export async function testStudio(

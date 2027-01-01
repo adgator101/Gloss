@@ -273,14 +273,9 @@ export function AccountPage({
           <p>
             {embedded
               ? 'Signing out disconnects this extension. Your website session stays open.'
-              : 'Lock this tab to require your passphrase again. Signing out also ends your web session in this browser.'}
+              : 'Your wordbook opens when you sign in. Sign out on shared devices. Connected extensions stay signed in until you disconnect them.'}
           </p>
           <div className="pair-actions">
-            {!embedded && (
-              <button className="btn" disabled={pending} onClick={() => location.reload()}>
-                Lock this tab
-              </button>
-            )}
             <button className="link-btn" disabled={pending} onClick={() => void run(signOut)}>
               <LogOut /> Sign out
             </button>

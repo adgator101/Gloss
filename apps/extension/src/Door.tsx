@@ -11,11 +11,10 @@ import {
   SignedOut,
   extensionSignOutWarning,
   studioOrigin,
-  unlockAccount,
 } from '../../../packages/account/src/account.ts';
 import { Pip } from '../../../packages/mascot/src/Pip.tsx';
 
-type Stage = 'loading' | 'signin' | 'create' | 'unlock' | 'ready' | 'offline';
+type Stage = 'loading' | 'signin' | 'migrate' | 'ready' | 'offline';
 const message = (cause: unknown) => userMessage(cause, 'Unable to reach Gloss.');
 
 async function inspect() {
@@ -33,7 +32,6 @@ export function Door({ children }: { children: ReactNode }) {
   const [stage, setStage] = useState<Stage>('loading');
   const [owner, setOwner] = useState<Profile>();
   const [manual, setManual] = useState(false);
-  const [recovery, setRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -83,12 +81,6 @@ export function Door({ children }: { children: ReactNode }) {
         const state = await inspectAccount();
         setOwner(state.profile);
         setStage(state.stage);
-      } else if (owner) {
-        await unlockAccount(
-          owner.id,
-          recovery ? { recoveryKey: value.trim() } : { passphrase: value },
-        );
-        setStage('ready');
       }
     } catch (cause) {
       setError(message(cause));
@@ -109,22 +101,24 @@ export function Door({ children }: { children: ReactNode }) {
           {
             loading: 'Opening Gloss',
             signin: 'Connect your wordbook',
-            create: 'Finish setting up',
-            unlock: 'Welcome back',
+            migrate: 'Update your wordbook',
             offline: 'Can’t reach Gloss',
           }[stage]
         }
       </h1>
       {owner && <p>{owner.email}</p>}
-      {stage === 'create' && (
+      {stage === 'migrate' && (
         <>
-          <p>Choose a passphrase on the website first. It keeps your words private.</p>
+          <p>Update your existing wordbook once on the website, then reconnect this extension.</p>
           {web('Open Gloss')}
         </>
       )}
       {stage === 'signin' && (
         <>
-          <p>Sign in on the website and approve this browser. Then unlock your wordbook here.</p>
+          <p>
+            Sign in on the website and approve this browser. Your words and progress will sync
+            automatically.
+          </p>
           {web('Connect with Gloss')}
           {!firefox && (
             <button className="link-btn" onClick={() => setManual(!manual)}>
@@ -138,41 +132,28 @@ export function Door({ children }: { children: ReactNode }) {
           Try again
         </button>
       )}
-      {((stage === 'signin' && manual) || stage === 'unlock') && (
+      {stage === 'signin' && manual && (
         <form
-          key={stage + recovery}
+          key={stage}
           onSubmit={(e) => {
             e.preventDefault();
             void submit(new FormData(e.currentTarget));
           }}
         >
           <label>
-            {stage === 'signin' ? 'Linking code' : recovery ? 'Recovery key' : 'Passphrase'}
-            <input
-              autoFocus
-              required
-              name="secret"
-              type="password"
-              autoComplete={stage === 'unlock' && !recovery ? 'current-password' : 'off'}
-            />
+            Linking code
+            <input autoFocus required name="secret" type="password" autoComplete="off" />
           </label>
           <button className="primary" disabled={busy}>
-            {busy ? 'One moment…' : stage === 'signin' ? 'Connect' : 'Unlock'}
+            {busy ? 'One moment…' : 'Connect'}
           </button>
         </form>
       )}
       {error && <p role="alert">{error}</p>}
-      {stage === 'unlock' && (
-        <div className="door-links">
-          <button onClick={() => setRecovery(!recovery)}>
-            Use {recovery ? 'passphrase' : 'recovery key'}
-          </button>
-          {!autoConnect && (
-            <button onClick={() => void logoutAccount().catch((e) => setError(message(e)))}>
-              Disconnect
-            </button>
-          )}
-        </div>
+      {stage === 'migrate' && !autoConnect && (
+        <button onClick={() => void logoutAccount().catch((e) => setError(message(e)))}>
+          Disconnect
+        </button>
       )}
     </div>
   );

@@ -1,6 +1,6 @@
 import { chromium, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { base, click, createWordbook, unlock, testStudio } from './accountFixture.ts';
+import { base, click, expectReady, testStudio } from './accountFixture.ts';
 import type { ApiStore } from '../apps/api/src/store.ts';
 import { accessibilityIssues } from './accessibility.ts';
 
@@ -230,13 +230,13 @@ export async function browserFriends(store: ApiStore) {
     const a = await (await browser.newContext()).newPage();
     const b = await (await browser.newContext({ reducedMotion: 'reduce' })).newPage();
     await login(a, subject, '/account');
-    await createWordbook(a);
+    await expectReady(a);
     await click(a, 'Edit profile');
     await a.getByLabel('Display name').fill('Juniper');
     await click(a, 'Save profile');
     await expect(a.getByRole('heading', { name: 'Juniper' })).toBeVisible();
     await login(b, 'browser-friend-marigold', '/account', 'marigold@example.com');
-    await createWordbook(b);
+    await expectReady(b);
     await sharingJourney(a, b);
     expect(errors).toEqual([]);
   } finally {
@@ -252,7 +252,7 @@ async function sharingJourney(a: Page, b: Page) {
   await a.goto(url);
   await expect(a.getByText(/Someone invited you/)).toBeVisible();
   await click(a, 'Sign in with Google');
-  await unlock(a);
+
   await expect(a.getByRole('dialog', { name: 'Friend invitation' })).toContainText('Marigold');
   await expect(a.getByRole('dialog')).toContainText('Juniper');
   await refresh(b);

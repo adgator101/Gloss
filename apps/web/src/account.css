@@ -29,11 +29,6 @@
   letter-spacing: -0.025em;
   margin-bottom: 10px;
 }
-.setup-step {
-  display: block;
-  color: var(--muted);
-  margin-bottom: 8px;
-}
 .gate-content p,
 .account-page p,
 .pair-actions small {
@@ -46,7 +41,7 @@
   width: 100%;
   min-height: 50px;
 }
-.account-gate .acknowledge {
+.editor .acknowledge {
   display: flex;
   gap: 9px;
   align-items: center;
@@ -55,8 +50,26 @@
   width: 20px;
   height: 20px;
 }
+.gate-content .signed-in {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-size: 14px;
+}
+.signed-in svg {
+  flex: none;
+  color: var(--good);
+}
 .account-gate .reveal {
   margin-top: -6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+.account-gate .reveal svg {
+  width: 17px;
+  height: 17px;
 }
 .account-gate [role='alert'] {
   color: var(--rust);

@@ -3,12 +3,6 @@ import { resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import { preview } from 'vite';
-import {
-  createSyncKey,
-  DEFAULT_LEARNING_STATS,
-  SYNC_SCHEMA_VERSION,
-  prepareLibraryWrite,
-} from '@gloss/core';
 import { startFixture } from '../../apps/api/tests/suite.ts';
 import { withFirefox } from './browser.mjs';
 
@@ -118,22 +112,6 @@ export async function firefoxAccounts(store) {
       preview: { host: '127.0.0.1', port: 4396, strictPort: true, proxy: { '/v1': fx.base } },
     });
     const user = await store.upsertGoogleUser('firefox-user', 'profile@example.test');
-    const { key } = await createSyncKey(user.id, 'red oak yellow maple');
-    const { patch, envelope } = await prepareLibraryWrite(
-      {
-        savedWords: [],
-        stats: DEFAULT_LEARNING_STATS,
-        meta: {
-          schemaVersion: SYNC_SCHEMA_VERSION,
-          deviceId: 'studio',
-          strategy: 'lww',
-          lastModifiedAt: Date.now(),
-        },
-      },
-      key,
-      1,
-    );
-    await store.putLibrary(user.id, 0, JSON.stringify(envelope), patch);
     const installations = new Set();
     for (const iteration of [1, 2]) {
       const cookie = await fx.signIn(user.googleSub, user.email);

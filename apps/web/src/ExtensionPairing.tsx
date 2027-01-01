@@ -47,20 +47,16 @@ export function ExtensionPairing({
         <p>
           {autoConnect
             ? 'This browser connects to your local account automatically.'
-            : 'This browser stays connected for up to 30 days.'}{' '}
-          Unlock your wordbook again after restarting.
+            : 'This browser stays connected for up to 30 days.'}
         </p>
       ) : autoConnect ? (
         <p>
-          The local extension connects automatically. Open Gloss in your browser toolbar and enter
-          your wordbook passphrase.
+          The local extension connects automatically. Open Gloss in your browser toolbar to start
+          saving words.
         </p>
       ) : pair ? (
         <>
-          <p>
-            Paste this single-use code into the Gloss extension, then unlock your wordbook. Keep the
-            code private.
-          </p>
+          <p>Paste this single-use code into the Gloss extension. Keep the code private.</p>
           <label>
             Linking code
             <input
@@ -104,8 +100,8 @@ export function ExtensionPairing({
             busy={busy}
             onCode={firefox ? undefined : () => void run(generate)}
           >
-            Connect the Gloss extension installed in this browser to {profile.email}. Unlock it
-            separately to keep your words private.
+            Connect the Gloss extension installed in this browser to {profile.email}. It will have
+            access to your words and progress.
           </ExtensionApproval>
         )
       )}

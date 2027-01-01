@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { CircleCheck, KeyRound, Monitor, Trash2 } from 'lucide-react';
+import { CircleCheck, Monitor, Trash2 } from 'lucide-react';
 import type { Device } from '@gloss/core/social';
 import { UserError, userMessage } from '@gloss/core/errors';
-import { api, prepareRotation } from '../../../packages/account/src/account.ts';
-import { notifySignIn, signOut } from './webSession.ts';
+import { api } from '../../../packages/account/src/account.ts';
+import { signOut } from './webSession.ts';
 
 const approvalErrors = {
   missing:
@@ -76,7 +76,7 @@ export function ExtensionApproval({
       <p className="extension-approved" role="status">
         <CircleCheck aria-hidden />
         <span>
-          <strong>Extension connected</strong>Open Gloss in your toolbar and unlock your wordbook.
+          <strong>Extension connected</strong>Open Gloss in your toolbar to start saving words.
         </span>
       </p>
     );
@@ -124,8 +124,8 @@ function SupportId({ owner }: { owner: string }) {
     <details className="support-id" onToggle={() => setFeedback('')}>
       <summary>Find my support ID</summary>
       <p>
-        Share this ID only in a private Gloss support case. Keep your passphrase and recovery key
-        secret.
+        Share this ID only in a private Gloss support case. Never share a sign-in code or backup
+        key.
       </p>
       <code>{owner}</code>
       <button className="link-btn" type="button" onClick={copy}>
@@ -144,9 +144,7 @@ export function AccountSecurity({ owner }: { owner: string }) {
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [panel, setPanel] = useState<'rotate' | 'delete' | 'all'>();
-  const [rotation, setRotation] = useState<Awaited<ReturnType<typeof prepareRotation>>>();
-  const [recovery, setRecovery] = useState(false);
+  const [panel, setPanel] = useState<'delete' | 'all'>();
   const [revision, setRevision] = useState(0);
   const [cursor, setCursor] = useState<{
     id: string;
@@ -182,9 +180,7 @@ export function AccountSecurity({ owner }: { owner: string }) {
   }, [owner, revision, approved, before]);
   function close() {
     setPanel(undefined);
-    setRotation(undefined);
     setError('');
-    setRecovery(false);
   }
   async function run(work: () => Promise<void>) {
     if (busy) return;
@@ -199,25 +195,6 @@ export function AccountSecurity({ owner }: { owner: string }) {
     }
   }
   async function submit(data: FormData) {
-    if (panel === 'rotate') {
-      if (rotation) {
-        await rotation.finish();
-        notifySignIn();
-        location.reload();
-        return;
-      }
-      const current = String(data.get('current'));
-      const next = String(data.get('next'));
-      if (next !== data.get('repeat')) throw new UserError('The new passphrases do not match.');
-      setRotation(
-        await prepareRotation(
-          owner,
-          recovery ? { recoveryKey: current.trim() } : { passphrase: current },
-          next,
-        ),
-      );
-      return;
-    }
     const result = await api<{ ok: boolean }>('devices', {
       owner,
       action: panel,
@@ -295,9 +272,6 @@ export function AccountSecurity({ owner }: { owner: string }) {
       )}
       {!panel ? (
         <div className="pair-actions">
-          <button className="btn" disabled={busy} onClick={() => setPanel('rotate')}>
-            <KeyRound /> Change passphrase
-          </button>
           <button className="link-btn" disabled={busy} onClick={() => setPanel('all')}>
             Sign out everywhere
           </button>
@@ -307,7 +281,7 @@ export function AccountSecurity({ owner }: { owner: string }) {
         </div>
       ) : (
         <form
-          key={panel + String(!!rotation)}
+          key={panel}
           className="editor"
           onSubmit={(e) => {
             e.preventDefault();
@@ -320,7 +294,7 @@ export function AccountSecurity({ owner }: { owner: string }) {
               Sign out of every device, including this one? You’ll need to reconnect your
               extensions.
             </p>
-          ) : panel === 'delete' ? (
+          ) : (
             <>
               <p>
                 This permanently deletes your account, wordbook, progress, friendships and shared
@@ -332,65 +306,10 @@ export function AccountSecurity({ owner }: { owner: string }) {
                 <input name="confirm" required pattern="DELETE" autoComplete="off" />
               </label>
             </>
-          ) : rotation ? (
-            <>
-              <label>
-                New recovery key
-                <input readOnly value={rotation.recoveryKey} onFocus={(e) => e.target.select()} />
-              </label>
-              <label className="acknowledge">
-                <input type="checkbox" required /> I saved the new recovery key
-              </label>
-              <p>
-                After saving, unlock again with the new passphrase. Your old credentials will no
-                longer open this library.
-              </p>
-            </>
-          ) : (
-            <>
-              <p>
-                Replace your passphrase and recovery key together. Other devices will be signed out.
-              </p>
-              <label>
-                {recovery ? 'Current recovery key' : 'Current passphrase'}
-                <input
-                  key={String(recovery)}
-                  name="current"
-                  type="password"
-                  autoComplete={recovery ? 'off' : 'current-password'}
-                  required
-                />
-              </label>
-              <button className="link-btn" type="button" onClick={() => setRecovery(!recovery)}>
-                Use {recovery ? 'passphrase' : 'recovery key'}
-              </button>
-              <label>
-                New passphrase
-                <input
-                  name="next"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={12}
-                  required
-                />
-              </label>
-              <label>
-                Repeat new passphrase
-                <input name="repeat" type="password" autoComplete="new-password" required />
-              </label>
-            </>
           )}
           <div className="pair-actions">
             <button className="btn primary" disabled={busy}>
-              {busy
-                ? 'Working…'
-                : panel === 'delete'
-                  ? 'Permanently delete'
-                  : panel === 'all'
-                    ? 'Confirm sign-out'
-                    : rotation
-                      ? 'Save new credentials'
-                      : 'Create new key'}
+              {busy ? 'Working…' : panel === 'delete' ? 'Permanently delete' : 'Confirm sign-out'}
             </button>
             <button type="button" className="link-btn" disabled={busy} onClick={close}>
               Cancel

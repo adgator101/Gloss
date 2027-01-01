@@ -1,4 +1,4 @@
-let stage = 'unlock';
+let stage = 'settings';
 async function control(selector) {
   for (let i = 0; i < 140; i++) {
     const el = document.querySelector(selector);
@@ -8,10 +8,6 @@ async function control(selector) {
   throw Error(stage);
 }
 try {
-  const input = await control('.door input[name=secret]');
-  input.value = 'red oak yellow maple';
-  input.form.requestSubmit();
-  stage = 'settings';
   (await control('[aria-label=Settings]')).click();
   stage = 'toggle';
   (await control('input[role=switch]')).click();

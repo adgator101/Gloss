@@ -21,7 +21,7 @@ const accessLabel = (result?: { locked?: boolean; needsLink?: boolean }) =>
   result?.locked
     ? result.needsLink && !autoConnect
       ? 'Link to save'
-      : 'Unlock to save'
+      : 'Open Gloss to save'
     : undefined;
 
 export function useTooltipSave(
@@ -35,7 +35,7 @@ export function useTooltipSave(
   const [accessNeeded, setAccessNeeded] = useState<string>();
   const [saving, setSaving] = useState(false);
 
-  // An interrupted save waits here, in this tab only, until Gloss is unlocked.
+  // An interrupted save waits here, in this tab only, until the account is ready.
   const pendingSave = useRef<SaveRequest | undefined>(undefined);
   const [accountSaved, setAccountSaved] = useState<string>();
   const [lookupUnconfirmed, setLookupUnconfirmed] = useState(false);
@@ -73,7 +73,9 @@ export function useTooltipSave(
       }
       const result = await chrome.runtime.sendMessage({ ...message, linkId });
       if (id !== statusRequest.current) return;
-      setAccessNeeded(message.remove && result?.locked ? 'Unlock to remove' : accessLabel(result));
+      setAccessNeeded(
+        message.remove && result?.locked ? 'Open Gloss to remove' : accessLabel(result),
+      );
       if (typeof result?.saved !== 'boolean' || result.error) {
         setSaveError(
           result?.error || 'Gloss did not confirm the change. Reload this page and try again.',
@@ -101,7 +103,7 @@ export function useTooltipSave(
     setAccessNeeded(accessLabel(result));
   }, []);
 
-  // Coming back to the tab after unlocking finishes the save once.
+  // Coming back to the tab after connecting finishes the save once.
   useEffect(() => {
     if (!accounts) return;
     const retry = () => {
@@ -146,7 +148,7 @@ export function useTooltipSave(
           mediaTime: meta?.mediaTime,
         };
         if (accessNeeded) {
-          // Only an explicit request to link/unlock may leave a save pending.
+          // Only an explicit request to connect may leave a save pending.
           // Never replay a destructive operation after changing accounts.
           pendingSave.current = message;
           openGloss();

@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
-import { chromium, expect, type Page } from '@playwright/test';
-import { testStudio, base, phrase, click, unlock, createWordbook } from './accountFixture.ts';
+import { chromium, expect } from '@playwright/test';
+import { testStudio, base, click, expectReady } from './accountFixture.ts';
 import type { ApiStore } from '../apps/api/src/store.ts';
 import { accessibilityIssues } from './accessibility.ts';
 import { entryPoints } from './friends.ts';
@@ -25,7 +25,7 @@ export async function browserAccount(store: ApiStore) {
     const { login, errors } = await testStudio(store, cleanup, subject, origin);
     const studio = await context.newPage();
     await login(studio, subject, '/link');
-    await createWordbook(studio);
+    await expectReady(studio);
     await expect(studio).toHaveURL(base + '/link');
     await expect(studio.getByRole('button', { name: 'Connect extension' })).toBeVisible();
     await click(studio, 'Account');
@@ -144,7 +144,7 @@ export async function browserAccount(store: ApiStore) {
     await expect(supportId).toHaveText(user.id);
     await studio.getByText('Find my support ID').click();
     await bundled.bringToFront();
-    await unlock(bundled);
+    await expectReady(bundled);
     await worker.evaluate(() => Object.assign(globalThis, { loseReply: true }));
     await reader.bringToFront();
     await reader.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -178,10 +178,10 @@ export async function browserAccount(store: ApiStore) {
     await click(studio, 'Connect extension');
     await expect(approved).toBeVisible({ timeout: 20000 });
     await bundled.reload();
-    await unlock(bundled);
+    await expectReady(bundled);
     await studio.bringToFront();
-    await click(studio, 'Lock this tab');
-    await unlock(studio);
+    await studio.reload();
+    await expectReady(studio);
     await expect(studio.getByRole('heading', { name: 'Juniper' })).toBeVisible();
     await studio.getByRole('navigation').getByRole('link', { name: 'Today' }).click();
     await click(studio, 'Start practice');
@@ -191,7 +191,7 @@ export async function browserAccount(store: ApiStore) {
     expect(await studio.evaluate(() => localStorage.length)).toBe(0);
     expect(await studio.evaluate(async () => await indexedDB.databases())).toEqual([]);
     await studio.reload();
-    await unlock(studio);
+    await expectReady(studio);
     await click(studio, 'Play now');
     await studio.getByRole('textbox', { name: 'Your answer' }).fill('crescent');
     await click(studio, 'Check answer');
@@ -215,10 +215,7 @@ export async function browserAccount(store: ApiStore) {
     otherContext.setDefaultTimeout(7500);
     const other = await otherContext.newPage();
     await login(other);
-    await other.getByLabel('Passphrase', { exact: true }).fill('wrong passphrase');
-    await click(other, 'Unlock');
-    await expect(other.getByRole('alert')).toContainText('Could not unlock');
-    await unlock(other);
+    await expectReady(other);
     await expect(other.getByRole('banner')).toContainText('75 XP to go');
     await expect(other.getByRole('region', { name: 'Daily recall' })).toContainText(
       'Come back tomorrow',
@@ -236,14 +233,14 @@ export async function browserAccount(store: ApiStore) {
     expect(await other.evaluate(async () => await indexedDB.databases())).toEqual([]);
     await other.unroute('**/v1/library');
     await other.reload();
-    await unlock(other);
+    await expectReady(other);
     await expect(other.getByRole('progressbar', { name: 'Daily review goal' })).not.toHaveAttribute(
       'max',
       '15',
     );
     const sibling = await otherContext.newPage();
     await sibling.goto(base);
-    await unlock(sibling);
+    await expect(sibling.getByRole('button', { name: 'Account', exact: true })).toBeVisible();
     await sibling.getByRole('button', { name: /^Flashcards/ }).click();
     await expect(sibling.getByRole('dialog')).toContainText('crescent');
     await other.route('**/v1/auth/logout', (route) => route.abort(), { times: 1 });
@@ -258,9 +255,8 @@ export async function browserAccount(store: ApiStore) {
       await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
     await sibling.close();
     await login(other, 'unrelated-subject');
-    await expect(other.getByRole('heading', { name: 'Protect your wordbook' })).toBeVisible();
     await expect(other.getByText(/crescent/)).toHaveCount(0);
-    await createWordbook(other);
+    await expectReady(other);
     await click(other, 'Account');
     await click(other, 'Use a linking code instead');
     const secondCode = await other.getByLabel('Linking code').inputValue();
@@ -319,7 +315,7 @@ export async function browserAccount(store: ApiStore) {
     expect((await library())?.version).toBe(practiced!.version + 2);
     await studio.goto(base + '/progress');
     await studio.reload();
-    await unlock(studio);
+    await expectReady(studio);
     await expect(studio.locator('.day-detail dl')).toContainText('Reviews4Correct100%XP45');
     await expect(studio.locator('.day-words')).toContainText('3/3 correct');
     await expect(studio.locator('.lifetime')).toContainText('45');
@@ -382,7 +378,7 @@ export async function browserAccount(store: ApiStore) {
     expect((await library())?.envelope).not.toContain('lantern');
     await studio.goto(base + '/wordbook');
     await studio.reload();
-    await unlock(studio);
+    await expectReady(studio);
     await expect(studio.getByRole('button', { name: 'lantern' })).toBeVisible();
     await expect(studio.getByRole('button', { name: 'crescent' })).toBeVisible();
     // A due word met on a page is recalled there. The save goes through but its
@@ -417,7 +413,7 @@ export async function browserAccount(store: ApiStore) {
     expect((await library())!.version).toBe(beforeRecall + 1);
     await lamp.close();
     await studio.goto(base + '/progress');
-    await unlock(studio);
+    await expectReady(studio);
     await expect(studio.locator('.day-detail dl')).toContainText('Reviews5');
     await expect(studio.locator('.day-detail dl')).toContainText('Lookups1');
     // A multi-meaning entry near the top of a short, dark viewport.
@@ -441,76 +437,47 @@ export async function browserAccount(store: ApiStore) {
     await choose('Save word');
     await choose('Remove', false);
     await studio.goto(base + '/wordbook');
-    await unlock(studio);
+    await expectReady(studio);
     await studio.getByRole('button', { name: /^cohesive\b/i }).click();
     await expect(studio.getByRole('dialog')).toContainText('Having cohesion.');
     await expect(studio.getByRole('dialog')).toContainText('A cohesive team.');
     await reader.bringToFront();
     await choose('Remove');
     await choose('Save word', false);
-    // Queue a save while locked, then sign out instead of unlocking this account.
-    await worker.evaluate(() => chrome.storage.session.clear());
-    await expect(bundled.getByRole('heading', { name: 'Unlock your wordbook' })).toBeVisible();
-    await reader.bringToFront();
-    await reader.locator('span').dblclick();
-    await choose('Explain selected text with Gloss');
-    const waiting = context.waitForEvent('page');
-    await choose('Unlock to save');
-    const lockedTab = await waiting;
-    await expect(lockedTab.getByRole('heading', { name: 'Unlock your wordbook' })).toBeVisible();
+    await click(bundled, 'Account');
     await click(bundled, 'Sign out');
-    await lockedTab.close();
     await click(bundled, 'Use a code instead');
     await expect(bundled.getByLabel('Linking code')).toBeVisible();
     expect(await worker.evaluate(() => chrome.storage.session.get('glossAccount'))).toEqual({});
     await expect.poll(choose.text).not.toContain('Having cohesion.');
     await bundled.getByLabel('Linking code').fill(secondCode);
     await click(bundled, 'Link extension');
-    await unlock(bundled);
+    await expectReady(bundled);
     await expect(bundled.getByText(/crescent|lantern|cohesive/)).toHaveCount(0);
     await reader.bringToFront();
     await reader.locator('span').dblclick();
     await choose('Explain selected text with Gloss');
     await choose('Save word', false);
     await expect.poll(choose.text).not.toContain('Remove');
-    // A browser restart loses session storage. Authorization survives but the key must be unlocked.
+    // A new browser session restores authorization without a second password.
+    const reloaded = bundled.waitForEvent('load');
     await worker.evaluate(() => chrome.storage.session.clear());
-    await expect(bundled.getByRole('heading', { name: 'Unlock your wordbook' })).toBeVisible();
-    await unlock(bundled);
+    await reloaded;
+    await expectReady(bundled);
     await bundled.route('**/v1/auth/logout', (route) => route.abort(), { times: 1 });
     await click(bundled, 'Account');
     await click(bundled, 'Sign out');
     await expect(bundled.getByRole('alert')).toContainText('could not confirm');
     expect(await worker.evaluate(() => chrome.storage.session.get('glossAccount'))).toEqual({});
     await studio.goto(base + '/friends');
-    await unlock(studio);
+    await expectReady(studio);
     await entryPoints(studio);
-    await rotateCredentials(studio);
+    await click(studio, 'Account');
+    await click(studio, 'Sign out everywhere');
+    await click(studio, 'Confirm sign-out');
+    await expect(studio.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
     for (const close of cleanup.reverse()) await close();
   }
-}
-
-async function rotateCredentials(page: Page) {
-  await click(page, 'Account');
-  await click(page, 'Change passphrase');
-  await page.getByLabel('Current passphrase').fill(phrase);
-  const next = 'a different phrase for the test';
-  await page.getByLabel('New passphrase', { exact: true }).fill(next);
-  await page.getByLabel('Repeat new passphrase').fill(next);
-  await click(page, 'Create new key');
-  const key = await page.getByLabel('New recovery key', { exact: true }).inputValue();
-  await page.getByRole('checkbox', { name: 'I saved the new recovery key' }).check();
-  await click(page, 'Save new credentials');
-  await page.getByLabel('Passphrase', { exact: true }).fill(phrase);
-  await click(page, 'Unlock');
-  await expect(page.getByRole('alert')).toContainText('Could not unlock');
-  await click(page, 'Use recovery key');
-  await page.getByLabel('Recovery key', { exact: true }).fill(key);
-  await click(page, 'Unlock');
-  await expect(page.getByRole('heading', { name: 'Juniper' })).toBeVisible();
-  await click(page, 'Sign out everywhere');
-  await click(page, 'Confirm sign-out');
-  await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
 }
