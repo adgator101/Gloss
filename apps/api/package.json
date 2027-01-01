@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Gloss Phase 4 backend API — PKCE auth, DB-backed sessions, E2EE vault sync with optimistic locking, cached dictionary proxy, AI sentence coach, and ephemeral pronunciation assessment.",
   "scripts": {
-    "dev": "node --watch src/index.ts",
+    "dev": "node ../../scripts/dev-api.mjs",
     "start": "node src/index.ts",
     "typecheck": "tsc --noEmit",
     "test:postgres": "node --test integration/postgres.test.ts",

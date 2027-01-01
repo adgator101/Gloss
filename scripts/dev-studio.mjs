@@ -15,6 +15,7 @@ import { PostgresApiStore } from '../apps/api/src/store.ts';
 
 if (process.env.NODE_ENV === 'production' || process.getuid?.() === 0)
   throw new Error('Run as an ordinary local development user.');
+const apiOnly = process.argv.includes('--api-only');
 const login = userInfo().username;
 if (!/^[\w.-]+$/.test(login))
   throw new Error('Use a simple OS username for local peer authentication.');
@@ -61,6 +62,7 @@ const unpackedId = createHash('sha256')
   .replace(/./g, (digit) => String.fromCharCode(97 + parseInt(digit, 16)));
 const config = loadConfig({
   NODE_ENV: 'development',
+  PORT: apiOnly ? process.env.PORT : undefined,
   GLOSS_API_ORIGIN: origin,
   GLOSS_FIREFOX_APPROVAL: '1',
   GLOSS_WEB_ORIGIN: origin,
@@ -182,9 +184,9 @@ try {
   stopMaintenance = startMaintenance(db);
   await new Promise((resolve, reject) => {
     api.once('error', reject);
-    api.listen(8787, '127.0.0.1', resolve);
+    api.listen(config.port, '127.0.0.1', resolve);
   });
-  if (!process.argv.includes('--api-only')) {
+  if (!apiOnly) {
     const { createServer: createVite } = await import('vite');
     web = await createVite({
       root: fileURLToPath(new URL('../apps/web/', import.meta.url)),
@@ -202,13 +204,14 @@ try {
     await web.listen();
   }
   console.log(
-    'Gloss is running at ' +
-      origin +
+    (apiOnly
+      ? 'Gloss API is running at http://127.0.0.1:' + config.port
+      : 'Gloss is running at ' + origin) +
       ' (private PostgreSQL in ' +
       dir +
       '). Use only on a trusted workstation.',
   );
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, () => void close());
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => void close());
 } catch (error) {
   await close();
   throw error;

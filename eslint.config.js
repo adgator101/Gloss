@@ -33,7 +33,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['e2e/firefox/*.mjs','ops/*.mjs'],
+    files: ['e2e/firefox/*.mjs', 'ops/*.mjs', 'scripts/dev-api.mjs', 'scripts/dev-studio.mjs'],
     extends: [js.configs.recommended],
     languageOptions: { globals: globals.node },
   },
