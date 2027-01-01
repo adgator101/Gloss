@@ -524,37 +524,140 @@
 }
 
 /* Personal bests */
+.records {
+  container-type: inline-size;
+}
+.records h2 {
+  font: 750 21px/1.25 var(--display);
+  letter-spacing: -0.02em;
+}
 .records dl {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
-  gap: 12px;
+  display: flex;
+  flex-wrap: wrap;
   margin-top: 16px;
 }
 .records dl > div {
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--soft);
-}
-.records dt {
-  font-weight: 700;
-}
-.records dd:not(.record-note) {
-  font: 750 26px/1.25 var(--display);
+  flex: 1 1 175px;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
+.record-wins {
+  gap: 12px;
+}
+.record-wins > div {
+  --tint: #edf2ff;
+  --accent: var(--brand);
+  background: var(--tint);
+  border-radius: 14px;
+  padding: 18px 20px;
+}
+.record-wins [data-tone='orange'] {
+  --tint: #fff1e7;
+  --accent: #c34218;
+}
+.record-wins [data-tone='green'] {
+  --tint: var(--good-soft);
+  --accent: var(--good);
+}
+.record-wins [data-tone='gold'] {
+  --tint: #fff6dc;
+  --accent: #925700;
+}
+.records dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 680;
+}
+.records dt span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  background: white;
+  color: var(--accent);
+  border-radius: 10px;
+}
+.records dt svg {
+  width: 19px;
+  height: 19px;
+}
+.records dd:not(.record-note) {
+  margin: 8px 0 3px;
+  font: 750 25px/1.2 var(--display);
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+.record-wins dd:not(.record-note) {
+  font-size: clamp(26px, 3.2cqi, 34px);
+}
 .records .record-note {
+  font-size: 15px;
   color: var(--muted);
 }
 .records button {
+  color: var(--brand-dark);
   font-weight: 700;
-  color: var(--ink);
   text-align: left;
-}
-.records dd:not(.record-note) button {
-  font: inherit;
+  overflow-wrap: anywhere;
 }
 .records button:hover {
   text-decoration: underline;
+}
+.record-wins + h2 {
+  margin-top: 24px;
+}
+.record-patterns > div + div {
+  border-left: 1px solid var(--line);
+  padding-left: 24px;
+}
+.record-patterns > div:not(:last-child) {
+  padding-right: 20px;
+}
+.record-patterns dt svg {
+  color: var(--muted);
+}
+.record-word svg {
+  display: inline;
+  width: 20px;
+  margin-left: 4px;
+}
+.record-peak {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.record-hours {
+  width: min(132px, 100%);
+}
+@container (max-width: 670px) {
+  .records .record-patterns > div {
+    flex-basis: 100%;
+    padding: 0;
+    border: none;
+  }
+  .records .record-patterns > div + div {
+    padding-top: 14px;
+    margin-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+  .records .record-wins > div {
+    flex-basis: 145px;
+    padding: 14px;
+  }
+  .record-wins dt {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .record-wins dd:not(.record-note) {
+    font-size: clamp(21px, 6.6cqi, 26px);
+  }
+  .record-wins .record-note {
+    font-size: 14px;
+  }
 }
 
 /* Skills */

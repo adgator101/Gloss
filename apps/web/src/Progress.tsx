@@ -16,7 +16,8 @@ import { Goal } from './Goal.tsx';
 import { LevelCard, Ranks } from './Level.tsx';
 import { Activity } from './Activity.tsx';
 import { minutes } from './books.ts';
-import { Collection, Forecast, Memory, Records } from './Insights.tsx';
+import { PersonalBests } from './PersonalBests.tsx';
+import { Collection, Forecast, Memory } from './Insights.tsx';
 import { RevisitList } from './Revisit.tsx';
 import { drawWeek, pictureBooks, type WeekPicture } from './shareWeek.ts';
 import { RecentPractice } from './WordHistory.tsx';
@@ -393,7 +394,12 @@ export function ProgressPage(props: PageProps) {
         </div>
       )}
       <Collection words={words} now={now} onOpen={onHistory} />
-      <Records records={activity.records} stats={stats} onOpen={onHistory} />
+      <PersonalBests
+        records={activity.records}
+        longestStreak={stats.longestStreakDays}
+        streak={props.progress.streak}
+        onOpen={onHistory}
+      />
 
       <MedalShelf progress={props.progress} share={accounts} />
       <RankCard progress={props.progress} />

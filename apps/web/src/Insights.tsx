@@ -3,16 +3,12 @@ import {
   alphabet,
   collectionGrowth,
   getWordSRS,
-  practiceKey,
   recallChance,
   reviewForecast,
-  studyDay,
   wordSources,
   type SavedWord,
 } from '@gloss/core';
-import { clothFor, minutes } from './books.ts';
-import type { useWordProgress } from './useWordProgress.ts';
-import type { DashboardProps } from './MorePractice.tsx';
+import { clothFor } from './books.ts';
 
 const shortDate = (day: string) =>
   new Date(day + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -377,87 +373,6 @@ export function Collection({
           </div>
         )}
       </div>
-    </section>
-  );
-}
-
-const hourName = (hour: number) =>
-  new Date(2026, 0, 1, hour).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-
-export function Records({
-  records,
-  stats,
-  onOpen,
-}: Pick<DashboardProps, 'stats'> & {
-  records: ReturnType<typeof useWordProgress>['records'];
-  onOpen: Open;
-}) {
-  const { memory, fastest, match, best, toughest, hour, ms } = records;
-  const link = (word: SavedWord) => (
-    <button key={practiceKey(word.word)} onClick={() => onOpen(word)}>
-      {word.word}
-    </button>
-  );
-  const rows = [
-    memory && {
-      label: 'Longest memory',
-      value: memory.days + (memory.days === 1 ? ' day' : ' days'),
-      note: <>You recalled {link(memory.word)} after that long without it.</>,
-    },
-    fastest && {
-      label: 'Fastest recall',
-      value: (fastest.ms / 1000).toFixed(1) + ' s',
-      note: <>From clue to {link(fastest.word)}, typed.</>,
-    },
-    match && {
-      label: 'Best Match time',
-      value: (match.ms / 1000).toFixed(1) + ' s',
-      note: <>Six pairs on {shortDate(studyDay(match.at))}.</>,
-    },
-    best && {
-      label: 'Biggest day',
-      value: best.reviews + (best.reviews === 1 ? ' review' : ' reviews'),
-      note: <>On {shortDate(best.day)}.</>,
-    },
-    stats.longestStreakDays > 0 && {
-      label: 'Longest streak',
-      value: stats.longestStreakDays + (stats.longestStreakDays === 1 ? ' day' : ' days'),
-      note: <>One lookup or review a day keeps it going.</>,
-    },
-    toughest && {
-      label: 'Toughest word',
-      value: link(toughest),
-      note: (
-        <>
-          Missed {toughest.srs!.lapses} {toughest.srs!.lapses === 1 ? 'time' : 'times'}. Try a new
-          sentence for it.
-        </>
-      ),
-    },
-    hour !== undefined && {
-      label: 'Your hour',
-      value: hourName(hour),
-      note: <>You answer most questions around then.</>,
-    },
-    ms >= 60_000 && {
-      label: 'Time spent',
-      value: minutes(ms),
-      note: <>Answering, not counting pauses.</>,
-    },
-  ].filter((row) => !!row);
-  if (!rows.length) return null;
-  return (
-    <section className="card records">
-      <h2>Personal bests</h2>
-      <dl>
-        {rows.map(({ label, value, note }) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-            <dd className="record-note">{note}</dd>
-          </div>
-        ))}
-      </dl>
     </section>
   );
 }

@@ -2,7 +2,16 @@ import type { Page } from '@playwright/test';
 import { createInitialSRS, DEFAULT_LEARNING_STATS } from '@gloss/core';
 import { starterCollection, type Library } from '../apps/web/src/library.ts';
 import { accessibilityIssues } from './accessibility.ts';
-import { button, click, expect, fits, localLibrary, openStudio, test } from './fixtures.ts';
+import {
+  button,
+  click,
+  expect,
+  fits,
+  localLibrary,
+  navigate,
+  openStudio,
+  test,
+} from './fixtures.ts';
 
 const now = Date.parse('2026-03-07T11:00:00+05:45');
 const yesterday = now - 86_400_000;
@@ -123,4 +132,26 @@ test('a two-word Focus set keeps both pending answers out of the dashboard', asy
   await expect(page.getByRole('main')).not.toContainText(/cedar|sundial/i);
   await click(page, 'Focus · 2 words');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Word 1 of 2');
+});
+
+test('Progress separates records from practice patterns and opens the difficult word', async ({
+  page,
+}) => {
+  await reviewDay(page);
+  await navigate(page, 'Progress');
+  const records = page.locator('.records');
+  await expect(records.locator('.record-wins')).toContainText('7 reviews');
+  await expect(records.locator('.record-wins')).toContainText('1 day');
+  await expect(records.locator('.record-patterns')).toContainText('Toughest word');
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 780 });
+    await fits(page);
+    const last = await records.locator('.record-patterns > div:last-child').boundingBox();
+    const full = await records.locator('.record-patterns').boundingBox();
+    expect(last!.x + last!.width).toBeCloseTo(full!.x + full!.width, 0);
+  }
+  const word = records.locator('.record-word');
+  const name = await word.innerText();
+  await word.click();
+  await expect(page.getByRole('dialog', { name })).toBeVisible();
 });
