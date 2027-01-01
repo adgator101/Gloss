@@ -242,6 +242,24 @@
   }
 }
 
+.support-id {
+  min-width: 0;
+  max-width: 100%;
+}
+.support-id summary {
+  cursor: pointer;
+  color: var(--brand);
+  font-weight: 650;
+}
+.support-id p,
+.support-id code {
+  display: block;
+  margin: 8px 0;
+}
+.support-id code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 .account-security ul {
   width: 100%;
 }

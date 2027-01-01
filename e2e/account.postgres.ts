@@ -138,6 +138,11 @@ export async function browserAccount(store: ApiStore) {
     await expect(
       studio.locator('.account-security li').filter({ hasText: 'Browser extension' }),
     ).toHaveCount(1);
+    const supportId = studio.locator('.support-id code');
+    await expect(supportId).toBeHidden();
+    await studio.getByText('Find my support ID').click();
+    await expect(supportId).toHaveText(user.id);
+    await studio.getByText('Find my support ID').click();
     await bundled.bringToFront();
     await unlock(bundled);
     await worker.evaluate(() => Object.assign(globalThis, { loseReply: true }));

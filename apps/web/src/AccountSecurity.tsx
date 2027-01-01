@@ -110,6 +110,32 @@ export function ExtensionApproval({
   );
 }
 
+function SupportId({ owner }: { owner: string }) {
+  const [feedback, setFeedback] = useState('');
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(owner);
+      setFeedback('Support ID copied.');
+    } catch {
+      setFeedback('Select the ID above and copy it manually.');
+    }
+  }
+  return (
+    <details className="support-id" onToggle={() => setFeedback('')}>
+      <summary>Find my support ID</summary>
+      <p>
+        Share this ID only in a private Gloss support case. Keep your passphrase and recovery key
+        secret.
+      </p>
+      <code>{owner}</code>
+      <button className="link-btn" type="button" onClick={copy}>
+        Copy support ID
+      </button>
+      {feedback && <small role="status">{feedback}</small>}
+    </details>
+  );
+}
+
 export function AccountSecurity({ owner }: { owner: string }) {
   const { approved, setApproved } = useContext(Approval)!;
   const [devices, setDevices] = useState<Device[]>();
@@ -208,6 +234,7 @@ export function AccountSecurity({ owner }: { owner: string }) {
       <h2>
         <Monitor /> Devices &amp; security
       </h2>
+      <SupportId key={owner} owner={owner} />
       <p>Signed-in sessions, newest first. Revoking access takes effect on the next request.</p>
       {loadError && (
         <p role="alert">
