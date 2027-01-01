@@ -186,6 +186,7 @@ export async function startFixture(
     GLOSS_WEB_ORIGIN: 'https://studio.example.com',
     GLOSS_EXTENSION_ORIGINS: 'chrome-extension://abcdefghijklmnop',
     GLOSS_SESSION_KEY: sessionKey,
+    GLOSS_LIBRARY_KEY: randomBytes(32).toString('base64url'),
     GOOGLE_CLIENT_ID: 'google-client-123',
     GOOGLE_CLIENT_SECRET: 'google-secret-abc',
     OPENAI_API_KEY: 'sk-test-placeholder-key',
@@ -623,20 +624,69 @@ export function testApi(name: string, createStore: () => ApiStore) {
       assert.equal(wrongType.status, 415);
     });
 
+    it('limits account key delivery to active sessions and binds the wrapped key to its owner', async () => {
+      const endpoint = fx.base + '/v1/library/access';
+      const first = await fx.signIn('key-one', 'one@example.test');
+      const second = await fx.signIn('key-two', 'two@example.test');
+      const get = (Cookie: string, Origin?: string) =>
+        fetch(endpoint, { headers: { Cookie, ...(Origin ? { Origin } : {}) } });
+      assert.equal((await fetch(endpoint)).status, 401);
+      assert.equal((await get(first, 'https://unrelated.example')).status, 403);
+      const res = await get(first);
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      type Access = { secret: string; managedKey: string; ownerId: string };
+      const a = (await res.json()) as Access;
+      const b = (await (await get(second)).json()) as Access;
+      assert.ok(a.secret && b.secret && a.secret !== b.secret);
+      const put = (managedKey: string) =>
+        fetch(fx.base + '/v1/library', {
+          method: 'PUT',
+          headers: {
+            Cookie: first,
+            Origin: fx.config.webOrigin,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            expectedVersion: 0,
+            patch: { insert: [], remove: [] },
+            envelope: {
+              format: 'gloss-library',
+              schemaVersion: 2,
+              cipher: 'AES-256-GCM',
+              ownerId: a.ownerId,
+              managedKey,
+              payload: {
+                iv: randomBytes(12).toString('base64'),
+                ciphertext: randomBytes(96).toString('base64'),
+              },
+            },
+          }),
+        });
+      assert.equal((await put(b.managedKey)).status, 400);
+      assert.equal((await put(a.managedKey)).status, 200);
+      const stored = await fx.store.getLibrary(a.ownerId);
+      assert.ok(stored && !JSON.stringify(stored).includes(a.secret));
+      assert.ok(((await (await get(first)).json()) as Access).secret === a.secret);
+      await fetch(fx.base + '/v1/auth/logout', {
+        method: 'POST',
+        headers: { Cookie: first, Origin: fx.config.webOrigin },
+      });
+      assert.equal((await get(first)).status, 401);
+    });
+
     it('creates DB-backed revocable session via OAuth PKCE and invalidates immediately on logout', async () => {
       const cookie = await fx.signIn('sub-auth-test', 'alice@example.com');
       const me = await fetch(`${fx.base}/v1/auth/me`, { headers: { Cookie: cookie } });
       assert.equal(me.status, 200);
-      assert.equal(
-        ((await me.json()) as { user: { email: string } }).user.email,
-        'alice@example.com',
-      );
-
-      // Confirm only SHA-256 hash is stored, never raw token.
       const rawToken = cookie.split('=')[1];
-      assert.ok(
-        await fx.store.getActiveSessionByHash(createHash('sha256').update(rawToken).digest()),
+      const active = await fx.store.getActiveSessionByHash(
+        createHash('sha256').update(rawToken).digest(),
       );
+      assert.ok(active);
+      assert.deepEqual(await me.json(), {
+        user: { id: active.user.id, email: 'alice@example.com' },
+        browserSession: { id: active.session.id, expiresAt: active.session.expiresAt },
+      });
 
       const logout = await fetch(`${fx.base}/v1/auth/logout`, {
         method: 'POST',

@@ -83,7 +83,7 @@ for (const dir of ['dist', 'dist-firefox']) {
 // generated JS. Avoid echoing matching text (which might include credentials).
 const credentials = /\bsk-(?:proj-)?[\w-]{32,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\bAIza[\w-]{35}/i;
 const clientCredentialNames =
-  /\b(?:client_secret|google_client_secret|gloss_session_key|gloss_migration_url|database_url|(?:openai|azure_speech|speechace)_api_key)\b/i;
+  /\b(?:client_secret|google_client_secret|gloss_session_key|gloss_library_key|gloss_migration_url|database_url|(?:openai|azure_speech|speechace)_api_key)\b/i;
 const serverDirs = new Set(['apps/web/server', 'apps/web/api', 'apps/api/src']);
 for (const dir of [
   'apps/web/src',

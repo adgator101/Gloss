@@ -5,6 +5,7 @@ export interface ApiConfig {
   allowedOrigins: Set<string>;
   firefoxApproval: boolean;
   sessionKey: Uint8Array | null;
+  libraryKey: Uint8Array | null;
   google: {
     clientId: string;
     clientSecret: string;
@@ -92,6 +93,15 @@ export function loadConfig(env: Record<string, string | undefined>): ApiConfig {
     if (buf.length === 32) sessionKey = new Uint8Array(buf);
   }
 
+  const libraryKey = env.GLOSS_LIBRARY_KEY ? Buffer.from(env.GLOSS_LIBRARY_KEY, 'base64url') : null;
+  if (
+    libraryKey &&
+    (libraryKey.length !== 32 ||
+      libraryKey.toString('base64url') !== env.GLOSS_LIBRARY_KEY ||
+      (sessionKey && libraryKey.equals(sessionKey)))
+  )
+    throw new Error('Use a separate 32-byte base64url GLOSS_LIBRARY_KEY.');
+
   const google =
     env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim() && sessionKey
       ? {
@@ -129,6 +139,7 @@ export function loadConfig(env: Record<string, string | undefined>): ApiConfig {
     allowedOrigins,
     firefoxApproval: env.GLOSS_FIREFOX_APPROVAL === '1',
     sessionKey,
+    libraryKey,
     google,
     wiktionaryUserAgent:
       env.WIKTIONARY_USER_AGENT?.trim() || 'GlossAPI/0.1 (+https://github.com/adgator101/Gloss)',

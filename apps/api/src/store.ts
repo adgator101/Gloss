@@ -100,6 +100,7 @@ export function canIssueSession(parent: SessionKind, next: SessionGrant['kind'])
 
 export interface ApiStore {
   account?<T>(owner: string, fn: (queries: AccountQueries) => Promise<T>): Promise<T>;
+  getLibraryHeader(userId: string): Promise<{ version: number; header: string | null } | null>;
   getLibraryVersion(userId: string): Promise<number | null>;
   getLibrary(userId: string, since?: number): Promise<LibraryRow | null>;
   putLibrary(
@@ -211,8 +212,18 @@ export class PostgresApiStore implements ApiStore {
     }
   }
 
-  // Polls and account inspection only need the revision. Keep the potentially
-  // multi-megabyte envelope out of the query result and the Node process.
+  // Account access and revision polls both avoid fetching the potentially
+  // multi-megabyte envelope until a client needs the actual records.
+  async getLibraryHeader(userId: string) {
+    return this.withTenant(userId, async (client) => {
+      const { rows } = await client.query<{ version: string; key_header: string | null }>(
+        'SELECT version,key_header FROM account_libraries WHERE user_id=$1',
+        [userId],
+      );
+      return rows[0] ? { version: Number(rows[0].version), header: rows[0].key_header } : null;
+    });
+  }
+
   async getLibraryVersion(userId: string) {
     return this.withTenant(userId, async (client) => {
       const { rows } = await client.query<{ version: string }>(

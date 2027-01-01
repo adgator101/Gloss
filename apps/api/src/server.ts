@@ -17,6 +17,7 @@ import { createRemoteJWKSet, EncryptJWT, jwtDecrypt, jwtVerify, type JWTVerifyGe
 import * as z from 'zod/mini';
 import { isLookupCandidate, sanitizeWord } from '@gloss/core/dictionary';
 import { libraryRecord, libraryPatch, oversizedLibraryPatch } from '@gloss/core/libraryRecords';
+import { issueLibraryKey, openLibraryKey } from './libraryKeys.ts';
 import { LibraryConflict, type LibraryWrite } from './libraryStore.ts';
 import type { ApiConfig } from './config.ts';
 import { AccountLimitError, RECORD_PAGE_SIZE } from './store.ts';
@@ -110,6 +111,19 @@ const libraryPutSchema = z.union([
     ownerId: z.uuid(),
     index: encryptedIndex,
     patch: libraryPatch,
+  }),
+  z.strictObject({
+    expectedVersion: z.int().check(z.nonnegative()),
+    patch: libraryPatch,
+    rotate: z.optional(z.literal(true)),
+    envelope: z.strictObject({
+      format: z.literal('gloss-library'),
+      schemaVersion: z.literal(2),
+      ownerId: z.uuid(),
+      cipher: z.literal('AES-256-GCM'),
+      managedKey: z.string().check(z.minLength(100), z.maxLength(2048)),
+      payload: encryptedIndex,
+    }),
   }),
   fullWrite,
 ]);
@@ -351,6 +365,7 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
           ok: true,
           features: {
             auth: Boolean(config.google),
+            managedWordbooks: Boolean(config.libraryKey),
             aiCoach: Boolean(config.ai),
             speechAssessment: Boolean(config.speech),
             dictionaryProxy: true,
@@ -583,6 +598,34 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         }
         return send(200, { ok: true });
       }
+      if (method === 'GET' && path === '/v1/library/access') {
+        const { user, session } = await requireAuth(req);
+        const web =
+          session.kind === 'web' &&
+          !req.headers.authorization &&
+          (!origin || origin === config.webOrigin);
+        const extension =
+          session.kind === 'extension' && req.headers.authorization && !req.headers.cookie;
+        if (!web && !extension) throw new HttpError(403, 'Sign in to open this wordbook.');
+        await enforceRateLimit('access:' + user.id, 90, 60_000);
+        const master = config.libraryKey;
+        if (!master) throw new HttpError(503, 'Account storage unavailable.');
+        const row = await store.getLibraryHeader(user.id);
+        const header = row?.header ? JSON.parse(row.header) : null;
+        const ownerId = user.id;
+        const version = row?.version ?? 0;
+        if (header?.schemaVersion === 2) {
+          const secret = await openLibraryKey(master, ownerId, header.managedKey);
+          return send(200, { ownerId, version, managedKey: header.managedKey, secret });
+        }
+        if (row && (!web || url.searchParams.get('migrate') !== '1'))
+          return send(200, { ownerId, version, legacy: true });
+        return send(200, {
+          ownerId,
+          version,
+          ...(await issueLibraryKey(master, ownerId, version)),
+        });
+      }
       if (path === '/v1/library' && (method === 'GET' || method === 'PUT')) {
         const { user, session } = await requireAuth(req);
         await enforceRateLimit('library:' + user.id, 180, 60_000);
@@ -617,6 +660,21 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
           throw new HttpError(400, 'Invalid library format.');
         if (('index' in update ? update.ownerId : update.envelope.ownerId) !== user.id)
           throw new HttpError(403, 'Account changed.');
+        if ('envelope' in update && update.envelope.schemaVersion === 2) {
+          if (!config.libraryKey) throw new HttpError(503, 'Account storage unavailable.');
+          if (expectedVersion > 0 && (!rotate || session.kind !== 'web'))
+            throw new HttpError(403, 'Use the website to migrate your wordbook.');
+          try {
+            await openLibraryKey(
+              config.libraryKey,
+              user.id,
+              update.envelope.managedKey,
+              expectedVersion,
+            );
+          } catch {
+            throw new HttpError(400, 'Invalid wordbook key.');
+          }
+        }
         let write: LibraryWrite;
         if ('index' in update) write = { index: update.index };
         else if (patch && (!expectedVersion || rotate)) {
@@ -636,8 +694,12 @@ export function createApiHandler(config: ApiConfig, store: ApiStore, deps: ApiDe
         return send(200, { version });
       }
       if (method === 'GET' && path === '/v1/auth/me') {
-        const { user } = await requireAuth(req);
-        return send(200, { user: { id: user.id, email: user.email } });
+        const { user, session } = await requireAuth(req);
+        const browserSession =
+          session.kind === 'web' && !req.headers.authorization
+            ? { id: session.id, expiresAt: session.expiresAt }
+            : undefined;
+        return send(200, { user: { id: user.id, email: user.email }, browserSession });
       }
 
       if (method === 'POST' && path === '/v1/auth/logout') {

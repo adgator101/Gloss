@@ -13,6 +13,7 @@ const routes = new Set([
   '/v1/auth/me',
   '/v1/auth/logout',
   '/v1/library',
+  '/v1/library/access',
   '/v1/vault',
   '/v1/records',
   '/v1/ai/enrich',

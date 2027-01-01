@@ -167,6 +167,8 @@ export async function writeLibrary(
   const locked =
     expected === 0 ? undefined : await lockRevision(client, userId, expected, !!patch, !rotate);
   if (expected && !locked) return null;
+  if (rotate && locked?.key_header && JSON.parse(locked.key_header).schemaVersion === 2)
+    throw new LibraryConflict();
   if (locked?.key_header && !compact && !rotate) throw new LibraryConflict();
   if (locked && typeof write === 'string') checkLegacyUpdate(locked.original!, write);
   const usage = locked ?? emptyUsage();
@@ -178,6 +180,7 @@ export async function writeLibrary(
   const envelope = typeof write === 'string' ? write : JSON.stringify(write.index);
   if (patch) {
     await removeRows(client, userId, usage, patch.remove);
+    if (rotate && recordKinds.some((kind) => usage[kind] !== 0)) throw new LibraryConflict();
     addRows(usage, patch.insert);
     checkUsage((header ?? '') + envelope, usage);
   }

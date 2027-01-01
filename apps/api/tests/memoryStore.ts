@@ -36,6 +36,15 @@ export class MemoryApiStore implements ApiStore {
   private split = new Set<string>();
   private libraries = new Map<string, LibraryRow>();
   private cursor = 0;
+  async getLibraryHeader(userId: string) {
+    const lib = this.libraries.get(userId);
+    return lib
+      ? {
+          version: lib.version,
+          header: this.split.has(userId) ? splitLibraryHeader(lib.envelope) : null,
+        }
+      : null;
+  }
   async getLibraryVersion(userId: string) {
     return this.libraries.get(userId)?.version ?? null;
   }
@@ -56,6 +65,8 @@ export class MemoryApiStore implements ApiStore {
   ) {
     const current = this.libraries.get(userId);
     if ((current?.version ?? 0) !== expected || (current?.records && !patch)) return null;
+    if (keepSession && current && JSON.parse(current.envelope).schemaVersion === 2)
+      throw new LibraryConflict();
     if (typeof write === 'string' && this.split.has(userId) && !keepSession)
       throw new LibraryConflict();
     if (current && typeof write === 'string') checkLegacyUpdate(current.envelope, write);

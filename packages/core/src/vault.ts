@@ -284,6 +284,34 @@ export interface SyncKey {
   header: Omit<Envelope, 'payload'>;
 }
 
+const accountHeader = z.strictObject({
+  format: z.literal('gloss-library'),
+  schemaVersion: z.literal(2),
+  ownerId: z.uuid(),
+  cipher: z.literal('AES-256-GCM'),
+  managedKey: z.string().check(z.minLength(100), z.maxLength(2048)),
+});
+const accountEnvelope = z.strictObject({
+  ...accountHeader.shape,
+  payload: envelopeSchema.shape.payload,
+});
+export type LibraryKey = SyncKey | { header: z.infer<typeof accountHeader>; dek: CryptoKey };
+
+export async function importAccountKey(ownerId: string, managedKey: string, secret: string) {
+  const header = accountHeader.parse({
+    format: 'gloss-library',
+    schemaVersion: 2,
+    ownerId,
+    cipher: 'AES-256-GCM',
+    managedKey,
+  });
+  const dek = await subtle().importKey('raw', decode(secret, 32), AES, false, [
+    'encrypt',
+    'decrypt',
+  ]);
+  return { header, dek };
+}
+
 export async function createSyncKey(ownerId: string, passphrase: string) {
   if (!envelopeSchema.shape.ownerId.safeParse(ownerId).success)
     throw new UserError('Invalid owner ID.');
@@ -347,12 +375,13 @@ export async function openSyncPayload(
 // The index and each record kind have distinct authenticated purposes. The
 // index binds the exact ordered set of random IVs to the account revision.
 export async function sealLibraryValue(
-  key: SyncKey,
+  key: LibraryKey,
   purpose: 'library-index' | LibraryKind,
   json: string,
 ) {
   const iv = encode(randomBytes(12));
-  const { ownerId, recoveryWrap } = key.header;
+  const { ownerId } = key.header;
+  const recoveryWrap = key.header.schemaVersion === 1 ? key.header.recoveryWrap : undefined;
   const bytes = await subtle().encrypt(
     params(ownerId, purpose, iv, recoveryWrap),
     key.dek,
@@ -362,11 +391,12 @@ export async function sealLibraryValue(
 }
 
 export async function openLibraryValue(
-  key: SyncKey,
+  key: LibraryKey,
   purpose: 'library-index' | LibraryKind,
   value: Envelope['payload'],
 ) {
-  const { ownerId, recoveryWrap } = key.header;
+  const { ownerId } = key.header;
+  const recoveryWrap = key.header.schemaVersion === 1 ? key.header.recoveryWrap : undefined;
   const bytes = await subtle().decrypt(
     params(ownerId, purpose, value.iv, recoveryWrap),
     key.dek,
@@ -378,8 +408,21 @@ export async function openLibraryValue(
 export async function openLibraryIndex(
   content: string,
   ownerId: string,
-  access: VaultCredential | SyncKey,
+  access: VaultCredential | LibraryKey,
 ) {
+  if ('dek' in access && access.header.schemaVersion === 2) {
+    const envelope = accountEnvelope.parse(JSON.parse(content));
+    if (
+      envelope.ownerId !== ownerId ||
+      access.header.ownerId !== ownerId ||
+      envelope.managedKey !== access.header.managedKey
+    )
+      throw new UserError(LOCKED);
+    const index: unknown = JSON.parse(
+      await openLibraryValue(access, 'library-index', envelope.payload),
+    );
+    return { key: access, index };
+  }
   const { payload, ...header } = parseEnvelope(content, 'gloss-library');
   if (header.ownerId !== ownerId || ('dek' in access && access.header.ownerId !== ownerId))
     throw new UserError(LOCKED);

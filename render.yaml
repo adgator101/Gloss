@@ -26,6 +26,8 @@ services:
         sync: false
       - key: DATABASE_URL
         sync: false
+      - key: GLOSS_LIBRARY_KEY
+        sync: false
       - key: GLOSS_SESSION_KEY
         sync: false
       - key: GOOGLE_CLIENT_ID

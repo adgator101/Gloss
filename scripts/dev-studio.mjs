@@ -2,7 +2,15 @@
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, writeFileSync, rmdirSync } from 'node:fs';
+import {
+  existsSync,
+  readFileSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  rmdirSync,
+} from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,7 +69,11 @@ const unpackedId = createHash('sha256')
   .digest('hex')
   .slice(0, 32)
   .replace(/./g, (digit) => String.fromCharCode(97 + parseInt(digit, 16)));
+const keyPath = join(dir, 'library.key');
+if (!existsSync(keyPath))
+  writeFileSync(keyPath, randomBytes(32).toString('base64url'), { mode: 0o600, flag: 'wx' });
 const config = loadConfig({
+  GLOSS_LIBRARY_KEY: readFileSync(keyPath, 'utf8'),
   NODE_ENV: 'development',
   PORT: apiOnly ? process.env.PORT : undefined,
   GLOSS_API_ORIGIN: origin,
@@ -73,7 +85,7 @@ const config = loadConfig({
 config.allowedOrigins.add('http://127.0.0.1:4391');
 const handle = createApiHandler(config, store);
 // The unpacked extension on this computer skips the linking code. Pages cannot
-// send an extension origin, and the passphrase is still needed to read a word.
+// send an extension origin. Only the configured local build may request a grant.
 async function linkLocally(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const { origin } = req.headers;

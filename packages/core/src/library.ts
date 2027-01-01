@@ -24,7 +24,7 @@ import {
 import {
   openLibraryIndex,
   openLibraryValue,
-  type SyncKey,
+  type LibraryKey,
   type VaultCredential,
   sealLibraryValue,
 } from './vault.ts';
@@ -54,7 +54,7 @@ const indexSchema = z.strictObject({
 
 export async function prepareLibraryWrite(
   payload: SyncPayload,
-  key: SyncKey,
+  key: LibraryKey,
   version: number,
   previous?: LibraryBaseline,
 ) {
@@ -120,7 +120,7 @@ export async function openLibrary(
   records: LibraryRecord[],
   version: number,
   ownerId: string,
-  access: SyncKey | VaultCredential,
+  access: LibraryKey | VaultCredential,
   previous?: LibraryBaseline,
 ) {
   const opened = await openLibraryIndex(content, ownerId, access);

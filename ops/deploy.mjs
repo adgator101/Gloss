@@ -70,7 +70,9 @@ export async function deploy(env, request = fetch, wait = sleep) {
     const data = await health.json();
     if (
       !data.ok ||
-      !['auth', 'libraryPages', 'accountInvites'].every((flag) => data.features?.[flag])
+      !['auth', 'libraryPages', 'accountInvites', 'managedWordbooks'].every(
+        (flag) => data.features?.[flag],
+      )
     )
       throw Error();
     const page = await request(new URL('/account', origin), options());

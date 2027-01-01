@@ -13,10 +13,13 @@ const runtime = {
   DATABASE_URL: 'postgresql://gloss_runtime@db.example.test/gloss?sslmode=verify-full',
   GOOGLE_CLIENT_ID: 'fixture',
   GOOGLE_CLIENT_SECRET: 'fixture',
+  GLOSS_LIBRARY_KEY: randomBytes(32).toString('base64url'),
   GLOSS_SESSION_KEY: randomBytes(32).toString('base64url'),
 };
 test('hosted runtime is isolated from provider control and staff credentials', () => {
   assert.deepEqual(preflight(runtime), []);
+  assert.ok(preflight({ ...runtime, GLOSS_LIBRARY_KEY: undefined }).length);
+  assert.ok(preflight({ ...runtime, GLOSS_LIBRARY_KEY: runtime.GLOSS_SESSION_KEY }).length);
   for (const key of [
     'GLOSS_STAFF_TOKEN',
     'GLOSS_SENTRY_READER',
@@ -26,6 +29,7 @@ test('hosted runtime is isolated from provider control and staff credentials', (
     'GLOSS_WEB_ORIGIN',
     'DATABASE_URL',
     'GLOSS_SESSION_KEY',
+    'GLOSS_LIBRARY_KEY',
     'GLOSS_SENTRY_DSN',
   ]) {
     const failures = preflight({ ...runtime, [key]: 'sensitive-fixture' });

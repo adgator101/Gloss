@@ -6,7 +6,7 @@ import {
   type LibraryKind,
   type LibraryPatch,
 } from './libraryRecords.ts';
-import { sealLibraryValue, type SyncKey } from './vault.ts';
+import { sealLibraryValue, type LibraryKey } from './vault.ts';
 import { savedWordSchema } from './schema.ts';
 import type { SavedWord } from './wordType.ts';
 
@@ -72,7 +72,7 @@ export async function reconcile(
   kind: Group,
   items: unknown[],
   previous: Section | undefined,
-  key: SyncKey,
+  key: LibraryKey,
   patch: LibraryPatch,
   priorWords?: SavedWord[],
 ): Promise<Section> {

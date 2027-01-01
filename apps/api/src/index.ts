@@ -14,6 +14,8 @@ const config = loadConfig(process.env);
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error('Set DATABASE_URL to the Gloss PostgreSQL database.');
 
+if (!config.libraryKey)
+  throw new Error('Set GLOSS_LIBRARY_KEY to the persistent account encryption key.');
 if (process.env.NODE_ENV === 'production' && !config.google)
   throw new Error('Configure Google sign-in and GLOSS_SESSION_KEY for production.');
 if (process.env.NODE_ENV === 'production' && config.apiOrigin !== config.webOrigin)

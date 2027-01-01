@@ -49,7 +49,15 @@ test('release waits for its exact revision then requires auth and headers', asyn
     }
     if (url.pathname === '/v1/health')
       return Response.json(
-        { ok: true, features: { auth: true, libraryPages: true, accountInvites: true } },
+        {
+          ok: true,
+          features: {
+            auth: true,
+            libraryPages: true,
+            accountInvites: true,
+            managedWordbooks: true,
+          },
+        },
         { headers: { 'X-Gloss-Release': ++checks > 1 ? env.GITHUB_SHA : 'old' } },
       );
     assert.equal(url.pathname, '/account');

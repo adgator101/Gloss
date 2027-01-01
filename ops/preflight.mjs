@@ -35,6 +35,7 @@ export function preflight(env, target = 'runtime') {
       'Google credentials, session key and allowed origins',
       () => loadConfig({ ...env, NODE_ENV: 'production' }).google,
     );
+    check('Independent persistent GLOSS_LIBRARY_KEY', () => loadConfig(env).libraryKey);
     check('Runtime DATABASE_URL with verified TLS and valid pool size', () => {
       const config = databaseConfig(env.DATABASE_URL, true, env.GLOSS_DB_POOL_SIZE);
       return new URL(config.connectionString).username === 'gloss_runtime';
