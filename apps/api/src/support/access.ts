@@ -25,9 +25,43 @@ export interface SupportAccess {
   execute: (command: Operation) => Promise<unknown>;
 }
 
-export async function support(
-  access: SupportAccess,
-  token: string,
+type Operations = Pick<SupportAccess, 'audit' | 'execute'>;
+type Staff = Pick<SupportAccess, 'verify' | 'issuer' | 'staff'>;
+
+export async function verifyStaff(access: Staff, token: string) {
+  const { payload } = await jwtVerify(token, access.verify, {
+    issuer: access.issuer,
+    audience: 'gloss-operations',
+    algorithms: ['RS256'],
+    requiredClaims: ['sub', 'iat', 'exp'],
+    maxTokenAge: 600,
+  });
+  if (
+    !payload.sub ||
+    !/^[a-zA-Z0-9_-]{1,80}$/.test(payload.sub) ||
+    !access.staff.includes(payload.sub) ||
+    !Array.isArray(payload.amr) ||
+    !payload.amr.includes('mfa') ||
+    !payload.exp ||
+    !payload.iat ||
+    payload.exp <= payload.iat ||
+    payload.exp - payload.iat > 600 ||
+    typeof payload.scope !== 'string'
+  )
+    throw Error('Staff authorization denied.');
+  const scopes = payload.scope.split(' ');
+  if (!scopes.some((scope) => /^gloss:(health|trace|sessions|revoke|revoke-all)$/.test(scope)))
+    throw Error('Staff authorization denied.');
+  return { actor: payload.sub, scopes, expires: payload.exp * 1000 };
+}
+
+export function support(access: SupportAccess, token: string, ticket: string, input: unknown) {
+  return auditedOperation(access, () => verifyStaff(access, token), ticket, input);
+}
+
+export async function auditedOperation(
+  access: Operations,
+  authorize: () => Promise<{ actor: string; scopes: string[] }>,
   ticket: string,
   input: unknown,
 ) {
@@ -44,27 +78,9 @@ export async function support(
   const record = (outcome: Outcome) =>
     access.audit(actor, incident, request?.action ?? 'invalid', target, outcome);
   try {
-    const { payload } = await jwtVerify(token, access.verify, {
-      issuer: access.issuer,
-      audience: 'gloss-operations',
-      algorithms: ['RS256'],
-      requiredClaims: ['sub', 'iat', 'exp'],
-      maxTokenAge: 600,
-    });
-    if (payload.sub && /^[a-zA-Z0-9_-]{1,80}$/.test(payload.sub)) actor = payload.sub;
-    if (
-      !request ||
-      incident === '-' ||
-      actor === 'unknown' ||
-      !access.staff.includes(actor) ||
-      !Array.isArray(payload.amr) ||
-      !payload.amr.includes('mfa') ||
-      !payload.exp ||
-      !payload.iat ||
-      payload.exp - payload.iat > 600 ||
-      typeof payload.scope !== 'string' ||
-      !payload.scope.split(' ').includes('gloss:' + request.action)
-    )
+    const grant = await authorize();
+    actor = grant.actor;
+    if (!request || incident === '-' || !grant.scopes.includes('gloss:' + request.action))
       throw Error();
   } catch {
     await record('denied');

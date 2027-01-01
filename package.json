@@ -12,6 +12,8 @@
     "ops:preflight": "node ops/preflight.mjs",
     "ops:support": "node apps/api/src/support/cli.ts",
     "ops:dashboard": "node apps/api/src/support/dashboard.ts",
+    "ops:setup-local": "node apps/api/src/support/local.ts",
+    "ops:local": "node apps/api/src/support/dashboard.ts --local",
     "ops:demo": "node apps/api/src/support/demo.ts",
     "test:superadmin": "node --test e2e/superadmin.ts",
     "db:migrate": "node apps/api/src/migrate.ts",

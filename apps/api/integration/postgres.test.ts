@@ -1,3 +1,4 @@
+import { operations } from '../src/support/operations.ts';
 import { testFriends } from './friends.ts';
 import { migrateDatabase } from '../src/migrations.ts';
 import { pruneTransientRows } from '../src/maintenance.ts';
@@ -288,7 +289,17 @@ describe('PostgreSQL security integration', () => {
         'SELECT public.gloss_record_window(8,1,2,100,0), public.gloss_record_window(12,0,1,50,1)',
       );
       await assert.rejects(pool.query('SELECT public.gloss_record_window(1,2,0,20,0)'));
+      await setup.query('GRANT SELECT ON users TO gloss_support');
       await setup.query('SET ROLE gloss_support');
+      await assert.rejects(operations(setup), /restricted gloss_support/);
+      await setup.query('RESET ROLE');
+      await setup.query('REVOKE SELECT ON users FROM gloss_support');
+      await setup.query('SET ROLE gloss_support');
+      const restricted = await operations(setup);
+      assert.equal(
+        ((await restricted.execute({ action: 'health' })) as { database: string }).database,
+        'reachable',
+      );
       assert.deepEqual(
         (
           await setup.query(

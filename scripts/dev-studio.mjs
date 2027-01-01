@@ -10,6 +10,7 @@ import { migrateDatabase } from '../apps/api/src/migrations.ts';
 import { Pool } from 'pg';
 import { loadConfig } from '../apps/api/src/config.ts';
 import { createApiHandler } from '../apps/api/src/server.ts';
+import { serviceCounters } from '../apps/api/src/serviceCounters.ts';
 import { startMaintenance } from '../apps/api/src/maintenance.ts';
 import { PostgresApiStore } from '../apps/api/src/store.ts';
 
@@ -98,7 +99,12 @@ async function linkLocally(req, res) {
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ token }));
 }
+let counters;
 const api = createServer(async (req, res) => {
+  if (counters && req.url?.split('?')[0] !== '/v1/health') {
+    const started = performance.now();
+    res.once('finish', () => counters.record(res.statusCode, performance.now() - started));
+  }
   try {
     if (req.url === '/v1/auth/me') res.setHeader('X-Gloss-Development', 'private-postgres');
     if (req.url === '/v1/local/link') return await linkLocally(req, res);
@@ -141,6 +147,7 @@ let web;
 let stopMaintenance;
 let stopping;
 async function stopServices() {
+  counters?.stop();
   stopMaintenance?.();
   if (api.listening) await new Promise((resolve) => api.close(resolve));
   await db.end();
@@ -181,6 +188,11 @@ try {
   }
   db.on('error', () => console.error('Local PostgreSQL connection lost.'));
   await store.checkRowSecurity();
+  const installed = await db.query(
+    "SELECT to_regprocedure('public.gloss_record_window(integer,integer,integer,integer,integer)') IS NOT NULL AS available",
+  );
+  if (installed.rows[0].available && process.env.GLOSS_SUPPORT_METRICS !== '0')
+    counters = serviceCounters(db, true, false);
   stopMaintenance = startMaintenance(db);
   await new Promise((resolve, reject) => {
     api.once('error', reject);

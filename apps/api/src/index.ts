@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { studioFiles } from './studio.ts';
-import { monitoring, metrics } from './monitoring.ts';
+import { monitoring } from './monitoring.ts';
+import { serviceCounters } from './serviceCounters.ts';
 import { createServer } from 'node:http';
 import { Pool } from 'pg';
 import { startMaintenance } from './maintenance.ts';
@@ -36,32 +37,12 @@ const serve =
       )
     : undefined;
 const monitor = monitoring(process.env.GLOSS_SENTRY_DSN);
-const stats = metrics();
-const shareMetrics = process.env.GLOSS_SUPPORT_METRICS === '1';
-const interval = setInterval(() => {
-  const sample = stats.flush();
-  const dropped = monitor?.takeDropped() ?? 0;
-  if (shareMetrics && (sample.requests || dropped)) {
-    void pool
-      .query('SELECT public.gloss_record_window($1,$2,$3,$4,$5)', [
-        sample.requests,
-        sample.errors,
-        sample.slow,
-        sample.meanMs,
-        dropped,
-      ])
-      .catch(() => console.warn('Could not record aggregate service metrics.'));
-  }
-  if (sample.requests || dropped)
-    console.info(
-      JSON.stringify({
-        ...sample,
-        dropped,
-        connections: pool.totalCount,
-        waiting: pool.waitingCount,
-      }),
-    );
-}, 60000).unref();
+const stats = serviceCounters(
+  pool,
+  process.env.GLOSS_SUPPORT_METRICS === '1',
+  true,
+  monitor?.takeDropped,
+);
 const handler = createApiHandler(config, store, {
   report: monitor?.report,
   clientFailure: monitor?.client,
@@ -85,7 +66,7 @@ const stopMaintenance = startMaintenance(
   () => process.env.GLOSS_IDLE_MAINTENANCE !== '0' || Date.now() - lastActivity < 90000,
 );
 function stop() {
-  clearInterval(interval);
+  stats.stop();
   stopMaintenance();
   server.close(() => void pool.end());
 }

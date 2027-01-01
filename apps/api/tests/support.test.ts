@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
-import { support, type SupportAccess } from '../src/support/access.ts';
+import { support, verifyStaff, type SupportAccess } from '../src/support/access.ts';
 import { findEvent } from '../src/support/event.ts';
 
 test('operations require an MFA grant, a live role, a case and the exact scope', async () => {
@@ -28,6 +28,9 @@ test('operations require an MFA grant, a live role, a case and the exact scope',
       .setProtectedHeader({ alg: 'RS256' })
       .sign(keys.privateKey);
   const token = await sign(['mfa']);
+  assert.equal((await verifyStaff(access, token)).actor, 'staff1');
+  await assert.rejects(verifyStaff(access, await sign(['pwd'])));
+  await assert.rejects(verifyStaff(access, await sign(['mfa'], '30m')));
   const run = (auth = token, action = 'health', ticket = 'CASE-42') =>
     support(access, auth, ticket, { action });
   assert.equal(await run(), 1);

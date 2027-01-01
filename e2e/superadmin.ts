@@ -108,3 +108,22 @@ test('live UI strips launch keys, requests only after case entry and never retri
   await page.reload();
   await page.getByText('Session ended').waitFor();
 });
+
+test('local console opens real-data mode with an audit case and no Sentry access', async (t) => {
+  const secret = randomBytes(32).toString('hex');
+  const page = await open(
+    t,
+    dashboard(
+      async (ticket, input) => {
+        assert.match(ticket, /^CASE-[0-9]{1,12}$/);
+        assert.deepEqual(input, { action: 'health' });
+        return { minutes: [], estimates: [], asOf: new Date() };
+      },
+      { demo: false, local: true, secret, expires: Date.now() + 60000 },
+    ),
+    secret,
+  );
+  await page.getByText('Database reachable').waitFor();
+  await page.getByText(/Local database/).waitFor();
+  assert.equal(await page.getByText('Error lookup', { exact: true }).count(), 0);
+});

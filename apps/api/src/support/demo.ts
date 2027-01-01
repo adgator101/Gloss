@@ -77,7 +77,33 @@ export function demoDashboard() {
     { demo: true },
   );
 }
-if (import.meta.main)
-  demoDashboard().listen(8789, '127.0.0.1', () =>
-    console.log('Sample data only · http://127.0.0.1:8789'),
-  );
+const preview = 'http://127.0.0.1:8789';
+
+async function isPreviewRunning() {
+  try {
+    const response = await fetch(preview, { redirect: 'error', signal: AbortSignal.timeout(1500) });
+    if (!response.ok || !response.headers.get('content-type')?.startsWith('text/html'))
+      return false;
+    const html = await response.text();
+    return (
+      html.includes('data-mode="sample"') && html.includes('<title>Gloss · Operations</title>')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function startDemo() {
+  const server = demoDashboard();
+  server.once('error', async (error: NodeJS.ErrnoException) => {
+    if (error.code === 'EADDRINUSE' && (await isPreviewRunning())) {
+      console.log('Sample dashboard already running · ' + preview);
+      return;
+    }
+    console.error('Cannot start the sample dashboard. Check local port 8789.');
+    process.exitCode = 1;
+  });
+  server.listen(8789, '127.0.0.1', () => console.log('Sample data only · ' + preview));
+}
+
+if (import.meta.main) startDemo();

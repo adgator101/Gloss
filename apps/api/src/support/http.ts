@@ -1,9 +1,10 @@
+import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import { readFileSync } from 'node:fs';
 import * as z from 'zod/mini';
 
 type Runner = (ticket: string, input: unknown) => Promise<unknown>;
-type Mode = { demo: true } | { demo: false; secret: string; expires: number };
+type Mode = { demo: true } | { demo: false; secret: string; expires: number; local?: boolean };
 const envelope = z.strictObject({ ticket: z.string(), input: z.unknown() });
 const asset = (path: string) => readFileSync(new URL('../../../../' + path, import.meta.url));
 
@@ -20,12 +21,16 @@ async function body(request: IncomingMessage) {
 
 export function dashboard(run: Runner, mode: Mode) {
   if (!mode.demo && !/^[a-f0-9]{64}$/.test(mode.secret)) throw Error();
+  const launchUntil = Date.now() + 60000;
+  let session: string | undefined;
   const html = asset('ops/dashboard/index.html')
     .toString()
-    .replace('__MODE__', mode.demo ? 'sample' : 'live')
+    .replace('__MODE__', mode.demo ? 'sample' : mode.local ? 'local' : 'live')
     .replace('__EXPIRY__', mode.demo ? '' : String(mode.expires));
   const assets = new Map<string, [string, Buffer | string]>([
     ['/', ['text/html; charset=utf-8', html]],
+    ['/ui.mjs', ['text/javascript', asset('ops/dashboard/ui.mjs')]],
+    ['/overview.mjs', ['text/javascript', asset('ops/dashboard/overview.mjs')]],
     ['/app.mjs', ['text/javascript', asset('ops/dashboard/app.mjs')]],
     ['/style.css', ['text/css', asset('ops/dashboard/style.css')]],
     ['/icon.png', ['image/png', asset('apps/extension/public/icons/icon-48.png')]],
@@ -49,12 +54,28 @@ export function dashboard(run: Runner, mode: Mode) {
     const file = assets.get(req.url ?? '');
     if (req.method === 'GET' && file)
       return res.writeHead(200, { 'Content-Type': file[0] }).end(file[1]);
-    if (req.method !== 'POST' || req.url !== '/run') return reject(404);
+    if (req.method !== 'POST' || (req.url !== '/run' && req.url !== '/launch')) return reject(404);
     if (
       req.headers.origin !== 'http://' + host ||
-      req.headers['content-type'] !== 'application/json' ||
-      (!mode.demo &&
-        (Date.now() >= mode.expires || req.headers.authorization !== 'Bearer ' + mode.secret))
+      req.headers['content-type'] !== 'application/json'
+    )
+      return reject(403);
+    if (req.url === '/launch') {
+      if (
+        mode.demo ||
+        session ||
+        Date.now() >= Math.min(launchUntil, mode.expires) ||
+        req.headers.authorization !== 'Bearer ' + mode.secret
+      )
+        return reject(403);
+      session = randomBytes(32).toString('hex');
+      return res
+        .writeHead(200, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify({ session }));
+    }
+    if (
+      !mode.demo &&
+      (!session || Date.now() >= mode.expires || req.headers.authorization !== 'Bearer ' + session)
     )
       return reject(403);
     const request = await body(req).catch(() => null);
