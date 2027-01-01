@@ -5,7 +5,7 @@ services:
     plan: free
     autoDeployTrigger: "off"
     buildCommand: npm ci --include=dev && npm run build:web
-    startCommand: npm run start:api
+    startCommand: npm run ops:preflight && npm run start:api
     healthCheckPath: /v1/health
     envVars:
       - key: NODE_VERSION

@@ -40,6 +40,11 @@ jobs:
       - run: npm run build:production
         env:
           GLOSS_STUDIO_ORIGIN: ${{ vars.GLOSS_STUDIO_ORIGIN }}
+      - name: Validate target and hook before migrations
+        env:
+          GLOSS_STUDIO_ORIGIN: ${{ vars.GLOSS_STUDIO_ORIGIN }}
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: npm run ops:preflight -- deploy
       - name: Run migrations as the schema owner
         env:
           NODE_ENV: production
