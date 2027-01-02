@@ -1,6 +1,6 @@
 import { useRef, useEffect, useState, useCallback, type RefObject } from 'react';
 import { userMessage } from '@gloss/core/errors';
-import { accounts, autoConnect } from '../../../../packages/account/src/account.ts';
+import { accounts } from '../../../../packages/account/src/account.ts';
 import { wordService } from './wordService';
 import type { DictionaryEntry, ExtensionSettings } from '../types/wordType';
 
@@ -18,11 +18,7 @@ interface SaveRequest extends Bookmark {
 }
 
 const accessLabel = (result?: { locked?: boolean; needsLink?: boolean }) =>
-  result?.locked
-    ? result.needsLink && !autoConnect
-      ? 'Link to save'
-      : 'Open Gloss to save'
-    : undefined;
+  result?.locked ? (result.needsLink ? 'Link to save' : 'Open Gloss to save') : undefined;
 
 export function useTooltipSave(
   settingsRef: RefObject<ExtensionSettings>,

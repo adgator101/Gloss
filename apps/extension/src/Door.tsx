@@ -5,7 +5,6 @@ import {
   ACCOUNT_CHANGE,
   inspectAccount,
   linkExtension,
-  autoConnect,
   firefox,
   logoutAccount,
   SignedOut,
@@ -16,17 +15,6 @@ import { Pip } from '../../../packages/mascot/src/Pip.tsx';
 
 type Stage = 'loading' | 'signin' | 'migrate' | 'ready' | 'offline';
 const message = (cause: unknown) => userMessage(cause, 'Unable to reach Gloss.');
-
-async function inspect() {
-  try {
-    return await inspectAccount();
-  } catch (cause) {
-    // On this computer there is nobody else to link to.
-    if (!autoConnect || !(cause instanceof SignedOut)) throw cause;
-    await linkExtension();
-    return inspectAccount();
-  }
-}
 
 export function Door({ children }: { children: ReactNode }) {
   const [stage, setStage] = useState<Stage>('loading');
@@ -44,7 +32,7 @@ export function Door({ children }: { children: ReactNode }) {
     };
     chrome.storage.onChanged.addListener(changed);
     window.addEventListener(ACCOUNT_CHANGE, reset);
-    inspect()
+    inspectAccount()
       .then(
         (state) => {
           if (!live) return;
@@ -150,7 +138,7 @@ export function Door({ children }: { children: ReactNode }) {
         </form>
       )}
       {error && <p role="alert">{error}</p>}
-      {stage === 'migrate' && !autoConnect && (
+      {stage === 'migrate' && (
         <button onClick={() => void logoutAccount().catch((e) => setError(message(e)))}>
           Disconnect
         </button>

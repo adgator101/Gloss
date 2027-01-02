@@ -1,4 +1,5 @@
 // Standalone workstation launcher. Never import this from a production entry.
+import { localSession, retireSharedSessions } from './dev-login.mjs';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
@@ -72,7 +73,19 @@ const unpackedId = createHash('sha256')
 const keyPath = join(dir, 'library.key');
 if (!existsSync(keyPath))
   writeFileSync(keyPath, randomBytes(32).toString('base64url'), { mode: 0o600, flag: 'wx' });
+const env = { ...process.env };
+for (const file of ['../apps/api/.env', '../.env']) {
+  const path = new URL(file, import.meta.url);
+  if (!existsSync(path)) continue;
+  const { parseEnv } = await import('node:util');
+  const values = parseEnv(readFileSync(path, 'utf8'));
+  for (const name of ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GLOSS_SESSION_KEY'])
+    env[name] ??= values[name];
+}
 const config = loadConfig({
+  GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
+  GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET,
+  GLOSS_SESSION_KEY: env.GLOSS_SESSION_KEY,
   GLOSS_LIBRARY_KEY: readFileSync(keyPath, 'utf8'),
   NODE_ENV: 'development',
   PORT: apiOnly ? process.env.PORT : undefined,
@@ -82,35 +95,7 @@ const config = loadConfig({
   GLOSS_EXTENSION_ORIGINS:
     process.env.GLOSS_EXTENSION_ORIGINS || 'chrome-extension://' + unpackedId,
 });
-config.allowedOrigins.add('http://127.0.0.1:4391');
 const handle = createApiHandler(config, store);
-// The unpacked extension on this computer skips the linking code. Pages cannot
-// send an extension origin. Only the configured local build may request a grant.
-async function linkLocally(req, res) {
-  res.setHeader('Cache-Control', 'no-store');
-  const { origin } = req.headers;
-  const known = /^(chrome|moz)-extension:/.test(origin) && config.allowedOrigins.has(origin);
-  if (
-    req.method !== 'POST' ||
-    !known ||
-    req.headers.cookie ||
-    req.headers['content-type'] !== 'application/json'
-  ) {
-    res.writeHead(403);
-    res.end();
-    return;
-  }
-  const user = await store.upsertGoogleUser('local-workstation', 'local@gloss.test');
-  const token = randomBytes(32).toString('base64url');
-  await store.createSession(
-    user.id,
-    createHash('sha256').update(token).digest(),
-    Date.now() + 86400000,
-    'extension',
-  );
-  res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ token }));
-}
 let counters;
 const api = createServer(async (req, res) => {
   if (counters && req.url?.split('?')[0] !== '/v1/health') {
@@ -118,37 +103,12 @@ const api = createServer(async (req, res) => {
     res.once('finish', () => counters.record(res.statusCode, performance.now() - started));
   }
   try {
-    if (req.url === '/v1/auth/me') res.setHeader('X-Gloss-Development', 'private-postgres');
-    if (req.url === '/v1/local/link') return await linkLocally(req, res);
-    const friend = req.url === '/v1/local/session/friend';
-    if (!friend && req.url !== '/v1/local/session') return await handle(req, res);
-    res.setHeader('Cache-Control', 'no-store');
-    if (
-      req.method !== 'POST' ||
-      !['http://localhost:5173', 'http://127.0.0.1:4391'].includes(req.headers.origin) ||
-      req.headers['content-type'] !== 'application/json' ||
-      req.headers['sec-fetch-site'] !== 'same-origin'
-    ) {
-      res.writeHead(403);
-      res.end();
-      return;
+    if (req.url === '/v1/auth/me') {
+      res.setHeader('X-Gloss-Development', 'private-postgres');
+      if (config.google) res.setHeader('X-Gloss-Google', 'enabled');
     }
-    // Two fixed identities let a private browser window accept a local invitation.
-    const user = friend
-      ? await store.upsertGoogleUser('local-friend', 'friend@gloss.test')
-      : await store.upsertGoogleUser('local-workstation', 'local@gloss.test');
-    const token = randomBytes(32).toString('base64url');
-    await store.createSession(
-      user.id,
-      createHash('sha256').update(token).digest(),
-      Date.now() + 86400000,
-    );
-    res.writeHead(200, {
-      'Content-Type': 'application/json',
-      'Set-Cookie':
-        'gloss-api-session=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400',
-    });
-    res.end('{"ok":true}');
+    if (req.url === '/v1/local/session') return await localSession(req, res, store, dir, origin);
+    return await handle(req, res);
   } catch {
     if (!res.headersSent) res.writeHead(503);
     res.end();
@@ -200,6 +160,7 @@ try {
   }
   db.on('error', () => console.error('Local PostgreSQL connection lost.'));
   await store.checkRowSecurity();
+  await retireSharedSessions(store, dir);
   const installed = await db.query(
     "SELECT to_regprocedure('public.gloss_record_window(integer,integer,integer,integer,integer)') IS NOT NULL AS available",
   );
