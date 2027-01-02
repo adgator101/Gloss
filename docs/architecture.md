@@ -4,8 +4,8 @@
 
 | Area | Where to make a change | What to preserve |
 | --- | --- | --- |
-| Sign-in and recovery | [useAccountAccess](../apps/web/src/useAccountAccess.ts) owns transitions. [AccountGate](../apps/web/src/AccountGate.tsx) renders the current form. | Only the confirmation stage retains the pending setup. An account change invalidates the current view. |
-| Account management | [Account](../apps/web/src/Account.tsx) owns profile edits and legacy import. [ExtensionPairing](../apps/web/src/ExtensionPairing.tsx) owns the code and countdown. | Keep sign-in, device approval and wordbook unlock separate. |
+| Sign-in and recovery | [useAccountAccess](../apps/web/src/useAccountAccess.ts) owns transitions. [AccountGate](../apps/web/src/AccountGate.tsx) renders the current form. | Only legacy wordbooks require a one-time update on the website. An account change invalidates the current view. |
+| Account management | [Account](../apps/web/src/Account.tsx) owns profile edits and legacy import. [ExtensionPairing](../apps/web/src/ExtensionPairing.tsx) owns the code and countdown. | Require explicit approval before linking an extension. |
 | Library refresh | [useLibraryRefresh](../apps/web/src/useLibraryRefresh.ts) subscribes to the browser and storage events. | Check owner and revision again when applying an asynchronous read. A newer save may have finished while the read was pending. |
 | Navigation and practice | [useStudyNavigation](../apps/web/src/useStudyNavigation.ts) tracks the route and focus set. [practiceActions](../apps/web/src/practiceActions.ts) starts rounds. [StudioPanel](../apps/web/src/StudioPanel.tsx) renders one dialog by kind. | Resolve focus slots against the latest library by word and save time. Never keep an answer in a URL. |
 | Page interaction | [pageSelection](../apps/extension/src/services/pageSelection.ts) reads the page. [usePageSelection](../apps/extension/src/services/usePageSelection.ts) handles pointer and viewport events. | Check trusted events and editable fields before acting. Keep event registration and cleanup together. |

@@ -55,3 +55,6 @@ gloss-wordbook*.tsv
 *.p12
 *.pfx
 *.pgpass
+
+# Local runbooks
+/docs/superadmin.md
