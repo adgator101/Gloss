@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 import { Check, Copy, Puzzle } from 'lucide-react';
 import { UserError } from '@gloss/core/errors';
-import { api, autoConnect, firefox } from '../../../packages/account/src/account.ts';
+import { api, firefox } from '../../../packages/account/src/account.ts';
 import { embedded } from './library.ts';
 import { AccountProfile } from './accountProfile.ts';
 import { ExtensionApproval } from './AccountSecurity.tsx';
@@ -44,16 +44,7 @@ export function ExtensionPairing({
         <Puzzle /> Browser extension
       </h2>
       {embedded ? (
-        <p>
-          {autoConnect
-            ? 'This browser connects to your local account automatically.'
-            : 'This browser stays connected for up to 30 days.'}
-        </p>
-      ) : autoConnect ? (
-        <p>
-          The local extension connects automatically. Open Gloss in your browser toolbar to start
-          saving words.
-        </p>
+        <p>This browser stays connected for up to 30 days.</p>
       ) : pair ? (
         <>
           <p>Paste this single-use code into the Gloss extension. Keep the code private.</p>

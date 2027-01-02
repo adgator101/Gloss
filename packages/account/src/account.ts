@@ -27,7 +27,6 @@ export const accounts = studioOrigin !== null;
 export const firefox =
   globalThis.location?.protocol === 'moz-extension:' ||
   /Firefox\//.test(globalThis.navigator?.userAgent ?? '');
-export const autoConnect = studioOrigin === 'http://localhost:5173' && !firefox;
 export const extensionPage = ['chrome-extension:', 'moz-extension:'].includes(
   globalThis.location?.protocol,
 );
@@ -251,18 +250,14 @@ export async function inspectAccount() {
   return { profile, stage: ready ? ('ready' as const) : ('migrate' as const) };
 }
 
-// The build for this computer belongs to one person, so it links by itself.
-export async function linkExtension(code = '', verifier?: string) {
+export async function linkExtension(code: string, verifier?: string) {
   if (!extensionPage || !chrome.storage.session)
     throw new UserError('Extension session storage is required.');
-  const { token } =
-    autoConnect && !code
-      ? await api<{ token: string }>('local/link', {})
-      : await api<{ token: string }>('auth/redeem', { code: code.trim(), verifier });
+  const { token } = await api<{ token: string }>('auth/redeem', { code: code.trim(), verifier });
   await navigator.locks.request(deviceLock, async () => {
     if (await sessionGrant()) throw new UserError('Sign out of the connected account first.');
     await deviceKey(null);
-    if (!autoConnect) await rememberDevice(token);
+    await rememberDevice(token);
     await chrome.storage.session.remove([
       'glossDisplay',
       'glossAccountRevision',

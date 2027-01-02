@@ -11,12 +11,17 @@ import {
   migrateAccount,
   extensionSignOutWarning,
   linkExtension,
-  autoConnect,
   SignedOut,
   ACCOUNT_CHANGE,
 } from '../../../packages/account/src/account.ts';
 
-declare const __GLOSS_LOCAL_FRIENDS__: boolean;
+declare const __GLOSS_DEV_LOGIN__: boolean;
+
+const localCode =
+  __GLOSS_DEV_LOGIN__ && location.origin === 'http://localhost:5173'
+    ? /^#local=((?:primary|friend)\.[\w-]{43})$/.exec(location.hash)?.[1]
+    : undefined;
+if (localCode) history.replaceState(null, '', location.pathname);
 
 type Access =
   | { stage: 'loading' | 'offline' }
@@ -69,21 +74,10 @@ export function useAccountAccess() {
     let live = true;
     const reset = () => location.reload();
     const changed = (changes: Record<string, unknown>, area: string) => {
-      if (
-        area === 'session' &&
-        'glossAccount' in changes &&
-        (!autoConnect || (changes.glossAccount as chrome.storage.StorageChange).oldValue)
-      )
-        reset();
+      if (area === 'session' && 'glossAccount' in changes) reset();
     };
 
-    const inspect = () =>
-      inspectAccount().catch(async (err) => {
-        if (!embedded || !autoConnect || !(err instanceof SignedOut)) throw err;
-        await linkExtension();
-        return inspectAccount();
-      });
-    void inspect()
+    void inspectAccount()
       .then((state) => {
         if (live) apply(state);
       })
@@ -94,7 +88,10 @@ export function useAccountAccess() {
             void extensionSignOutWarning().then((warning) => {
               if (live && warning) setError(warning);
             });
-          setAccess({ stage: 'signin', development: err.development });
+          setAccess({
+            stage: 'signin',
+            development: __GLOSS_DEV_LOGIN__ && (err.development || Boolean(localCode)),
+          });
           if (location.hash === '#sync-error')
             setError('Google sign-in did not finish. Please try again.');
         } else {
@@ -148,9 +145,9 @@ export function useAccountAccess() {
 
       if (access.stage === 'signin') {
         if (embedded) await linkExtension(value);
-        else if (access.development) {
-          const second = __GLOSS_LOCAL_FRIENDS__ && data.get('local') === 'friend';
-          await api(second ? 'local/session/friend' : 'local/session', {});
+        else if (__GLOSS_DEV_LOGIN__ && access.development) {
+          const code = value.trim().replace('http://localhost:5173/#local=', '');
+          await api('local/session', { code });
           notifySignIn();
         } else {
           await beginGoogleSignIn();
@@ -171,5 +168,5 @@ export function useAccountAccess() {
       setBusy(false);
     }
   }
-  return { access, profile, busy, error, setError, submit };
+  return { access, profile, busy, error, setError, submit, localCode };
 }

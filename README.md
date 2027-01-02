@@ -59,11 +59,15 @@ npm ci
 npm run dev
 ```
 
-Open [Gloss](http://localhost:5173) and choose **Continue with local account**. The development launcher runs Vite, a loopback API on 8787 and a private socket-only PostgreSQL cluster under `$XDG_STATE_HOME/gloss-studio` (default `~/.local/state/gloss-studio`). Ctrl+C stops the services and preserves this database. It ignores `DATABASE_URL`. The two fixed test accounts are accessible to local processes. Only run it on a trusted workstation. The deployable API has no local login route.
+Open [Gloss](http://localhost:5173). For Google sign-in register `http://localhost:5173/v1/auth/google/callback` and set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and a separate random 32-byte base64url `GLOSS_SESSION_KEY` in `apps/api/.env` before starting. Each Google identity gets its own wordbook.
+
+For the existing workstation wordbook, run `npm run dev:login` in a second terminal. Open the private link in the intended browser and confirm. Each link works once for five minutes. Anyone with access to your operating system account can generate these links. Keep them out of logs and chats. The first upgrade signs out previously shared local sessions, including extensions.
+
+ The development launcher runs Vite, a loopback API on 8787 and a private socket-only PostgreSQL cluster under `$XDG_STATE_HOME/gloss-studio` (default `~/.local/state/gloss-studio`). Ctrl+C stops the services and preserves this database. It ignores `DATABASE_URL`. Only run it on a trusted workstation. The deployable API has no local login route.
 
 To run Studio and the API separately, use `npm run dev:api` and `npm run dev:web` in separate terminals. Studio proxies to 127.0.0.1 on port 8787. With no `DATABASE_URL`, the API starts the same private PostgreSQL database as `npm run dev`. If the local API is already running, the command reports that and exits. No second API process is needed.
 
-For a configured database, follow the [API setup](apps/api/README.md#postgresql-setup). The API development command reads the shell first, then `apps/api/.env`, then the repository root `.env`. Restart after editing these files. Use `npm run dev:local-api` to force the private database and ignore both files.
+For a configured database, follow the [API setup](apps/api/README.md#postgresql-setup). The API development command reads the shell first, then `apps/api/.env`, then the repository root `.env`. Restart after editing these files. Use `npm run dev:local-api` to force the private database independently of the configured database URL.
 
 For local Chromium, run `npm run build:local` and load `apps/extension/dist` unpacked. The Linux launcher allows the exact ID for that path. Use the local account for the following steps.
 
@@ -77,7 +81,7 @@ Sign in with Google to open your wordbook and progress on the web. A private dev
 
 ### Use captured words in Gloss
 
-1. Open the extension popup. Local Chromium connects automatically. Local Firefox uses website approval. In a hosted build choose **Connect with Gloss**, sign in on the website and approve **Connect extension**. Chrome offers a two-minute code as a fallback.
+1. Open the extension popup. Choose **Connect with Gloss**, sign in on the website and approve **Connect extension**. Chrome offers a two-minute code as a fallback.
 2. The hosted extension remembers its authorization for up to 30 days. Sign out or revoke it from **Account → Devices & security** on the web.
 3. Select a word on a page and choose Pip. Pick the meaning that fits and choose **Save word**. Gloss keeps the sentence you selected it in, and a YouTube link keeps its video and time. When prompted, choose **Link to save** or **Open Gloss to save**. Keep the card open, finish in the new tab and return to your page. If a reply gets lost, **Try saving again** checks the wordbook and keeps an existing entry. **Remove** is a separate action.
    - In a video, hold **Alt** (**Option** on Mac) and click a caption word. The selectable copy of native captions only appears while you hold the key. Ordinary playback clicks stay with the player. The card shows the whole line. Choose another word to select the phrase between them, then **Look up**. **Replay line** plays the line again and stops at its end. It is available on YouTube and on players with standard caption tracks. With nothing selected, the lookup shortcut (Ctrl+Shift+E, or Command+Shift+E on Mac) opens the caption on screen, so you can do this from the keyboard.
@@ -104,7 +108,7 @@ On supported browsers, saving a PNG opens **Save As** directly. If that stalls, 
 3. Use the paper plane beside a friend to send a recap. Select **Nudge** to remind them to practice once per 24 hours. Today shows recent activity. Open a shared card to reply or withdraw your own.
 4. Under **Privacy & nudges**, pause requests or reminders, reset your invite link or unblock someone. Resetting invalidates existing links while keeping friends. Use the menu beside a request or friend to block them. When you change your account name, choose whether to update the name friends see.
 
-**Testing locally** works in two browser sessions. Copy your invitation into a private window on the same computer, choose **Use second local account** and create a separate test wordbook. Send the request and accept it in the first window. This second sign-in exists only on the development server. A localhost link cannot connect people on different computers.
+**Testing locally** works in two browser sessions. Run `npm run dev:login -- friend`, open that link in a different browser profile and confirm. Open the invitation in that profile. Send the request and accept it in the first window. This second sign-in exists only on the development server. A localhost link cannot connect people on different computers.
 
 Sending a card makes the selected summary readable to Gloss and that friend. Words, sentences and email stay off the card. The latest card replaces the previous one of its kind for that friend. Withdraw a card or remove a connection to clear it for both people. Copies saved elsewhere remain outside Gloss.
 

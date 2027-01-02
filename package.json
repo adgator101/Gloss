@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "dev": "node scripts/dev-studio.mjs",
+    "dev:login": "node scripts/dev-login.mjs",
     "ops:preflight": "node ops/preflight.mjs",
     "ops:support": "node apps/api/src/support/cli.ts",
     "ops:dashboard": "node apps/api/src/support/dashboard.ts",

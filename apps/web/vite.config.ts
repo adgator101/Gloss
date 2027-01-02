@@ -16,7 +16,7 @@ function api(server: ViteDevServer | PreviewServer) {
 }
 
 export default defineConfig(({ command }) => ({
-  define: { ...accountBuild, __GLOSS_LOCAL_FRIENDS__: JSON.stringify(command === 'serve') },
+  define: { ...accountBuild, __GLOSS_DEV_LOGIN__: JSON.stringify(command === 'serve') },
   server: { proxy: { '/v1': 'http://127.0.0.1:8787' } },
   preview: {
     proxy: { '/v1': 'http://127.0.0.1:8787' },

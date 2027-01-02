@@ -34,9 +34,9 @@ export function responseProblem(response: Response, path: string) {
       'This code is invalid, expired or already used. Get a new code in Account.',
       'invalid_request',
     );
-  if (path === 'local/link' && response.status === 403)
+  if (path === 'local/session' && [400, 401, 403].includes(response.status))
     return new UserError(
-      'This extension is not recognized. Reconnect it in Gloss.',
+      'This sign-in link is invalid, expired or already used. Generate a new link.',
       code,
       reference,
     );
@@ -44,7 +44,8 @@ export function responseProblem(response: Response, path: string) {
     const error = new SignedOut();
     error.development =
       ['localhost', '127.0.0.1'].includes(globalThis.location?.hostname) &&
-      response.headers.get('X-Gloss-Development') === 'private-postgres';
+      response.headers.get('X-Gloss-Development') === 'private-postgres' &&
+      response.headers.get('X-Gloss-Google') !== 'enabled';
     return error;
   }
   return new UserError(messages[code], code, reference);

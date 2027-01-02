@@ -7,11 +7,10 @@ import { ApprovalProvider } from './AccountSecurity.tsx';
 import { AccountProfile } from './accountProfile.ts';
 import { useAccountAccess } from './useAccountAccess.ts';
 import { embedded } from './library.ts';
-import { route } from './route.ts';
 import { signOut, useWebSession } from './webSession.ts';
 import { Pip } from '../../../packages/mascot/src/Pip.tsx';
 import './account.css';
-declare const __GLOSS_LOCAL_FRIENDS__: boolean;
+declare const __GLOSS_DEV_LOGIN__: boolean;
 
 export function AccountGate({ children }: { children: ReactNode }) {
   const closing = useWebSession();
@@ -50,7 +49,7 @@ function AccountAccess({ children }: { children: ReactNode }) {
   const [manual, setManual] = useState(false);
   const [reveal, setReveal] = useState(false);
   const [recovery, setRecovery] = useState(false);
-  const { access, profile, busy, error, setError, submit } = useAccountAccess();
+  const { access, profile, busy, error, setError, submit, localCode } = useAccountAccess();
   const { stage } = access;
   const development = stage === 'signin' && access.development;
   if (stage === 'ready')
@@ -132,11 +131,35 @@ function AccountAccess({ children }: { children: ReactNode }) {
                   </label>
                 )}
               </>
+            ) : __GLOSS_DEV_LOGIN__ && development ? (
+              <>
+                <p>
+                  {localCode ? (
+                    'Confirm sign-in to your ' +
+                    (localCode.startsWith('friend.') ? 'second' : 'primary') +
+                    ' local account.'
+                  ) : (
+                    <>
+                      Run <code>npm run dev:login</code> in the project terminal. Open the private
+                      link or paste it here within five minutes.
+                    </>
+                  )}
+                </p>
+                <label>
+                  One-time sign-in link
+                  <input
+                    type="password"
+                    name="secret"
+                    autoComplete="off"
+                    required
+                    defaultValue={localCode}
+                  />
+                </label>
+              </>
             ) : (
               <p>
-                {development
-                  ? 'Continue to your private development account on this computer.'
-                  : 'Sync your words and progress across devices. Gloss manages encryption and can access your synced data.'}
+                Sync your words and progress across devices. Gloss manages encryption and can access
+                your synced data.
               </p>
             ))}
           {stage === 'migrate' &&
@@ -210,15 +233,6 @@ function AccountAccess({ children }: { children: ReactNode }) {
               Use {recovery ? 'passphrase' : 'recovery key'}
             </button>
           )}
-          {__GLOSS_LOCAL_FRIENDS__ &&
-            development &&
-            stage === 'signin' &&
-            !embedded &&
-            route() === 'friends' && (
-              <button type="submit" name="local" value="friend" className="btn" disabled={busy}>
-                Use second local account
-              </button>
-            )}
           {profile && (
             <button
               type="button"
